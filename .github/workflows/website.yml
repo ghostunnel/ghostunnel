@@ -38,8 +38,11 @@ jobs:
       - name: Setup Hugo
         uses: peaceiris/actions-hugo@v3
         with:
-          hugo-version: "latest"
-          extended: true
+          # Pinned so that a new Hugo release cannot break the build unannounced,
+          # as 0.171.0 did by changing the default link rendering. Bump deliberately.
+          # Hugo 0.170.0 dropped the separate extended edition, so "extended" is
+          # no longer needed: the single binary has everything but LibSass.
+          hugo-version: "0.171.0"
       - name: Build site
         run: go tool mage website:build
         env:
