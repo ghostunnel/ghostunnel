@@ -773,6 +773,27 @@ def trigger_reload(ghostunnel):
         import signal as _signal
         ghostunnel.send_signal(_signal.SIGUSR1)
 
+def wait_for_reload(ghostunnel, timeout=30):
+    """Trigger a reload and block until it has fully taken effect.
+
+    The status endpoint stamps last_reload at the *start* of a reload, before
+    the keystore, trust store and OPA policy are re-read, and only flips the
+    message back from 'reloading' to 'listening' once the new configuration
+    has been swapped in. Waiting on last_reload alone therefore returns while
+    the old configuration may still be in effect, so a connection made right
+    after can be evaluated against the pre-reload policy or certificate (this
+    made test-client-verify-opa flaky on slow CI runners). Wait for both: a
+    new last_reload timestamp and a 'listening' status message.
+
+    Returns the status info observed once the reload completed."""
+    pre = status_info()
+    pre_reload = pre.get('last_reload') if pre else None
+    trigger_reload(ghostunnel)
+    return wait_for_status(
+        lambda info: info.get('last_reload') != pre_reload
+        and info.get('message') == 'listening',
+        timeout=timeout)
+
 @contextlib.contextmanager
 def idle_backend(port=None):
     """Hold a listening socket on the backend port without accepting anything.
