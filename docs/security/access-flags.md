@@ -90,6 +90,42 @@ For more information, see the Open Policy Agent section below.
 Disable client authentication entirely, no client certificate is required.
 Anyone can connect. Mutually exclusive with other access control flags.
 
+{{% since "v1.12.1" %}}
+## Post-Quantum Authentication
+
+The `--require-pq-authentication` flag, available in both modes, adds a
+requirement on top of the access control flags above: the peer's certificate
+chain must be post-quantum throughout. Every certificate in the verified chain
+must carry an ML-DSA public key, and every signature in it (other than the
+root's self-signature, which is never checked) must be an ML-DSA signature. A
+peer whose chain contains a classical (RSA, ECDSA or Ed25519) key or signature
+is rejected with an `unauthorized` error, even if its certificate is valid and
+matches an `--allow-*` or `--verify-*` flag. Where several chains to the trust
+bundle exist, one fully post-quantum chain is enough.
+
+This matters during a migration, when the `--cacert` bundle contains both a
+classical and an ML-DSA root: without the flag, a classical certificate under
+the classical root is still accepted. With the flag, the bundle can keep the
+classical root for as long as other software needs it while Ghostunnel only
+admits post-quantum peers.
+
+The flag also applies to `--allow-spki-pin` and `--verify-spki-pin`, where no
+chain is built: the pinned leaf certificate itself must have an ML-DSA key. In
+server mode it requires client authentication and cannot be combined with
+`--disable-authentication`; in client mode it checks the server's chain, so it
+works with `--disable-authentication` (which only suppresses the client
+certificate).
+
+```bash
+ghostunnel server [...] --cacert roots.pem --allow-ou backend --require-pq-authentication
+ghostunnel client [...] --cacert roots.pem --require-pq-authentication
+```
+
+See [Post-Quantum Cryptography]({{< ref "general.md#post-quantum-cryptography" >}})
+for the wider picture, including the key exchange side and how to serve both
+an ML-DSA and a classical certificate during the transition.
+{{% /since %}}
+
 ### Passing Client Identity to Backends
 
 Ghostunnel verifies client certificates before forwarding connections, but

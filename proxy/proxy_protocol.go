@@ -122,11 +122,25 @@ func buildTLVs(state *tls.ConnectionState, mode ProxyProtocolMode) ([]proxyproto
 func buildSSLTLV(state *tls.ConnectionState, mode ProxyProtocolMode) (proxyproto.TLV, error) {
 	var subTLVs []proxyproto.TLV
 
-	// Always include TLS version
+	// Always include TLS version and cipher suite
 	subTLVs = append(subTLVs, proxyproto.TLV{
 		Type:  proxyproto.PP2_SUBTYPE_SSL_VERSION,
 		Value: []byte(tls.VersionName(state.Version)),
 	})
+	subTLVs = append(subTLVs, proxyproto.TLV{
+		Type:  proxyproto.PP2_SUBTYPE_SSL_CIPHER,
+		Value: []byte(tls.CipherSuiteName(state.CipherSuite)),
+	})
+
+	// Key exchange group (e.g. X25519MLKEM768), which lets a backend tell
+	// post-quantum protected connections from classical ones. Omitted for the
+	// legacy RSA key exchange, which has no group.
+	if state.CurveID != 0 {
+		subTLVs = append(subTLVs, proxyproto.TLV{
+			Type:  proxyproto.PP2_SUBTYPE_SSL_GROUP,
+			Value: []byte(state.CurveID.String()),
+		})
+	}
 
 	// Client certificate fields (only in TLSFull mode and if a cert was presented)
 	if mode == ProxyProtocolTLSFull && len(state.PeerCertificates) > 0 {

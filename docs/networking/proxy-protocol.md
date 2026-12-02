@@ -108,6 +108,8 @@ verification.
 | Sub-TLV | Type | Example value |
 |---------|------|---------------|
 | `PP2_SUBTYPE_SSL_VERSION` | `0x21` | `TLS 1.3` |
+{{% since "v1.12.1" %}}| `PP2_SUBTYPE_SSL_CIPHER` | `0x23` | `TLS_AES_128_GCM_SHA256` (cipher suite, IANA name) |
+| `PP2_SUBTYPE_SSL_GROUP` | `0x26` | `X25519MLKEM768` (key exchange group; omitted for TLS 1.2 RSA key exchange, which has none) |{{% /since %}}
 
 **Nested sub-TLVs (`tls-full` mode only, when a client certificate was provided):**
 

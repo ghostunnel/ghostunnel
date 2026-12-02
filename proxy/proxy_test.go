@@ -1356,6 +1356,7 @@ func TestBuildSSLTLV(t *testing.T) {
 		state := &tls.ConnectionState{
 			Version:     tls.VersionTLS13,
 			CipherSuite: tls.TLS_AES_128_GCM_SHA256,
+			CurveID:     tls.X25519MLKEM768,
 		}
 
 		tlv, err := buildSSLTLV(state, ProxyProtocolTLSFull)
@@ -1382,8 +1383,28 @@ func TestBuildSSLTLV(t *testing.T) {
 
 		assert.Contains(t, typeSet, proxyproto.PP2_SUBTYPE_SSL_VERSION)
 		assert.Equal(t, "TLS 1.3", string(typeSet[proxyproto.PP2_SUBTYPE_SSL_VERSION]))
+		assert.Equal(t, "TLS_AES_128_GCM_SHA256", string(typeSet[proxyproto.PP2_SUBTYPE_SSL_CIPHER]))
+		assert.Equal(t, "X25519MLKEM768", string(typeSet[proxyproto.PP2_SUBTYPE_SSL_GROUP]))
 		assert.NotContains(t, typeSet, proxyproto.PP2_SUBTYPE_SSL_CN)
 		assert.NotContains(t, typeSet, proxyproto.PP2_SUBTYPE_SSL_CLIENT_CERT)
+	})
+
+	t.Run("legacy RSA key exchange has no group", func(t *testing.T) {
+		state := &tls.ConnectionState{
+			Version:     tls.VersionTLS12,
+			CipherSuite: tls.TLS_RSA_WITH_AES_128_GCM_SHA256,
+		}
+
+		tlv, err := buildSSLTLV(state, ProxyProtocolTLS)
+		assert.NoError(t, err)
+		subTLVs, err := proxyproto.SplitTLVs(tlv.Value[5:])
+		assert.NoError(t, err)
+		typeSet := make(map[proxyproto.PP2Type][]byte)
+		for _, st := range subTLVs {
+			typeSet[st.Type] = st.Value
+		}
+		assert.Equal(t, "TLS_RSA_WITH_AES_128_GCM_SHA256", string(typeSet[proxyproto.PP2_SUBTYPE_SSL_CIPHER]))
+		assert.NotContains(t, typeSet, proxyproto.PP2_SUBTYPE_SSL_GROUP, "a zero CurveID must not produce a group sub-TLV")
 	})
 
 	t.Run("with client cert", func(t *testing.T) {

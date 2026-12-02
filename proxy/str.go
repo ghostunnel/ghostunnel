@@ -4,6 +4,7 @@ import (
 	"crypto/tls"
 	"fmt"
 	"net"
+	"strings"
 	"time"
 )
 
@@ -50,4 +51,57 @@ func peerCertificatesString(conn net.Conn) string {
 	}
 
 	return "no tls"
+}
+
+// tlsConnectionState returns the connection state of whichever of the two
+// ends of a proxied pair is a TLS connection. Exactly one end is TLS: the
+// accepted connection in server mode, the backend in client mode.
+func tlsConnectionState(a, b net.Conn) (tls.ConnectionState, bool) {
+	for _, conn := range []net.Conn{a, b} {
+		if tlsConn, ok := conn.(*tls.Conn); ok {
+			return tlsConn.ConnectionState(), true
+		}
+	}
+	return tls.ConnectionState{}, false
+}
+
+// keyExchangeName names the key exchange negotiated for state, as used for the
+// conn.key_exchange metric label and in connection logs. crypto/tls reports a
+// zero CurveID for the legacy RSA key exchange, which Ghostunnel's cipher suite
+// lists never enable; "none" keeps that case visible should it ever occur.
+func keyExchangeName(state tls.ConnectionState) string {
+	if state.CurveID == 0 {
+		return "none"
+	}
+	return state.CurveID.String()
+}
+
+// peerKeyAlgorithmName names the public key algorithm of the peer's leaf
+// certificate (e.g. "RSA", "ECDSA", "Ed25519", "ML-DSA"), or "none" when the
+// peer presented no certificate.
+func peerKeyAlgorithmName(state tls.ConnectionState) string {
+	if len(state.PeerCertificates) == 0 {
+		return "none"
+	}
+	return state.PeerCertificates[0].PublicKeyAlgorithm.String()
+}
+
+// handshakeString summarizes the negotiated TLS parameters of a proxied pair
+// for the "opening pipe" log line, e.g. "[TLS 1.3, key exchange
+// X25519MLKEM768, peer key ML-DSA]". This is what makes a silent fallback to a
+// classical key exchange or certificate visible to an operator. Returns the
+// empty string if neither end is a TLS connection.
+func handshakeString(a, b net.Conn) string {
+	state, ok := tlsConnectionState(a, b)
+	if !ok {
+		return ""
+	}
+	parts := []string{tls.VersionName(state.Version)}
+	if state.CurveID != 0 {
+		parts = append(parts, "key exchange "+state.CurveID.String())
+	}
+	if len(state.PeerCertificates) > 0 {
+		parts = append(parts, "peer key "+peerKeyAlgorithmName(state))
+	}
+	return "[" + strings.Join(parts, ", ") + "]"
 }

@@ -5,13 +5,20 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/mldsa"
 	"crypto/rand"
+	"crypto/x509"
+	"crypto/x509/pkix"
 	"encoding/base64"
 	"encoding/json"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"io/fs"
+	"math/big"
+	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -26,6 +33,7 @@ import (
 	"github.com/magefile/mage/mg"
 	"github.com/magefile/mage/sh"
 	"golang.org/x/mod/semver"
+	"software.sslmate.com/src/go-pkcs12"
 )
 
 type Go mg.Namespace
@@ -1043,8 +1051,126 @@ subjectAltName = IP:127.0.0.1,IP:::1,DNS:localhost,URI:spiffe://ghostunnel/clien
 		}
 	}
 
+	// Post-quantum (ML-DSA-65) variants of the same hierarchy, generated in Go
+	// because the openssl CLI only gained ML-DSA in 3.5.
+	if err := generateMLDSAKeys(); err != nil {
+		return fmt.Errorf("generating ML-DSA test keys: %w", err)
+	}
+
 	printf("Test keys generated successfully in test-keys/ directory\n")
 	return nil
+}
+
+// generateMLDSAKeys writes an ML-DSA-65 root, server and client with the same
+// names and extensions as the RSA hierarchy, under a "-mldsa" suffix:
+//
+//	test-keys/root-mldsa-{key,cert,combined}.pem, test-keys/cacert-mldsa.pem
+//	test-keys/{server,client}-mldsa-{key,cert,combined,pkcs8}.pem
+//	test-keys/{server,client}-mldsa-keystore.p12 (empty password)
+//
+// Keys are written as seed-only PKCS#8, the only ML-DSA private key encoding
+// crypto/x509 accepts (and the one OpenSSL 3.5 produces with
+// -provparam ml-dsa.output_formats=seed-only).
+func generateMLDSAKeys() error {
+	now := time.Now()
+	rootKey, err := mldsa.GenerateKey(mldsa.MLDSA65())
+	if err != nil {
+		return err
+	}
+	rootTmpl := &x509.Certificate{
+		SerialNumber:          big.NewInt(now.UnixNano()),
+		Subject:               pkix.Name{CommonName: "root"},
+		NotBefore:             now.Add(-time.Hour),
+		NotAfter:              now.AddDate(0, 0, 5000),
+		KeyUsage:              x509.KeyUsageCertSign,
+		BasicConstraintsValid: true,
+		IsCA:                  true,
+		MaxPathLen:            0,
+		MaxPathLenZero:        true,
+	}
+	rootDER, err := x509.CreateCertificate(rand.Reader, rootTmpl, rootTmpl, rootKey.PublicKey(), rootKey)
+	if err != nil {
+		return err
+	}
+	root, err := x509.ParseCertificate(rootDER)
+	if err != nil {
+		return err
+	}
+	if err := writeMLDSAEntity("root", rootDER, rootKey, nil); err != nil {
+		return err
+	}
+	if err := os.WriteFile("test-keys/cacert-mldsa.pem", pemBytes("CERTIFICATE", rootDER), 0644); err != nil {
+		return err
+	}
+
+	for i, name := range []string{"server", "client"} {
+		key, err := mldsa.GenerateKey(mldsa.MLDSA65())
+		if err != nil {
+			return err
+		}
+		eku := x509.ExtKeyUsageServerAuth
+		if name == "client" {
+			eku = x509.ExtKeyUsageClientAuth
+		}
+		tmpl := &x509.Certificate{
+			SerialNumber: big.NewInt(now.UnixNano() + int64(i) + 1),
+			Subject:      pkix.Name{CommonName: name},
+			NotBefore:    now.Add(-time.Hour),
+			NotAfter:     now.AddDate(0, 0, 5000),
+			KeyUsage:     x509.KeyUsageDigitalSignature,
+			ExtKeyUsage:  []x509.ExtKeyUsage{eku},
+			IPAddresses:  []net.IP{net.IPv4(127, 0, 0, 1), net.IPv6loopback},
+			DNSNames:     []string{"localhost"},
+			URIs:         []*url.URL{{Scheme: "spiffe", Host: "ghostunnel", Path: "/" + name}},
+		}
+		der, err := x509.CreateCertificate(rand.Reader, tmpl, root, key.PublicKey(), rootKey)
+		if err != nil {
+			return err
+		}
+		if err := writeMLDSAEntity(name, der, key, root); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// writeMLDSAEntity writes the PEM files (and, for leaves, the PKCS#12
+// keystore) for one ML-DSA entity. root is nil for the root itself.
+func writeMLDSAEntity(name string, certDER []byte, key *mldsa.PrivateKey, root *x509.Certificate) error {
+	keyDER, err := x509.MarshalPKCS8PrivateKey(key)
+	if err != nil {
+		return err
+	}
+	certPEM := pemBytes("CERTIFICATE", certDER)
+	keyPEM := pemBytes("PRIVATE KEY", keyDER)
+	prefix := fmt.Sprintf("test-keys/%s-mldsa", name)
+	files := map[string][]byte{
+		prefix + "-cert.pem":     certPEM,
+		prefix + "-key.pem":      keyPEM,
+		prefix + "-combined.pem": append(append([]byte{}, certPEM...), keyPEM...),
+	}
+	if root != nil {
+		cert, err := x509.ParseCertificate(certDER)
+		if err != nil {
+			return err
+		}
+		p12, err := pkcs12.Modern.Encode(key, cert, []*x509.Certificate{root}, "")
+		if err != nil {
+			return err
+		}
+		files[prefix+"-keystore.p12"] = p12
+		files[prefix+"-pkcs8.pem"] = keyPEM
+	}
+	for path, data := range files {
+		if err := os.WriteFile(path, data, 0644); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func pemBytes(blockType string, der []byte) []byte {
+	return pem.EncodeToMemory(&pem.Block{Type: blockType, Bytes: der})
 }
 
 // generateEntityKeys generates all keys and certificates for a given entity (server or client).

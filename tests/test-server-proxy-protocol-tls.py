@@ -19,6 +19,8 @@ PP2_SIGNATURE = b'\r\n\r\n\x00\r\nQUIT\n'
 PP2_TYPE_SSL = 0x20
 PP2_SUBTYPE_SSL_VERSION = 0x21
 PP2_SUBTYPE_SSL_CN = 0x22
+PP2_SUBTYPE_SSL_CIPHER = 0x23
+PP2_SUBTYPE_SSL_GROUP = 0x26
 PP2_SUBTYPE_SSL_CLIENT_CERT = 0x28
 
 # SSL client flags
@@ -142,6 +144,21 @@ try:
     if 'TLS' not in ssl_version:
         raise Exception("unexpected SSL version: {0}".format(ssl_version))
     print_ok("SSL version: {0}".format(ssl_version))
+
+    # Should have the cipher suite and, for (EC)DHE/ML-KEM key exchange, the group
+    if PP2_SUBTYPE_SSL_CIPHER not in ssl_sub_dict:
+        raise Exception("PP2_SUBTYPE_SSL_CIPHER not found")
+    ssl_cipher = ssl_sub_dict[PP2_SUBTYPE_SSL_CIPHER].decode('ascii')
+    if not ssl_cipher.startswith('TLS_'):
+        raise Exception("unexpected cipher suite: {0}".format(ssl_cipher))
+    print_ok("SSL cipher: {0}".format(ssl_cipher))
+    if PP2_SUBTYPE_SSL_GROUP not in ssl_sub_dict:
+        raise Exception("PP2_SUBTYPE_SSL_GROUP not found")
+    ssl_group = ssl_sub_dict[PP2_SUBTYPE_SSL_GROUP].decode('ascii')
+    if ssl_group not in ('X25519MLKEM768', 'SecP256r1MLKEM768', 'SecP384r1MLKEM1024',
+                         'MLKEM1024', 'X25519', 'CurveP256', 'CurveP384', 'CurveP521'):
+        raise Exception("unexpected key exchange group: {0}".format(ssl_group))
+    print_ok("SSL group: {0}".format(ssl_group))
 
     # Should NOT have client cert details
     if PP2_SUBTYPE_SSL_CN in ssl_sub_dict:

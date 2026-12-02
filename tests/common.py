@@ -146,8 +146,11 @@ def _cleanup_work_dir():
 atexit.register(_cleanup_work_dir)
 
 
-def run_ghostunnel(args, stdout=sys.stdout.buffer, stderr=sys.stderr.buffer, prefix=None):
-    """Helper to run ghostunnel in integration test mode"""
+def run_ghostunnel(args, stdout=sys.stdout.buffer, stderr=sys.stderr.buffer, prefix=None, extra_env=None):
+    """Helper to run ghostunnel in integration test mode.
+
+    extra_env, if given, is a dict of extra environment variables for the
+    process (e.g. GODEBUG settings that change crypto/tls defaults)."""
 
     # Set lower than default timeouts to speed up tests
     if not any('shutdown-timeout' in f for f in args):
@@ -163,6 +166,8 @@ def run_ghostunnel(args, stdout=sys.stdout.buffer, stderr=sys.stderr.buffer, pre
     # The binary is built with go build -cover and writes coverage counters
     # to this directory on exit (including signal-triggered exits).
     env["GOCOVERDIR"] = coverage_pod_dir()
+    if extra_env:
+        env.update(extra_env)
 
     # Run ghostunnel directly with args (binary built with go build -cover)
     cmd = [_GHOSTUNNEL_BINARY] + args
@@ -429,19 +434,135 @@ class BackendServer:
                 thread.join(timeout=5)
 
 
+def _openssl_cli_version():
+    """Return the openssl CLI version as a tuple, or None if unavailable."""
+    try:
+        out = check_output(['openssl', 'version'], stderr=DEVNULL).decode('utf-8', 'replace')
+    except Exception:
+        return None
+    parts = out.split()
+    if len(parts) < 2 or parts[0] != 'OpenSSL':
+        return None
+    try:
+        return tuple(int(x) for x in parts[1].split('.')[:3] if x.isdigit())
+    except ValueError:
+        return None
+
+
+def _cryptography_mldsa():
+    """Return the cryptography ML-DSA module if the installed cryptography
+    package can issue ML-DSA certificates, else None."""
+    try:
+        from cryptography.hazmat.primitives.asymmetric import mldsa
+        from cryptography import x509  # noqa: F401
+        mldsa.MLDSA65PrivateKey  # noqa: B018
+        return mldsa
+    except Exception:
+        return None
+
+
+# ML-DSA certificates can be issued by the openssl CLI from 3.5 on, or by the
+# Python cryptography package. Either is enough for RootCert('x',
+# algorithm='mldsa65'); Python TLS peers additionally need the ssl module to
+# be linked against OpenSSL 3.5+ (see check_mldsa_support).
+_OPENSSL_CLI_HAS_MLDSA = (_openssl_cli_version() or (0,)) >= (3, 5)
+
+
+def check_mldsa_support():
+    """Skip the test (exit 2) unless ML-DSA certificates can be issued here and
+    the Python ssl module can use them (OpenSSL 3.5+)."""
+    if not _OPENSSL_CLI_HAS_MLDSA and _cryptography_mldsa() is None:
+        print("no ML-DSA certificate issuer available (needs openssl 3.5+ "
+              "or the Python cryptography package with ML-DSA support)",
+              file=sys.stderr)
+        sys.exit(2)
+    if ssl.OPENSSL_VERSION_INFO[:2] < (3, 5):
+        print("Python ssl module is linked against {0}, ML-DSA needs OpenSSL 3.5+".format(
+            ssl.OPENSSL_VERSION), file=sys.stderr)
+        sys.exit(2)
+
+
+def _parse_san(san):
+    """Parse an openssl-style SAN list ("IP:127.0.0.1,DNS:localhost,URI:...")
+    into cryptography GeneralName objects."""
+    import ipaddress
+    from cryptography import x509
+    names = []
+    for entry in san.split(','):
+        kind, _, value = entry.strip().partition(':')
+        if kind == 'IP':
+            names.append(x509.IPAddress(ipaddress.ip_address(value)))
+        elif kind == 'DNS':
+            names.append(x509.DNSName(value))
+        elif kind == 'URI':
+            names.append(x509.UniformResourceIdentifier(value))
+        else:
+            raise ValueError("unsupported SAN type in {0!r}".format(entry))
+    return names
+
+
+def cert_public_key_algorithm(der):
+    """Return 'ML-DSA', 'ECDSA', 'RSA' or 'Ed25519' for a DER certificate.
+
+    Used to check which certificate a peer served (e.g. with a fallback
+    certificate configured)."""
+    mldsa = _cryptography_mldsa()
+    if mldsa is not None:
+        from cryptography import x509
+        from cryptography.hazmat.primitives.asymmetric import ec, rsa, ed25519
+        key = x509.load_der_x509_certificate(der).public_key()
+        if isinstance(key, (mldsa.MLDSA44PublicKey, mldsa.MLDSA65PublicKey, mldsa.MLDSA87PublicKey)):
+            return 'ML-DSA'
+        if isinstance(key, ec.EllipticCurvePublicKey):
+            return 'ECDSA'
+        if isinstance(key, rsa.RSAPublicKey):
+            return 'RSA'
+        if isinstance(key, ed25519.Ed25519PublicKey):
+            return 'Ed25519'
+        return type(key).__name__
+    text = check_output(['openssl', 'x509', '-inform', 'DER', '-noout', '-text'],
+                        input=der, stderr=DEVNULL).decode('utf-8', 'replace')
+    for line in text.splitlines():
+        line = line.strip()
+        if line.startswith('Public Key Algorithm:'):
+            alg = line.split(':', 1)[1].strip()
+            if alg.startswith('ML-DSA'):
+                return 'ML-DSA'
+            if alg == 'id-ecPublicKey':
+                return 'ECDSA'
+            if alg == 'rsaEncryption':
+                return 'RSA'
+            if alg == 'ED25519':
+                return 'Ed25519'
+            return alg
+    raise ValueError("unable to determine public key algorithm")
+
+
 class RootCert:
-    """Helper class to create root + signed certs"""
+    """Helper class to create root + signed certs.
+
+    algorithm is one of 'ecdsa' (default), 'rsa', 'ed25519' or 'mldsa65'.
+    ML-DSA certificates are issued with the openssl CLI when it is 3.5+, and
+    otherwise with the Python cryptography package; call check_mldsa_support()
+    first to skip the test cleanly where neither is available."""
     _KEYGEN = {
         'ecdsa':   'openssl ecparam -name prime256v1 -genkey -noout -out {0}.key',
         'rsa':     'openssl genrsa -out {0}.key 2048',
         'ed25519': 'openssl genpkey -algorithm ed25519 -out {0}.key',
+        # seed-only is the one PKCS#8 encoding of an ML-DSA private key that
+        # Go's crypto/x509 accepts; OpenSSL's default (seed-priv) is rejected.
+        'mldsa65': 'openssl genpkey -algorithm ML-DSA-65 -provparam ml-dsa.output_formats=seed-only -out {0}.key',
     }
 
     def __init__(self, name, algorithm='ecdsa'):
         self.name = name
         self.algorithm = algorithm
         self.leaf_certs = []
+        self._cryptography = algorithm == 'mldsa65' and not _OPENSSL_CLI_HAS_MLDSA
         print_ok("generating {0}.key, {0}.crt".format(name))
+        if self._cryptography:
+            self._cryptography_root()
+            return
         check_call(
             self._KEYGEN[algorithm].format(name),
             shell=True,
@@ -451,11 +572,100 @@ class RootCert:
             shell=True)
         os.replace("{0}_temp.crt".format(name), "{0}.crt".format(name))
 
+    # -- ML-DSA via the cryptography package (openssl CLI < 3.5) ------------
+
+    @staticmethod
+    def _cryptography_name(cn, ou):
+        from cryptography import x509
+        from cryptography.x509.oid import NameOID
+        attrs = []
+        if cn is not None:
+            attrs.append(x509.NameAttribute(NameOID.COMMON_NAME, cn))
+        attrs.extend([
+            x509.NameAttribute(NameOID.COUNTRY_NAME, 'US'),
+            x509.NameAttribute(NameOID.STATE_OR_PROVINCE_NAME, 'CA'),
+            x509.NameAttribute(NameOID.ORGANIZATION_NAME, 'ghostunnel'),
+            x509.NameAttribute(NameOID.ORGANIZATIONAL_UNIT_NAME, ou),
+        ])
+        return x509.Name(attrs)
+
+    @staticmethod
+    def _cryptography_write_key(name, key):
+        from cryptography.hazmat.primitives import serialization
+        pem = key.private_bytes(serialization.Encoding.PEM,
+                                serialization.PrivateFormat.PKCS8,
+                                serialization.NoEncryption())
+        with open('{0}.key'.format(name), 'wb') as f:
+            f.write(pem)
+
+    @staticmethod
+    def _cryptography_write_cert(name, cert):
+        from cryptography.hazmat.primitives import serialization
+        with open('{0}_temp.crt'.format(name), 'wb') as f:
+            f.write(cert.public_bytes(serialization.Encoding.PEM))
+        os.replace('{0}_temp.crt'.format(name), '{0}.crt'.format(name))
+
+    @staticmethod
+    def _cryptography_builder(subject, public_key):
+        import datetime
+        from cryptography import x509
+        now = datetime.datetime.now(datetime.timezone.utc)
+        return (x509.CertificateBuilder()
+                .subject_name(subject)
+                .public_key(public_key)
+                .serial_number(x509.random_serial_number())
+                .not_valid_before(now - datetime.timedelta(hours=1))
+                .not_valid_after(now + datetime.timedelta(days=5)))
+
+    def _cryptography_root(self):
+        from cryptography import x509
+        mldsa = _cryptography_mldsa()
+        key = mldsa.MLDSA65PrivateKey.generate()
+        subject = self._cryptography_name(None, self.name)
+        cert = (self._cryptography_builder(subject, key.public_key())
+                .issuer_name(subject)
+                .add_extension(x509.BasicConstraints(ca=True, path_length=None), critical=True)
+                .add_extension(x509.KeyUsage(
+                    digital_signature=True, key_cert_sign=True, crl_sign=True,
+                    content_commitment=False, key_encipherment=False,
+                    data_encipherment=False, key_agreement=False,
+                    encipher_only=False, decipher_only=False), critical=True)
+                .sign(key, None))
+        self._cryptography_write_key(self.name, key)
+        self._cryptography_write_cert(self.name, cert)
+
+    def _cryptography_leaf(self, cn_and_ou, san):
+        from cryptography import x509
+        from cryptography.hazmat.primitives import serialization
+        from cryptography.x509.oid import ExtendedKeyUsageOID
+        mldsa = _cryptography_mldsa()
+        with open('{0}.key'.format(self.name), 'rb') as f:
+            root_key = serialization.load_pem_private_key(f.read(), password=None)
+        with open('{0}.crt'.format(self.name), 'rb') as f:
+            root_cert = x509.load_pem_x509_certificate(f.read())
+        key = mldsa.MLDSA65PrivateKey.generate()
+        names = _parse_san(san) + [x509.DNSName(cn_and_ou)]
+        cert = (self._cryptography_builder(self._cryptography_name(cn_and_ou, cn_and_ou), key.public_key())
+                .issuer_name(root_cert.subject)
+                .add_extension(x509.ExtendedKeyUsage([
+                    ExtendedKeyUsageOID.CLIENT_AUTH, ExtendedKeyUsageOID.SERVER_AUTH]), critical=False)
+                .add_extension(x509.SubjectAlternativeName(names), critical=False)
+                .sign(root_key, None))
+        self._cryptography_write_key(cn_and_ou, key)
+        self._cryptography_write_cert(cn_and_ou, cert)
+
     def create_signed_cert(self, cn_and_ou, san="IP:127.0.0.1,IP:::1,DNS:localhost", p12_password=''):
         if p12_password is not None:
             print_ok("generating {0}.key, {0}.crt, {0}.p12".format(cn_and_ou))
         else:
             print_ok("generating {0}.key, {0}.crt".format(cn_and_ou))
+        if self._cryptography:
+            if p12_password is not None:
+                raise ValueError("PKCS#12 keystores with ML-DSA keys need the openssl CLI 3.5+; "
+                                 "pass p12_password=None and use --cert/--key")
+            self._cryptography_leaf(cn_and_ou, san)
+            self.leaf_certs.append(cn_and_ou)
+            return
         fd, openssl_config = mkstemp(dir='.')
         os.write(fd, b"extendedKeyUsage=clientAuth,serverAuth\n")
         os.write(fd, "subjectAltName = {0},DNS:{1}".format(san, cn_and_ou).encode('utf-8'))
@@ -864,9 +1074,12 @@ def get_spki_pin(cert_file, algo):
 def print_ok(msg):
     print("\033[92m{0}\033[0m".format(msg))
 
-def wrap_socket(socket, keyfile=None, certfile=None, ca_certs=None, cert_reqs=ssl.CERT_REQUIRED, server_side=False, alpn=None):
+def wrap_socket(socket, keyfile=None, certfile=None, ca_certs=None, cert_reqs=ssl.CERT_REQUIRED, server_side=False, alpn=None,
+                min_version=None, max_version=None):
     ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-    ctx.minimum_version = ssl.TLSVersion.TLSv1_2
+    ctx.minimum_version = min_version if min_version is not None else ssl.TLSVersion.TLSv1_2
+    if max_version is not None:
+        ctx.maximum_version = max_version
     if certfile is not None and keyfile is not None:
         ctx.load_cert_chain(certfile, keyfile)
     if ca_certs is not None:
@@ -1004,6 +1217,10 @@ class TlsClient(MySocket):
         raise Exception("connection failed after {0} attempts".format(
             attempts)) from last_error
 
+    def peer_key_algorithm(self):
+        """Public key algorithm of the server certificate, see cert_public_key_algorithm."""
+        return cert_public_key_algorithm(self.socket.getpeercert(binary_form=True))
+
 
 def resumable_client_context(cert, ca, version=None):
     """Build an ssl.SSLContext for use with ResumableTlsClient.
@@ -1064,13 +1281,17 @@ class TlsServer(MySocket):
             ca,
             port,
             cert_reqs=ssl.CERT_REQUIRED,
-            alpn=None):
+            alpn=None,
+            min_version=None,
+            max_version=None):
         super().__init__()
         self.cert = cert
         self.ca = ca
         self.port = port
         self.cert_reqs = cert_reqs
         self.alpn = alpn
+        self.min_version = min_version
+        self.max_version = max_version
         self.tls_listener = None
 
     def listen(self):
@@ -1089,7 +1310,9 @@ class TlsServer(MySocket):
                                                 self.cert),
                                             ca_certs='{0}.crt'.format(self.ca),
                                             cert_reqs=self.cert_reqs,
-                                            alpn=self.alpn)
+                                            alpn=self.alpn,
+                                            min_version=self.min_version,
+                                            max_version=self.max_version)
 
     def accept(self):
         self.socket, _ = self.tls_listener.accept()
@@ -1103,6 +1326,10 @@ class TlsServer(MySocket):
             return
         raise Exception("did not connect to expected peer: got {}, wanted: {}".format(
                         actual, ou))
+
+    def peer_key_algorithm(self):
+        """Public key algorithm of the client certificate, see cert_public_key_algorithm."""
+        return cert_public_key_algorithm(self.socket.getpeercert(binary_form=True))
 
     def cleanup(self):
         super().cleanup()
