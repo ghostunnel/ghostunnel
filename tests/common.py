@@ -796,14 +796,18 @@ def idle_backend(port=None):
     finally:
         listener.close()
 
-def reload_and_wait(ghostunnel, timeout=10):
+def reload_and_wait(ghostunnel, timeout=30):
     """Trigger a reload and wait for it to finish.
 
     Waiting for last_reload to change is not enough on its own: it is stamped
-    when the reload starts (see statusHandler.Reloading). Wait for the status
-    to return to 'listening' as well, which happens once the reloaded
+    when the reload starts (see statusHandler.Reloading), before the keystore,
+    trust store and OPA policy are re-read. A connection opened right after
+    can still be evaluated against the pre-reload configuration, which made
+    test-client-verify-opa flaky on slow CI runners. Wait for the status to
+    return to 'listening' as well, which happens once the reloaded
     configuration is in effect and outstanding TLS sessions have been
-    invalidated."""
+    invalidated. Use this, not a bare trigger_reload plus a last_reload
+    check, whenever a test depends on the reloaded configuration."""
     pre = status_info()
     pre_reload = pre.get('last_reload') if pre else None
     trigger_reload(ghostunnel)

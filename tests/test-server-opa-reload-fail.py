@@ -5,7 +5,7 @@ Test to check OPA policy reloading failure.
 """
 
 from common import LOCALHOST, RootCert, STATUS_PORT, SocketPair, TcpServer, \
-    TlsClient, print_ok, reload_args, run_ghostunnel, status_info, terminate, trigger_reload, wait_for_status, LISTEN_PORT, TARGET_PORT, \
+    TlsClient, print_ok, reload_args, run_ghostunnel, terminate, reload_and_wait, LISTEN_PORT, TARGET_PORT, \
     assert_connection_rejected
 
 from tempfile import mkdtemp
@@ -54,11 +54,7 @@ try:
     # make policy invalid and reload (overwrite with empty file instead of
     # deleting — on Windows the file may be locked by ghostunnel)
     open(tmp_dir + '/bundle.tar.gz', 'wb').close()
-    pre_reload = status_info().get('last_reload')
-    trigger_reload(ghostunnel)
-
-    # wait until reload complete
-    wait_for_status(lambda info: info.get('last_reload') != pre_reload)
+    reload_and_wait(ghostunnel)
 
     # old policy remains in effect
     pair1 = SocketPair(

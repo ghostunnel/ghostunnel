@@ -16,8 +16,8 @@ minimum number of roundtrips; the conn.open metric must drop back to zero.
 """
 
 from common import LOCALHOST, RootCert, BackendServer, TlsClient, print_ok, \
-    recv_exact, reload_args, run_ghostunnel, status_info, terminate, \
-    trigger_reload, wait_for_metric, wait_for_status, \
+    recv_exact, reload_and_wait, reload_args, run_ghostunnel, terminate, \
+    wait_for_metric, wait_for_status, \
     LISTEN_PORT, STATUS_PORT, TARGET_PORT, TIMEOUT
 
 import hashlib
@@ -128,11 +128,7 @@ try:
             os.replace('new_server.p12', 'server.p12')
             print_ok('swapped server certificate on disk')
 
-        pre = status_info()
-        pre_reload = pre.get('last_reload') if pre else None
-        trigger_reload(ghostunnel)
-        wait_for_status(lambda info: info.get('last_reload') != pre_reload
-                        and info.get('message') == 'listening')
+        reload_and_wait(ghostunnel)
         print_ok('reload {0} complete'.format(i + 1))
 
         # new connections must keep working after each reload

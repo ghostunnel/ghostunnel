@@ -4,7 +4,7 @@
 Ensures that root certificates are reloaded as well.
 """
 
-from common import LOCALHOST, RootCert, STATUS_PORT, SocketPair, TcpServer, TlsClient, print_ok, reload_args, run_ghostunnel, status_info, terminate, trigger_reload, wait_for_status, LISTEN_PORT, TARGET_PORT
+from common import LOCALHOST, RootCert, STATUS_PORT, SocketPair, TcpServer, TlsClient, print_ok, reload_args, run_ghostunnel, terminate, reload_and_wait, LISTEN_PORT, TARGET_PORT
 
 ghostunnel = None
 try:
@@ -39,9 +39,7 @@ try:
     root.create_signed_cert('server')
     root.create_signed_cert('client')
 
-    pre_reload = status_info().get('last_reload')
-    trigger_reload(ghostunnel)
-    wait_for_status(lambda info: info.get('last_reload') != pre_reload, timeout=10)
+    reload_and_wait(ghostunnel, timeout=10)
 
     # Make sure everything still works
     pair = SocketPair(TlsClient('client', 'root', LISTEN_PORT), TcpServer(TARGET_PORT))
