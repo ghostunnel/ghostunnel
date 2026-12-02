@@ -5,7 +5,7 @@ Tests that verify-policy flag works correctly on the client.
 """
 
 from common import LOCALHOST, RootCert, STATUS_PORT, SocketPair, TcpClient, \
-    TlsServer, print_ok, reload_args, run_ghostunnel, status_info, terminate, trigger_reload, wait_for_status, LISTEN_PORT, TARGET_PORT, \
+    TlsServer, print_ok, reload_args, run_ghostunnel, terminate, reload_and_wait, LISTEN_PORT, TARGET_PORT, \
     assert_connection_rejected
 
 from tempfile import mkdtemp
@@ -60,11 +60,7 @@ try:
 
     # Change policy and reload
     shutil.copyfile(dir_path + '/test-allow-all-policy.tar.gz', tmp_dir + '/bundle.tar.gz')
-    pre_reload = status_info().get('last_reload')
-    trigger_reload(ghostunnel)
-
-    # wait until reload complete
-    wait_for_status(lambda info: info.get('last_reload') != pre_reload)
+    reload_and_wait(ghostunnel)
     print_ok("reloaded policy")
 
     # Should work with server2 now

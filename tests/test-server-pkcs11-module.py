@@ -4,7 +4,7 @@
 Test that ensures that PKCS11 module support works.
 """
 
-from common import LOCALHOST, STATUS_PORT, SocketPair, TcpClient, TcpServer, TlsClient, print_ok, run_ghostunnel, require_platform, status_info, terminate, trigger_reload, wait_for_status, LISTEN_PORT, TARGET_PORT, _ROOT_DIR
+from common import LOCALHOST, STATUS_PORT, SocketPair, TcpClient, TcpServer, TlsClient, print_ok, run_ghostunnel, require_platform, terminate, reload_and_wait, LISTEN_PORT, TARGET_PORT, _ROOT_DIR
 from shutil import copyfile
 import os
 import sys
@@ -51,14 +51,9 @@ try:
     # Trigger a reload to exercise the PKCS#11 cached-key code path
     # (pkcs11_enabled.go: "reusing previously cached private key handle from
     # module"). Without waiting for the reload to actually finish, a follow-up
-    # connection could race and still observe the pre-reload tls.Config. By
-    # waiting on the status endpoint's last_reload timestamp we guarantee the
-    # cached-key branch in Reload() actually ran before the next handshake.
-    pre_reload = status_info().get('last_reload')
-    trigger_reload(ghostunnel)
-
-    # wait until reload complete
-    wait_for_status(lambda info: info.get('last_reload') != pre_reload and info.get('message') != 'reloading')
+    # connection could race and still observe the pre-reload tls.Config, so
+    # reload_and_wait blocks until the status endpoint reports it complete.
+    reload_and_wait(ghostunnel)
     print_ok("reloaded pkcs11 cert (cached HSM key handle reused)")
 
     # Test some connections (again) — handshake must still succeed, proving
@@ -73,9 +68,7 @@ try:
 
     # Trigger a second reload to confirm repeated reloads continue to hit the
     # cached-key branch (no re-login to the HSM, no PIN re-prompt, no crash).
-    pre_reload = status_info().get('last_reload')
-    trigger_reload(ghostunnel)
-    wait_for_status(lambda info: info.get('last_reload') != pre_reload and info.get('message') != 'reloading')
+    reload_and_wait(ghostunnel)
     print_ok("reloaded pkcs11 cert again (cached HSM key handle reused)")
 
     pair = SocketPair(TlsClient('client', 'root', LISTEN_PORT), TcpServer(TARGET_PORT))
