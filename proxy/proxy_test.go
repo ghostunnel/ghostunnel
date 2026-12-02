@@ -1899,6 +1899,20 @@ func tcpConnPair(t *testing.T) (net.Conn, net.Conn) {
 	return dial, res.conn
 }
 
+// dribbleTimeout is the Close/Idle timeout used by the watchdog tests that
+// keep a pair alive with a trickle of traffic, and dribbleInterval is how
+// often their peer writes. The difference is the tests' slack against
+// scheduler stalls: if one write is delayed by more than
+// dribbleTimeout-dribbleInterval, the watchdog correctly sees a silent pair
+// and reaps it, and the test fails for reasons unrelated to the proxy. With
+// 100ms writes against a 200ms timeout these tests flaked every few weeks on
+// GitHub's Windows runners (stalls of 100-200ms were observed), so the
+// interval is kept well under the timeout.
+const (
+	dribbleTimeout  = 200 * time.Millisecond
+	dribbleInterval = 25 * time.Millisecond
+)
+
 // rollingProxy builds a proxy wired for the half-close teardown tests: no real
 // listener/dialer, the given close/max-lifetime timeouts, and the given logger.
 func rollingProxy(closeTimeout, maxConnLifetime time.Duration, logger Logger, flags int) *Proxy {
@@ -1978,7 +1992,7 @@ func TestFuseReturnsPromptlyAfterCleanClose(t *testing.T) {
 // old absolute-deadline code the surviving direction would be reaped ~200ms
 // after the half-close and the client would see only the first chunk or two.
 func TestRollingDeadlineKeepsActiveTransferAlive(t *testing.T) {
-	p := rollingProxy(200*time.Millisecond, 0, &testLogger{}, LogEverything)
+	p := rollingProxy(dribbleTimeout, 0, &testLogger{}, LogEverything)
 
 	clientConn, proxyClient := tcpConnPair(t)
 	proxyBackend, backendConn := tcpConnPair(t)
@@ -2002,18 +2016,19 @@ func TestRollingDeadlineKeepsActiveTransferAlive(t *testing.T) {
 	// Client half-closes its write side: this arms the teardown state.
 	assert.NoError(t, clientConn.(*net.TCPConn).CloseWrite())
 
-	// Backend dribbles chunks every 100ms, total ~800ms == 4x CloseTimeout.
-	const chunks = 8
+	// Backend dribbles chunks every dribbleInterval, total ~500ms == 2.5x
+	// CloseTimeout.
+	const chunks = 20
 	go func() {
 		for i := range chunks {
-			time.Sleep(100 * time.Millisecond)
+			time.Sleep(dribbleInterval)
 			if _, err := backendConn.Write([]byte{byte('A' + i)}); err != nil {
 				return
 			}
 		}
 	}()
 
-	// The client must receive every chunk despite the 200ms CloseTimeout.
+	// The client must receive every chunk despite the CloseTimeout.
 	_ = clientConn.SetReadDeadline(time.Now().Add(5 * time.Second))
 	got := make([]byte, chunks)
 	n, err := io.ReadFull(clientConn, got)
@@ -2171,7 +2186,7 @@ func TestRollingDeadlineReapsCounted(t *testing.T) {
 // connection alive indefinitely without the clamp; with it, the connection
 // must die at ~500ms.
 func TestRollingDeadlineClampedByMaxConnLifetime(t *testing.T) {
-	p := rollingProxy(200*time.Millisecond, 500*time.Millisecond, &testLogger{}, LogEverything)
+	p := rollingProxy(dribbleTimeout, 500*time.Millisecond, &testLogger{}, LogEverything)
 
 	clientConn, proxyClient := tcpConnPair(t)
 	proxyBackend, backendConn := tcpConnPair(t)
@@ -2185,7 +2200,7 @@ func TestRollingDeadlineClampedByMaxConnLifetime(t *testing.T) {
 		close(done)
 	}()
 
-	// Half-close to arm, then dribble return traffic every 100ms indefinitely.
+	// Half-close to arm, then dribble return traffic indefinitely.
 	assert.NoError(t, clientConn.(*net.TCPConn).CloseWrite())
 	stop := make(chan struct{})
 	go func() {
@@ -2195,7 +2210,7 @@ func TestRollingDeadlineClampedByMaxConnLifetime(t *testing.T) {
 				return
 			default:
 			}
-			time.Sleep(100 * time.Millisecond)
+			time.Sleep(dribbleInterval)
 			if _, err := backendConn.Write([]byte{'x'}); err != nil {
 				return
 			}
@@ -2411,12 +2426,12 @@ func TestIdleTimeoutReapsIdleConnection(t *testing.T) {
 // TestIdleTimeoutDoesNotReapAsymmetricTransfer is THE regression test: idle is a
 // property of the connection, not a direction. The client sends one request then
 // goes silent (does NOT half-close) while the backend streams a chunk every
-// ~100ms (< IdleTimeout) for ~1s (5x IdleTimeout). The client must receive every
+// dribbleInterval (< IdleTimeout) for ~1s (5x IdleTimeout). The client must receive every
 // chunk: activity on the backend->client direction keeps the silent
 // client->backend direction alive. A per-direction idle deadline (no bump-both)
 // would reap the silent direction mid-stream and fail this test.
 func TestIdleTimeoutDoesNotReapAsymmetricTransfer(t *testing.T) {
-	p := idleProxy(60*time.Second, 200*time.Millisecond, 0, &testLogger{}, LogEverything)
+	p := idleProxy(60*time.Second, dribbleTimeout, 0, &testLogger{}, LogEverything)
 
 	clientConn, proxyClient := tcpConnPair(t)
 	proxyBackend, backendConn := tcpConnPair(t)
@@ -2438,18 +2453,18 @@ func TestIdleTimeoutDoesNotReapAsymmetricTransfer(t *testing.T) {
 	assert.NoError(t, err, "backend should receive the request")
 
 	// Client now goes silent (no half-close). Backend dribbles chunks every
-	// 100ms, total ~1s == 5x IdleTimeout.
-	const chunks = 10
+	// dribbleInterval, total ~1s == 5x IdleTimeout.
+	const chunks = 40
 	go func() {
 		for i := range chunks {
-			time.Sleep(100 * time.Millisecond)
+			time.Sleep(dribbleInterval)
 			if _, err := backendConn.Write([]byte{byte('A' + i)}); err != nil {
 				return
 			}
 		}
 	}()
 
-	// The client must receive every chunk despite the 200ms IdleTimeout and its
+	// The client must receive every chunk despite the IdleTimeout and its
 	// own silence -- the connection-wide idle clock is reset by backend activity.
 	_ = clientConn.SetReadDeadline(time.Now().Add(5 * time.Second))
 	got := make([]byte, chunks)
@@ -2472,7 +2487,7 @@ func TestIdleTimeoutDoesNotReapAsymmetricTransfer(t *testing.T) {
 // connection up across many IdleTimeout windows, and that it is reaped once the
 // activity stops.
 func TestIdleTimeoutActivityResetsClock(t *testing.T) {
-	p := idleProxy(60*time.Second, 200*time.Millisecond, 0, &testLogger{}, LogEverything)
+	p := idleProxy(60*time.Second, dribbleTimeout, 0, &testLogger{}, LogEverything)
 
 	clientConn, proxyClient := tcpConnPair(t)
 	proxyBackend, backendConn := tcpConnPair(t)
@@ -2489,10 +2504,11 @@ func TestIdleTimeoutActivityResetsClock(t *testing.T) {
 		close(done)
 	}()
 
-	// Dribble one byte every ~100ms (half the IdleTimeout) for ~1s: 5 windows.
-	const beats = 10
+	// Dribble one byte every dribbleInterval (well under the IdleTimeout) for
+	// ~1s: 5 windows.
+	const beats = 40
 	for range beats {
-		time.Sleep(100 * time.Millisecond)
+		time.Sleep(dribbleInterval)
 		if _, err := clientConn.Write([]byte{'x'}); err != nil {
 			t.Fatalf("write during dribble failed: %s", err)
 		}
@@ -2644,10 +2660,10 @@ func TestIdleTimeoutHalfCloseTransition(t *testing.T) {
 
 // TestIdleTimeoutClampedByMaxConnLifetime verifies that MaxConnLifetime caps the
 // idle extension: with IdleTimeout=200ms and MaxConnLifetime=500ms, a client
-// that dribbles forever (resetting the idle clock every 100ms) is still reaped
+// that dribbles forever (resetting the idle clock on every write) is still reaped
 // at ~500ms rather than living indefinitely.
 func TestIdleTimeoutClampedByMaxConnLifetime(t *testing.T) {
-	p := idleProxy(60*time.Second, 200*time.Millisecond, 500*time.Millisecond, &testLogger{}, LogEverything)
+	p := idleProxy(60*time.Second, dribbleTimeout, 500*time.Millisecond, &testLogger{}, LogEverything)
 
 	clientConn, proxyClient := tcpConnPair(t)
 	proxyBackend, backendConn := tcpConnPair(t)
@@ -2664,8 +2680,8 @@ func TestIdleTimeoutClampedByMaxConnLifetime(t *testing.T) {
 		close(done)
 	}()
 
-	// Dribble every 100ms (< IdleTimeout) indefinitely; the idle clock keeps
-	// resetting, so only the lifetime clamp can reap the connection.
+	// Dribble every dribbleInterval (< IdleTimeout) indefinitely; the idle
+	// clock keeps resetting, so only the lifetime clamp can reap the connection.
 	stop := make(chan struct{})
 	go func() {
 		for {
@@ -2674,7 +2690,7 @@ func TestIdleTimeoutClampedByMaxConnLifetime(t *testing.T) {
 				return
 			default:
 			}
-			time.Sleep(100 * time.Millisecond)
+			time.Sleep(dribbleInterval)
 			if _, err := clientConn.Write([]byte{'x'}); err != nil {
 				return
 			}
