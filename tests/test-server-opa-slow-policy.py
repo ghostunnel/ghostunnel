@@ -18,7 +18,7 @@ verifies that:
 """
 
 from common import LOCALHOST, RootCert, STATUS_PORT, SocketPair, TcpClient, TcpServer, \
-    TlsClient, print_ok, reload_args, run_ghostunnel, status_info, terminate, wait_for_reload, wait_for_status, LISTEN_PORT, TARGET_PORT
+    TlsClient, print_ok, reload_args, run_ghostunnel, status_info, terminate, reload_and_wait, wait_for_status, LISTEN_PORT, TARGET_PORT
 
 from tempfile import mkdtemp
 import shutil
@@ -135,7 +135,7 @@ try:
     shutil.copyfile(
         dir_path + '/test-allow-all-policy.tar.gz',
         tmp_dir + '/bundle.tar.gz')
-    wait_for_reload(ghostunnel)
+    reload_and_wait(ghostunnel)
     print_ok("reloaded to fast allow-all policy")
 
     pair = SocketPair(

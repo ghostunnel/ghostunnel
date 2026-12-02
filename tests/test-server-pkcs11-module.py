@@ -4,7 +4,7 @@
 Test that ensures that PKCS11 module support works.
 """
 
-from common import LOCALHOST, STATUS_PORT, SocketPair, TcpClient, TcpServer, TlsClient, print_ok, run_ghostunnel, require_platform, terminate, wait_for_reload, LISTEN_PORT, TARGET_PORT, _ROOT_DIR
+from common import LOCALHOST, STATUS_PORT, SocketPair, TcpClient, TcpServer, TlsClient, print_ok, run_ghostunnel, require_platform, terminate, reload_and_wait, LISTEN_PORT, TARGET_PORT, _ROOT_DIR
 from shutil import copyfile
 import os
 import sys
@@ -52,8 +52,8 @@ try:
     # (pkcs11_enabled.go: "reusing previously cached private key handle from
     # module"). Without waiting for the reload to actually finish, a follow-up
     # connection could race and still observe the pre-reload tls.Config, so
-    # wait_for_reload blocks until the status endpoint reports it complete.
-    wait_for_reload(ghostunnel)
+    # reload_and_wait blocks until the status endpoint reports it complete.
+    reload_and_wait(ghostunnel)
     print_ok("reloaded pkcs11 cert (cached HSM key handle reused)")
 
     # Test some connections (again) — handshake must still succeed, proving
@@ -68,7 +68,7 @@ try:
 
     # Trigger a second reload to confirm repeated reloads continue to hit the
     # cached-key branch (no re-login to the HSM, no PIN re-prompt, no crash).
-    wait_for_reload(ghostunnel)
+    reload_and_wait(ghostunnel)
     print_ok("reloaded pkcs11 cert again (cached HSM key handle reused)")
 
     pair = SocketPair(TlsClient('client', 'root', LISTEN_PORT), TcpServer(TARGET_PORT))
