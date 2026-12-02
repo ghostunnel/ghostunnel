@@ -21,6 +21,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"slices"
 	"strings"
 
 	"github.com/ghostunnel/ghostunnel/certloader"
@@ -94,6 +95,22 @@ func buildProxyCertificate(keystorePath, certPath, keyPath, keystorePass, caBund
 	}
 	logger.Printf("no proxy cert source configured -- connecting to proxy without client certificate")
 	return certloader.NoCertificate(caBundlePath)
+}
+
+// Build reloadable fallback certificate, offered to peers that cannot use the
+// primary one (see certloader.CertificateWithFallback). Only file-based sources
+// are supported. The caller guarantees (via validateFallbackCredentials) that
+// one of them is configured.
+func buildFallbackCertificate(keystorePath, certPath, keyPath, keystorePass, caBundlePath string, logger *log.Logger) (certloader.Certificate, error) {
+	if keyPath != "" && certPath != "" {
+		logger.Printf("using cert/key files on disk as fallback certificate source")
+		return certloader.CertificateFromPEMFiles(certPath, keyPath, caBundlePath)
+	}
+	if keystorePath != "" {
+		logger.Printf("using keystore file on disk as fallback certificate source")
+		return certloader.CertificateFromKeystore(keystorePath, keystorePass, caBundlePath)
+	}
+	return nil, errors.New("no fallback certificate source configured")
 }
 
 func buildCertificateFromPKCS11(certificatePath, caBundlePath string, logger *log.Logger) (certloader.Certificate, error) {
@@ -199,31 +216,121 @@ func parseALPN(spec string) ([]string, error) {
 	return protos, nil
 }
 
+// postQuantumKeyExchanges lists the key exchange mechanisms that provide
+// post-quantum security: the ML-KEM hybrids and pure ML-KEM. Hybrids count as
+// post-quantum because their shared secret is derived from both components, so
+// breaking the classical half does not help an attacker who cannot also break
+// ML-KEM. This is the set --require-pq-key-exchange restricts negotiation to.
+var postQuantumKeyExchanges = []tls.CurveID{
+	tls.X25519MLKEM768,
+	tls.SecP256r1MLKEM768,
+	tls.SecP384r1MLKEM1024,
+	tls.MLKEM1024,
+}
+
+// tlsOptions collects the TLS protocol settings that are shared by every
+// tls.Config Ghostunnel builds (tunnel listener, tunnel dialer, proxy dialer,
+// status port). It is filled from flags by tlsOptionsFromFlags.
+type tlsOptions struct {
+	// cipherSuites is the --cipher-suites spec (TLS 1.2 only; see resolveCipherSuites).
+	cipherSuites string
+	// allowUnsafeCipherSuites unlocks unsafeCipherSuites in the spec.
+	allowUnsafeCipherSuites bool
+	// minVersion and maxVersion are the --min-tls-version/--max-tls-version
+	// values; empty leaves the default (TLS 1.2 minimum, no explicit maximum).
+	minVersion string
+	maxVersion string
+	// requirePQKeyExchange restricts key exchange to postQuantumKeyExchanges
+	// and, since none of those exist in TLS 1.2, raises the minimum version to
+	// TLS 1.3.
+	requirePQKeyExchange bool
+	// alpn is the --alpn spec; empty disables ALPN.
+	alpn string
+}
+
+// tlsOptionsFromFlags builds the tlsOptions shared by all TLS configs from the
+// global flags. Callers that must not negotiate ALPN (the status port) clear
+// the alpn field on the result.
+func tlsOptionsFromFlags() tlsOptions {
+	return tlsOptions{
+		cipherSuites:            *enabledCipherSuites,
+		allowUnsafeCipherSuites: *allowUnsafeCipherSuites,
+		minVersion:              *minTLSVersion,
+		maxVersion:              *maxTLSVersion,
+		requirePQKeyExchange:    *requirePQKeyExchange,
+		alpn:                    *alpn,
+	}
+}
+
+// resolveTLSVersions turns the --min-tls-version/--max-tls-version flags into
+// crypto/tls version constants. An empty minimum means TLS 1.2 and an empty
+// maximum means "no explicit maximum" (returned as zero, which crypto/tls
+// treats as its own default). --require-pq-key-exchange raises the minimum to
+// TLS 1.3, because TLS 1.2 has no post-quantum key exchange at all: leaving
+// TLS 1.2 negotiable would make the restriction trivially bypassable by any
+// peer that simply does not offer TLS 1.3. A maximum below the resulting
+// minimum is rejected so the misconfiguration fails at startup rather than on
+// every handshake.
+func resolveTLSVersions(minVersion, maxVersion string, requirePQKeyExchange bool) (uint16, uint16, error) {
+	minVer := uint16(tls.VersionTLS12)
+	if minVersion != "" {
+		v, err := parseTLSVersion(minVersion)
+		if err != nil {
+			return 0, 0, fmt.Errorf("invalid min TLS version: %w", err)
+		}
+		minVer = v
+	}
+	if requirePQKeyExchange {
+		minVer = max(minVer, tls.VersionTLS13)
+	}
+
+	var maxVer uint16
+	if maxVersion != "" {
+		v, err := parseTLSVersion(maxVersion)
+		if err != nil {
+			return 0, 0, fmt.Errorf("invalid max TLS version: %w", err)
+		}
+		maxVer = v
+	}
+
+	if maxVer != 0 && maxVer < minVer {
+		if requirePQKeyExchange && minVersion == "" {
+			return 0, 0, fmt.Errorf("--max-tls-version %s is incompatible with --require-pq-key-exchange, which needs TLS 1.3", tls.VersionName(maxVer))
+		}
+		return 0, 0, fmt.Errorf("--max-tls-version %s is lower than --min-tls-version %s", tls.VersionName(maxVer), tls.VersionName(minVer))
+	}
+	return minVer, maxVer, nil
+}
+
 // buildConfig builds a generic tls.Config
-func buildConfig(enabledCipherSuites string, maxTLSVersion string, allowUnsafe bool, nextProtos string) (*tls.Config, error) {
+func buildConfig(opts tlsOptions) (*tls.Config, error) {
 	// List of cipher suite preferences:
 	// * We list ECDSA ahead of RSA to prefer ECDSA for multi-cert setups.
 	// * We list AES-128 ahead of AES-256 for performance reasons.
 
-	suites, err := resolveCipherSuites(enabledCipherSuites, allowUnsafe)
+	suites, err := resolveCipherSuites(opts.cipherSuites, opts.allowUnsafeCipherSuites)
+	if err != nil {
+		return nil, err
+	}
+
+	minVer, maxVer, err := resolveTLSVersions(opts.minVersion, opts.maxVersion, opts.requirePQKeyExchange)
 	if err != nil {
 		return nil, err
 	}
 
 	config := &tls.Config{
-		MinVersion:   tls.VersionTLS12,
+		MinVersion:   minVer,
+		MaxVersion:   maxVer,
 		CipherSuites: suites,
 	}
 
-	if maxTLSVersion != "" {
-		maxVer, err := parseTLSVersion(maxTLSVersion)
-		if err != nil {
-			return nil, fmt.Errorf("invalid max TLS version: %w", err)
-		}
-		config.MaxVersion = maxVer
+	if opts.requirePQKeyExchange {
+		// crypto/tls ignores the order of this list and applies its own
+		// preference order, which puts the hybrids first.
+		config.CurvePreferences = slices.Clone(postQuantumKeyExchanges)
 	}
 
-	protos, err := parseALPN(nextProtos)
+	protos, err := parseALPN(opts.alpn)
 	if err != nil {
 		return nil, err
 	}
@@ -233,15 +340,15 @@ func buildConfig(enabledCipherSuites string, maxTLSVersion string, allowUnsafe b
 }
 
 // buildClientConfig builds a tls.Config for clients
-func buildClientConfig(enabledCipherSuites string, maxTLSVersion string, allowUnsafe bool, nextProtos string) (*tls.Config, error) {
+func buildClientConfig(opts tlsOptions) (*tls.Config, error) {
 	// At the moment, we don't apply any extra settings on top of the generic
 	// config for client contexts
-	return buildConfig(enabledCipherSuites, maxTLSVersion, allowUnsafe, nextProtos)
+	return buildConfig(opts)
 }
 
 // buildServerConfig builds a tls.Config for servers
-func buildServerConfig(enabledCipherSuites string, maxTLSVersion string, allowUnsafe bool, nextProtos string) (*tls.Config, error) {
-	config, err := buildConfig(enabledCipherSuites, maxTLSVersion, allowUnsafe, nextProtos)
+func buildServerConfig(opts tlsOptions) (*tls.Config, error) {
+	config, err := buildConfig(opts)
 	if err != nil {
 		return nil, err
 	}

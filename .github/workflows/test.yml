@@ -51,6 +51,10 @@ jobs:
       - name: Install test dependencies (Linux)
         if: contains(matrix.os, 'ubuntu')
         run: sudo apt-get update && sudo apt-get install -y default-jre-headless
+      - name: Install Python test dependencies
+        # cryptography issues the ML-DSA test certificates where the openssl
+        # CLI is older than 3.5; the ML-DSA tests skip themselves without it.
+        run: python -m pip install --upgrade 'cryptography>=46'
       - name: Run tests
         run: go tool mage -v test:all
       - name: Codecov upload

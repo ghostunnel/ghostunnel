@@ -27,6 +27,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 var testCertificate = `
@@ -237,56 +238,56 @@ func TestBuildConfig(t *testing.T) {
 	defer os.Remove(tmpKeystoreSeparateCert.Name())
 	defer os.Remove(tmpKeystoreSeparateKey.Name())
 
-	_, err = buildConfig("", "", false, "")
+	_, err = buildConfig(testTLSOptions("", "", false, ""))
 	assert.Error(t, err, "should fail to build config with no cipher suites")
 
-	conf, err := buildConfig("AES,CHACHA", "", false, "")
+	conf, err := buildConfig(testTLSOptions("AES,CHACHA", "", false, ""))
 	assert.NoError(t, err, "should be able to build TLS config")
 	assert.Equal(t, uint16(tls.VersionTLS12), conf.MinVersion, "must have correct TLS min version")
 	assert.Equal(t, uint16(0), conf.MaxVersion, "should not set MaxVersion when maxTLSVersion is empty")
 	assert.Nil(t, conf.NextProtos, "must have empty next protos")
 
-	conf, err = buildConfig("AES,CHACHA", "TLS1.3", false, "")
+	conf, err = buildConfig(testTLSOptions("AES,CHACHA", "TLS1.3", false, ""))
 	assert.NoError(t, err, "should be able to build TLS config")
 	assert.Equal(t, uint16(tls.VersionTLS13), conf.MaxVersion, "must have correct TLS max version")
 
-	_, err = buildConfig("AES,CHACHA", "invalid", false, "")
+	_, err = buildConfig(testTLSOptions("AES,CHACHA", "invalid", false, ""))
 	assert.Error(t, err, "should fail to build config with invalid TLS version")
 	assert.Contains(t, err.Error(), "invalid max TLS version", "error should mention invalid TLS version")
 	assert.Equal(t, 1, strings.Count(err.Error(), "TLS version"), "error should not repeat \"TLS version\"")
 	assert.Contains(t, err.Error(), `"invalid"`, "error should quote the user-supplied version")
 
-	conf, err = buildConfig("AES,CHACHA", "", false, "h3,h2,http/1.1")
+	conf, err = buildConfig(testTLSOptions("AES,CHACHA", "", false, "h3,h2,http/1.1"))
 	assert.NoError(t, err, "should be able to build TLS config with next protos")
 	assert.Equal(t, []string{"h3", "h2", "http/1.1"}, conf.NextProtos, "must have correct list of next protos")
 
-	conf, err = buildConfig("AES,CHACHA", "", false, " h2 , http/1.1 ")
+	conf, err = buildConfig(testTLSOptions("AES,CHACHA", "", false, " h2 , http/1.1 "))
 	assert.NoError(t, err, "should be able to build TLS config with padded next protos")
 	assert.Equal(t, []string{"h2", "http/1.1"}, conf.NextProtos, "must trim whitespace around next protos")
 
 	// An empty entry is worse than useless: crypto/tls rejects it on every
 	// client handshake, and a server would just never negotiate it.
-	_, err = buildConfig("AES,CHACHA", "", false, "h2,,http/1.1")
+	_, err = buildConfig(testTLSOptions("AES,CHACHA", "", false, "h2,,http/1.1"))
 	assert.Error(t, err, "should fail to build config with an empty next proto")
 	assert.Contains(t, err.Error(), "--alpn", "error should mention the --alpn flag")
 
-	_, err = buildConfig("AES,CHACHA", "", false, "h2,")
+	_, err = buildConfig(testTLSOptions("AES,CHACHA", "", false, "h2,"))
 	assert.Error(t, err, "should fail to build config with a trailing comma in next protos")
 
-	_, err = buildConfig("AES,CHACHA", "", false, " ")
+	_, err = buildConfig(testTLSOptions("AES,CHACHA", "", false, " "))
 	assert.Error(t, err, "should fail to build config with a whitespace-only next proto")
 
-	_, err = buildConfig("AES,CHACHA", "", false, strings.Repeat("x", maxALPNProtocolLength+1))
+	_, err = buildConfig(testTLSOptions("AES,CHACHA", "", false, strings.Repeat("x", maxALPNProtocolLength+1)))
 	assert.Error(t, err, "should fail to build config with an over-long next proto")
 	assert.Contains(t, err.Error(), "255 bytes", "error should mention the maximum length")
 
-	conf, err = buildConfig("AES,CHACHA", "", false, strings.Repeat("x", maxALPNProtocolLength))
+	conf, err = buildConfig(testTLSOptions("AES,CHACHA", "", false, strings.Repeat("x", maxALPNProtocolLength)))
 	assert.NoError(t, err, "should be able to build TLS config with a maximum-length next proto")
 	assert.Len(t, conf.NextProtos, 1, "must keep the maximum-length next proto")
 
 	// The reserved ACME challenge protocol would make the proxy blackhole
 	// every connection that negotiates it, so it must be rejected up front.
-	_, err = buildConfig("AES,CHACHA", "", false, "h2,acme-tls/1")
+	_, err = buildConfig(testTLSOptions("AES,CHACHA", "", false, "h2,acme-tls/1"))
 	assert.Error(t, err, "should fail to build config with the reserved ACME protocol")
 	assert.Contains(t, err.Error(), "acme-tls/1", "error should mention the reserved protocol")
 
@@ -317,15 +318,15 @@ func TestBuildConfig(t *testing.T) {
 }
 
 func TestBuildClientConfig(t *testing.T) {
-	conf, err := buildClientConfig("AES,CHACHA", "", false, "")
+	conf, err := buildClientConfig(testTLSOptions("AES,CHACHA", "", false, ""))
 	assert.NoError(t, err, "should be able to build client TLS config")
 	assert.Equal(t, uint16(tls.VersionTLS12), conf.MinVersion, "must have correct TLS min version")
 
-	conf, err = buildClientConfig("AES,CHACHA", "TLS1.2", false, "")
+	conf, err = buildClientConfig(testTLSOptions("AES,CHACHA", "TLS1.2", false, ""))
 	assert.NoError(t, err, "should be able to build client TLS config with max version")
 	assert.Equal(t, uint16(tls.VersionTLS12), conf.MaxVersion, "must have correct max TLS version")
 
-	_, err = buildClientConfig("INVALID", "", false, "")
+	_, err = buildClientConfig(testTLSOptions("INVALID", "", false, ""))
 	assert.Error(t, err, "should fail to build client config with invalid cipher suite")
 }
 
@@ -335,13 +336,13 @@ func TestBuildClientConfig(t *testing.T) {
 // the verification that resumption would then skip — the server side answers
 // that with certloader.BindSessionsToGeneration.
 func TestClientConfigHasNoSessionCache(t *testing.T) {
-	conf, err := buildClientConfig("AES,CHACHA", "", false, "")
+	conf, err := buildClientConfig(testTLSOptions("AES,CHACHA", "", false, ""))
 	assert.NoError(t, err, "should be able to build client TLS config")
 	assert.Nil(t, conf.ClientSessionCache, "client config must not cache sessions")
 }
 
 func TestBuildServerConfig(t *testing.T) {
-	conf, err := buildServerConfig("AES,CHACHA", "", false, "")
+	conf, err := buildServerConfig(testTLSOptions("AES,CHACHA", "", false, ""))
 	assert.NoError(t, err, "should be able to build server TLS config")
 	assert.Equal(t, tls.RequireAndVerifyClientCert, conf.ClientAuth, "server config should require client cert")
 }
@@ -383,27 +384,27 @@ func TestBuildCertificateNoCert(t *testing.T) {
 }
 
 func TestCipherSuitePreference(t *testing.T) {
-	_, err := buildConfig("XYZ", "TLS1.3", false, "")
+	_, err := buildConfig(testTLSOptions("XYZ", "TLS1.3", false, ""))
 	assert.Error(t, err, "should not be able to build TLS config with invalid cipher suite option")
 
-	_, err = buildServerConfig("XYZ", "TLS1.3", false, "")
+	_, err = buildServerConfig(testTLSOptions("XYZ", "TLS1.3", false, ""))
 	assert.Error(t, err, "should not be able to build server TLS config with invalid cipher suite option")
 
-	_, err = buildConfig("", "TLS1.3", false, "")
+	_, err = buildConfig(testTLSOptions("", "TLS1.3", false, ""))
 	assert.Error(t, err, "should not be able to build TLS config without cipher suite selection")
 
-	conf, err := buildConfig("CHACHA,AES", "TLS1.3", false, "")
+	conf, err := buildConfig(testTLSOptions("CHACHA,AES", "TLS1.3", false, ""))
 	assert.NoError(t, err, "should be able to build TLS config")
 	assert.Equal(t, tls.TLS_CHACHA20_POLY1305_SHA256, conf.CipherSuites[0], "expecting TLS 1.3 ChaCha20")
 
-	conf, err = buildConfig("AES,CHACHA", "TLS1.3", false, "")
+	conf, err = buildConfig(testTLSOptions("AES,CHACHA", "TLS1.3", false, ""))
 	assert.NoError(t, err, "should be able to build TLS config")
 	assert.Equal(t, tls.TLS_AES_128_GCM_SHA256, conf.CipherSuites[0], "expecting TLS 1.3 AES")
 
-	_, err = buildConfig("AES,CHACHA,UNSAFE-AZURE", "TLS1.3", false, "")
+	_, err = buildConfig(testTLSOptions("AES,CHACHA,UNSAFE-AZURE", "TLS1.3", false, ""))
 	assert.Error(t, err, "should not be able to build TLS config with unsafe cipher suite without flag")
 
-	conf, err = buildConfig("UNSAFE-AZURE", "TLS1.3", true, "")
+	conf, err = buildConfig(testTLSOptions("UNSAFE-AZURE", "TLS1.3", true, ""))
 	assert.NoError(t, err, "should be able to build TLS config")
 	assert.Equal(t, tls.TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA256, conf.CipherSuites[0], "expecting AES")
 }
@@ -479,7 +480,7 @@ func TestValidateCipherSuitesMatchesBuildConfig(t *testing.T) {
 		*allowUnsafeCipherSuites = tc.allowUnsafe
 
 		validateErr := validateCipherSuites()
-		_, buildErr := buildConfig(tc.spec, "", tc.allowUnsafe, "")
+		_, buildErr := buildConfig(testTLSOptions(tc.spec, "", tc.allowUnsafe, ""))
 
 		assert.Equal(t,
 			validateErr == nil, buildErr == nil,
@@ -512,7 +513,7 @@ func TestValidateALPNMatchesBuildConfig(t *testing.T) {
 		*alpn = spec
 
 		validateErr := validateALPN()
-		_, buildErr := buildConfig("AES,CHACHA", "", false, spec)
+		_, buildErr := buildConfig(testTLSOptions("AES,CHACHA", "", false, spec))
 
 		assert.Equal(t,
 			validateErr == nil, buildErr == nil,
@@ -664,4 +665,123 @@ func TestBuildConfigSystemRoots(t *testing.T) {
 	assert.NoError(t, err, "should be able to build certificate")
 
 	c.Reload()
+}
+
+// testTLSOptions builds tlsOptions from the positional values the older
+// buildConfig signature took, keeping the existing test cases compact.
+func testTLSOptions(cipherSuites, maxVersion string, allowUnsafe bool, alpn string) tlsOptions {
+	return tlsOptions{
+		cipherSuites:            cipherSuites,
+		maxVersion:              maxVersion,
+		allowUnsafeCipherSuites: allowUnsafe,
+		alpn:                    alpn,
+	}
+}
+
+func TestResolveTLSVersions(t *testing.T) {
+	tests := []struct {
+		name      string
+		minV      string
+		maxV      string
+		requirePQ bool
+		wantMin   uint16
+		wantMax   uint16
+		wantErr   string
+	}{
+		{name: "defaults", wantMin: tls.VersionTLS12},
+		{name: "min 1.3", minV: "TLS1.3", wantMin: tls.VersionTLS13},
+		{name: "min 1.2 max 1.2", minV: "TLS1.2", maxV: "TLS1.2", wantMin: tls.VersionTLS12, wantMax: tls.VersionTLS12},
+		{name: "lowercase", minV: "tls1.3", wantMin: tls.VersionTLS13},
+		{name: "require pq raises min", requirePQ: true, wantMin: tls.VersionTLS13},
+		{name: "require pq with explicit min 1.2", minV: "TLS1.2", requirePQ: true, wantMin: tls.VersionTLS13},
+		{name: "require pq with max 1.3", maxV: "TLS1.3", requirePQ: true, wantMin: tls.VersionTLS13, wantMax: tls.VersionTLS13},
+		{name: "max below min", minV: "TLS1.3", maxV: "TLS1.2", wantErr: "lower than --min-tls-version"},
+		{name: "require pq with max 1.2", maxV: "TLS1.2", requirePQ: true, wantErr: "incompatible with --require-pq-key-exchange"},
+		{name: "bad min", minV: "TLS1.1", wantErr: "invalid min TLS version"},
+		{name: "bad max", maxV: "SSL3.0", wantErr: "invalid max TLS version"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			minVer, maxVer, err := resolveTLSVersions(tc.minV, tc.maxV, tc.requirePQ)
+			if tc.wantErr != "" {
+				require.Error(t, err)
+				assert.Contains(t, err.Error(), tc.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tc.wantMin, minVer)
+			assert.Equal(t, tc.wantMax, maxVer)
+		})
+	}
+}
+
+func TestBuildConfigMinVersionAndPQKeyExchange(t *testing.T) {
+	conf, err := buildConfig(tlsOptions{cipherSuites: "AES", minVersion: "TLS1.3"})
+	require.NoError(t, err)
+	assert.Equal(t, uint16(tls.VersionTLS13), conf.MinVersion)
+	assert.Nil(t, conf.CurvePreferences, "key exchange must be left to the Go defaults unless PQ is required")
+
+	conf, err = buildConfig(tlsOptions{cipherSuites: "AES", requirePQKeyExchange: true})
+	require.NoError(t, err)
+	assert.Equal(t, uint16(tls.VersionTLS13), conf.MinVersion, "--require-pq-key-exchange must imply TLS 1.3")
+	assert.ElementsMatch(t, postQuantumKeyExchanges, conf.CurvePreferences)
+	for _, c := range conf.CurvePreferences {
+		assert.Contains(t, c.String(), "MLKEM", "every allowed key exchange must contain ML-KEM")
+	}
+
+	_, err = buildConfig(tlsOptions{cipherSuites: "AES", requirePQKeyExchange: true, maxVersion: "TLS1.2"})
+	assert.Error(t, err, "TLS 1.2 maximum contradicts a PQ key exchange requirement")
+}
+
+// TestRequirePQKeyExchangeHandshake runs real handshakes to prove the
+// restriction holds on the wire: a peer that offers an ML-KEM group gets a
+// hybrid key exchange, and a peer restricted to classical groups is refused
+// rather than silently downgraded.
+func TestRequirePQKeyExchangeHandshake(t *testing.T) {
+	serverConf, err := buildServerConfig(tlsOptions{cipherSuites: "AES", requirePQKeyExchange: true})
+	require.NoError(t, err)
+	serverConf.ClientAuth = tls.NoClientCert
+	cert, err := tls.X509KeyPair([]byte(testKeystoreCertOnly), []byte(testKeystoreKeyPath))
+	require.NoError(t, err)
+	serverConf.Certificates = []tls.Certificate{cert}
+
+	ln, err := tls.Listen("tcp", "127.0.0.1:0", serverConf)
+	require.NoError(t, err)
+	defer ln.Close()
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go func() {
+				tlsConn, ok := c.(*tls.Conn)
+				if ok {
+					_ = tlsConn.Handshake()
+				}
+				c.Close()
+			}()
+		}
+	}()
+
+	dial := func(curves []tls.CurveID) (tls.ConnectionState, error) {
+		conn, err := tls.Dial("tcp", ln.Addr().String(), &tls.Config{
+			InsecureSkipVerify: true, //nolint:gosec // G402: self-signed test certificate.
+			CurvePreferences:   curves,
+			MinVersion:         tls.VersionTLS12,
+		})
+		if err != nil {
+			return tls.ConnectionState{}, err
+		}
+		defer conn.Close()
+		return conn.ConnectionState(), nil
+	}
+
+	state, err := dial(nil)
+	require.NoError(t, err, "a client with default (PQ-capable) groups must connect")
+	assert.Equal(t, tls.X25519MLKEM768, state.CurveID)
+	assert.Equal(t, uint16(tls.VersionTLS13), state.Version)
+
+	_, err = dial([]tls.CurveID{tls.X25519, tls.CurveP256})
+	require.Error(t, err, "a client offering only classical groups must be refused")
 }

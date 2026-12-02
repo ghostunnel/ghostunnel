@@ -12,12 +12,39 @@ Ghostunnel enforces a minimum TLS version of TLS 1.2, and TLS 1.3 is supported
 and will be negotiated when both sides support it. Earlier versions of TLS are
 not supported.
 
+{{% since "v1.12.1" %}}
+### Minimum TLS Version
+
+The `--min-tls-version` flag raises the minimum version to `TLS1.3`, which
+refuses TLS 1.2 peers outright. TLS 1.3 is a prerequisite for both post-quantum
+key exchange and post-quantum certificates (see below), so this is a sensible
+baseline for a deployment that is moving to either. `--require-pq-key-exchange`
+implies it.
+{{% /since %}}
+
 ### Cipher Suites
 
 In TLS 1.3, cipher suite selection is handled by Go's [`crypto/tls`][crypto-tls]
 and cannot be configured by the application. For TLS 1.2, the configured cipher
 suites all use authenticated encryption (AEAD). Older CBC-mode ciphers are not
 enabled.
+
+## Post-Quantum Cryptography
+
+A TLS connection has two cryptographic components that a large quantum computer
+would threaten separately:
+
+* **Key exchange** protects the confidentiality of the traffic. An adversary
+  that records traffic today and breaks the classical key exchange later can
+  read it retroactively ("harvest now, decrypt later"), so this is the part to
+  move first.
+* **Authentication** (the certificates and signatures in the handshake)
+  protects against impersonation. It only needs to hold for as long as the
+  certificate is valid, so it can follow once post-quantum certificates are
+  available from your PKI.
+
+Ghostunnel supports both, with a flag for each to make the requirement
+explicit.
 
 ### Post-Quantum Key Exchange
 
@@ -29,6 +56,22 @@ exchange, set the environment variable `GODEBUG=tlsmlkem=0`. See Go's
 [`CurvePreferences`][curve-prefs] documentation for the authoritative list of
 currently-supported key exchanges and the `GODEBUG` knobs that control them.
 
+{{% since "v1.12.1" %}}
+By default a peer that does not support ML-KEM still connects with a classical
+key exchange. The `--require-pq-key-exchange` flag removes that fallback: only
+the ML-KEM hybrids (`X25519MLKEM768`, `SecP256r1MLKEM768`,
+`SecP384r1MLKEM1024`) and pure `MLKEM1024` are offered or accepted, and the
+handshake fails with a peer that supports none of them. Because ML-KEM key
+exchange only exists in TLS 1.3, the flag also raises the minimum TLS version
+to 1.3. In server mode this governs the connections Ghostunnel accepts; in
+client mode, the connections it makes to the target. It does not affect the
+status port (`--status`).
+
+Hybrid key exchanges count as post-quantum: the shared secret is derived from
+both components, so an attacker would have to break ML-KEM *and* the classical
+curve.
+{{% /since %}}
+
 ### Post-Quantum Certificates
 
 Go 1.27 [added support][go127-mldsa] for the post-quantum signature scheme
@@ -36,6 +79,45 @@ ML-DSA (FIPS 204) to `crypto/x509` and `crypto/tls`. Ghostunnel builds using
 Go 1.27 or later inherit this: certificates and private keys using ML-DSA can
 be loaded from PEM files and used in TLS 1.3 handshakes, and peers presenting
 ML-DSA certificates can be verified, with no extra configuration.
+
+{{% since "v1.12.1" %}}
+ML-DSA keys are also accepted in PKCS#12 keystores (`--keystore`), and
+ML-DSA-signed certificates can be forwarded to backends with
+`--proxy-protocol-mode=tls-full` like any other. ML-DSA private keys must be
+in the *seed-only* PKCS#8 encoding; see
+[Certificate Formats]({{< ref "formats.md#ml-dsa-keys" >}}) for how to
+generate them.
+
+Verifying an ML-DSA peer does not by itself prove the peer is post-quantum
+safe: a trust bundle usually contains both classical and ML-DSA roots during a
+migration, and a classical certificate chaining to a classical root is still
+accepted. The `--require-pq-authentication` flag closes that gap. It requires
+every certificate in the peer's verified chain to carry an ML-DSA public key,
+and every signature in the chain (other than the root's self-signature) to be
+an ML-DSA signature; a chain with any classical key or signature is rejected
+with an `unauthorized` error even if it would otherwise pass the `--allow-*`
+or `--verify-*` checks. It applies in both modes, in addition to the access
+control flags, and also to the SPKI pin flags (where the pinned leaf itself
+must be ML-DSA). See
+[Access Control Flags]({{< ref "access-flags.md#post-quantum-authentication" >}}).
+
+To migrate without a flag day, serve an ML-DSA certificate to peers that
+understand it and a classical one to the rest with the fallback certificate
+flags (`--fallback-cert`/`--fallback-key` or `--fallback-keystore`). See
+[Certificate Formats]({{< ref "formats.md#fallback-certificate" >}}).
+
+### Observing What Was Negotiated
+
+Each `opening pipe` log line ends with the negotiated TLS version, key
+exchange group and peer key algorithm, e.g.
+`[TLS 1.3, key exchange X25519MLKEM768, peer key ML-DSA]`. The
+`conn.key_exchange` and `conn.peer_key_algorithm` metrics count connections by
+the same two values (see [Metrics]({{< ref "metrics.md#metric-names" >}})),
+and in server mode the PROXY protocol header carries the cipher suite and
+group (see [PROXY Protocol]({{< ref "proxy-protocol.md#ssl-sub-tlvs" >}})).
+Together these show how much of the traffic is already post-quantum before
+either `--require-*` flag is turned on.
+{{% /since %}}
 
 ### ALPN
 

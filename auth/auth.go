@@ -97,6 +97,83 @@ type ACL struct {
 	// key can both be accepted during key rotation. This is mutually exclusive
 	// with all other ACL fields.
 	AllowedPins []SPKIPin
+
+	// RequirePostQuantum requires the peer to authenticate with post-quantum
+	// cryptography. At least one verified chain must consist entirely of
+	// certificates carrying ML-DSA public keys, with every certificate below
+	// the trust anchor signed with ML-DSA; a peer whose only verified chains
+	// involve an RSA, ECDSA or Ed25519 key anywhere is rejected, even if the
+	// chain is otherwise valid and the subject matches an allow rule. With
+	// AllowedPins (no chain validation) the requirement applies to the
+	// pinned leaf's public key. It composes with the other fields: the peer
+	// must satisfy this requirement and one of the allow rules.
+	RequirePostQuantum bool
+}
+
+// isPostQuantumSignature reports whether alg is a post-quantum signature
+// algorithm. crypto/x509 supports ML-DSA (FIPS 204) in three parameter sets.
+func isPostQuantumSignature(alg x509.SignatureAlgorithm) bool {
+	switch alg {
+	case x509.MLDSA44, x509.MLDSA65, x509.MLDSA87:
+		return true
+	default:
+		return false
+	}
+}
+
+// verifyPostQuantumChain checks that chain (leaf first, trust anchor last)
+// authenticates the leaf with post-quantum cryptography only: every public key
+// in it is ML-DSA and every certificate below the anchor is signed with ML-DSA.
+// The anchor's own signature is not checked, as it is not part of what
+// authenticated the peer. The anchor's key is checked, because a classical
+// anchor key is exactly what an attacker with a quantum computer would forge
+// a chain from.
+func verifyPostQuantumChain(chain []*x509.Certificate) error {
+	for i, cert := range chain {
+		if cert.PublicKeyAlgorithm != x509.MLDSA {
+			return fmt.Errorf("unauthorized: certificate %q has a %s public key, but a post-quantum (ML-DSA) key is required", cert.Subject, cert.PublicKeyAlgorithm)
+		}
+		if i < len(chain)-1 && !isPostQuantumSignature(cert.SignatureAlgorithm) {
+			return fmt.Errorf("unauthorized: certificate %q is signed with %s, but a post-quantum (ML-DSA) signature is required", cert.Subject, cert.SignatureAlgorithm)
+		}
+	}
+	return nil
+}
+
+// verifyPostQuantum enforces RequirePostQuantum against the verified chains
+// crypto/tls built for the peer. It accepts if any one chain is fully
+// post-quantum: such a chain binds the leaf to a post-quantum trust anchor
+// through post-quantum signatures alone, which an attacker who can break only
+// classical algorithms cannot produce. The error from the first chain is
+// returned when none qualifies, as there is usually exactly one chain.
+func verifyPostQuantum(verifiedChains [][]*x509.Certificate) error {
+	var firstErr error
+	for _, chain := range verifiedChains {
+		err := verifyPostQuantumChain(chain)
+		if err == nil {
+			return nil
+		}
+		if firstErr == nil {
+			firstErr = err
+		}
+	}
+	if firstErr == nil {
+		return errPrincipalNotAllowed
+	}
+	return firstErr
+}
+
+// verifyPostQuantumLeaf enforces RequirePostQuantum in pinning mode, where no
+// chain is validated and the pinned leaf's own key is the whole identity.
+func verifyPostQuantumLeaf(rawCerts [][]byte) error {
+	if len(rawCerts) == 0 {
+		return errors.New("unauthorized: no certificate presented")
+	}
+	cert, err := x509.ParseCertificate(rawCerts[0])
+	if err != nil {
+		return fmt.Errorf("unauthorized: unable to parse certificate: %w", err)
+	}
+	return verifyPostQuantumChain([]*x509.Certificate{cert})
 }
 
 // supportedSPKIPinHashes maps the algorithm name accepted in the "<algo>:<digest>"
@@ -211,11 +288,22 @@ func (a ACL) verifySPKIPin(rawCerts [][]byte) error {
 // no clients will be allowed (fails closed).
 func (a ACL) VerifyPeerCertificateServer(rawCerts [][]byte, verifiedChains [][]*x509.Certificate) error {
 	if a.PinningEnabled() {
+		if a.RequirePostQuantum {
+			if err := verifyPostQuantumLeaf(rawCerts); err != nil {
+				return err
+			}
+		}
 		return a.verifySPKIPin(rawCerts)
 	}
 
 	if len(verifiedChains) == 0 {
 		return errPrincipalNotAllowed
+	}
+
+	if a.RequirePostQuantum {
+		if err := verifyPostQuantum(verifiedChains); err != nil {
+			return err
+		}
 	}
 
 	// If --allow-all has been set, a valid cert is sufficient to connect.
@@ -276,11 +364,22 @@ func (a ACL) VerifyPeerCertificateServer(rawCerts [][]byte, verifiedChains [][]*
 // has already taken place, and therefore fails open).
 func (a ACL) VerifyPeerCertificateClient(rawCerts [][]byte, verifiedChains [][]*x509.Certificate) error {
 	if a.PinningEnabled() {
+		if a.RequirePostQuantum {
+			if err := verifyPostQuantumLeaf(rawCerts); err != nil {
+				return err
+			}
+		}
 		return a.verifySPKIPin(rawCerts)
 	}
 
 	if len(verifiedChains) == 0 {
 		return errPrincipalNotAllowed
+	}
+
+	if a.RequirePostQuantum {
+		if err := verifyPostQuantum(verifiedChains); err != nil {
+			return err
+		}
 	}
 
 	// If the ACL is empty, only hostname verification is performed. The hostname

@@ -108,6 +108,9 @@ func TestFlagValidation(t *testing.T) {
 		*connectTimeout = 10 * time.Second
 		*useWorkloadAPITimeout = 10 * time.Minute
 		*alpn = ""
+		*minTLSVersion = ""
+		*maxTLSVersion = ""
+		*requirePQKeyExchange = false
 	}
 	defer reset()
 
@@ -148,6 +151,30 @@ func TestFlagValidation(t *testing.T) {
 	reset()
 	*alpn = "h2,,http/1.1"
 	assert.Error(t, validateFlags(nil), "--alpn with an empty entry should be rejected")
+
+	// Version-rule details are covered in tls_test.go; these cases prove that
+	// validateFlags wires in validateTLSVersions.
+	reset()
+	*minTLSVersion = "TLS1.3"
+	assert.NoError(t, validateFlags(nil), "valid --min-tls-version should be accepted")
+
+	reset()
+	*minTLSVersion = "TLS1.1"
+	assert.Error(t, validateFlags(nil), "unsupported --min-tls-version should be rejected")
+
+	reset()
+	*minTLSVersion = "TLS1.3"
+	*maxTLSVersion = "TLS1.2"
+	assert.Error(t, validateFlags(nil), "--max-tls-version below --min-tls-version should be rejected")
+
+	reset()
+	*requirePQKeyExchange = true
+	assert.NoError(t, validateFlags(nil), "--require-pq-key-exchange alone should be accepted")
+
+	reset()
+	*requirePQKeyExchange = true
+	*maxTLSVersion = "TLS1.2"
+	assert.Error(t, validateFlags(nil), "--require-pq-key-exchange with --max-tls-version TLS1.2 should be rejected")
 }
 
 func TestServerFlagValidation(t *testing.T) {
@@ -180,12 +207,45 @@ func TestServerFlagValidation(t *testing.T) {
 		*serverProxyProtocolMode = ""
 		*enabledCipherSuites = "AES,CHACHA"
 		decodedServerPins = nil
+		*requirePQAuth = false
+		*fallbackKeystorePath = ""
+		*fallbackCertPath = ""
+		*fallbackKeyPath = ""
+		*fallbackKeystorePass = ""
 	}
 	defer reset()
 
 	// Sanity: the baseline itself is valid.
 	reset()
 	assert.NoError(t, serverValidateFlags(), "baseline server config should be valid")
+
+	// A fallback certificate is fine alongside a file-based primary, and
+	// alongside --disable-authentication (the server certificate is still
+	// served).
+	reset()
+	*fallbackKeystorePath = "fallback"
+	assert.NoError(t, serverValidateFlags(), "fallback keystore with primary keystore should be valid")
+	assert.NoError(t, validateFlags(nil), "fallback keystore with primary keystore should be valid")
+	*serverDisableAuth = true
+	assert.NoError(t, validateFlags(nil), "fallback keystore with --disable-authentication should be valid")
+
+	// ... but not alongside ACME, which manages its own certificate.
+	reset()
+	*keystorePath = ""
+	*serverAutoACMEFQDN = "example.com"
+	*fallbackCertPath = "fallback.crt"
+	*fallbackKeyPath = "fallback.key"
+	assert.Error(t, validateFlags(nil), "fallback certificate with --auto-acme-cert should be rejected")
+
+	// --require-pq-authentication needs a client certificate to apply to.
+	reset()
+	*requirePQAuth = true
+	assert.NoError(t, serverValidateFlags(), "--require-pq-authentication with client auth should be accepted")
+
+	reset()
+	*requirePQAuth = true
+	*serverDisableAuth = true
+	assert.Error(t, serverValidateFlags(), "--require-pq-authentication with --disable-authentication should be rejected")
 
 	// No access control mechanism at all is rejected.
 	reset()
@@ -333,12 +393,49 @@ func TestClientFlagValidation(t *testing.T) {
 		*clientProxyCertPath = ""
 		*clientProxyKeyPath = ""
 		*clientProxyCABundlePath = ""
+		*fallbackKeystorePath = ""
+		*fallbackCertPath = ""
+		*fallbackKeyPath = ""
+		*fallbackKeystorePass = ""
 	}
 	defer reset()
 
 	// Sanity: the baseline itself is valid.
 	reset()
 	assert.NoError(t, clientValidateFlags(), "baseline client config should be valid")
+
+	// Fallback certificate flags are validated in the mode-independent
+	// validateFlags; exercise them against a client baseline here.
+	reset()
+	*fallbackCertPath = "fallback.crt"
+	*fallbackKeyPath = "fallback.key"
+	assert.NoError(t, validateFlags(nil), "fallback cert/key with primary keystore should be valid")
+
+	reset()
+	*fallbackCertPath = "fallback.crt"
+	assert.Error(t, validateFlags(nil), "--fallback-cert without --fallback-key should be rejected")
+
+	reset()
+	*fallbackKeystorePath = "fallback"
+	*fallbackCertPath = "fallback.crt"
+	*fallbackKeyPath = "fallback.key"
+	assert.Error(t, validateFlags(nil), "--fallback-keystore with --fallback-cert/--fallback-key should be rejected")
+
+	reset()
+	*fallbackKeystorePass = "secret"
+	assert.Error(t, validateFlags(nil), "--fallback-storepass without --fallback-keystore should be rejected")
+
+	reset()
+	*keystorePath = ""
+	*clientDisableAuth = true
+	*fallbackKeystorePath = "fallback"
+	assert.Error(t, validateFlags(nil), "fallback certificate without a primary certificate should be rejected")
+
+	reset()
+	*keystorePath = ""
+	*useWorkloadAPI = true
+	*fallbackKeystorePath = "fallback"
+	assert.Error(t, validateFlags(nil), "fallback certificate with --use-workload-api should be rejected")
 
 	reset()
 	*clientListenAddress = "0.0.0.0:8080"
