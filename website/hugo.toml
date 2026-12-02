@@ -65,6 +65,14 @@ enableGitInfo = true
 [markup.goldmark.renderer]
   unsafe = true
 
+# Hugo 0.171.0 turned on its embedded link render hook by default. That hook
+# rewrites in-page fragment links such as [above](#section) to the page's full
+# path plus fragment, which the offline link checker in CI cannot resolve back
+# to the page's index.html. Keep the plain Goldmark link output instead; the
+# site uses the ref shortcode for cross-page links and does not need the hook.
+[markup.goldmark.renderHooks.link]
+  useEmbedded = "never"
+
 [markup.highlight]
   style = "lovelace"
   noClasses = true
