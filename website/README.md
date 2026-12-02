@@ -5,7 +5,8 @@ Ghostunnel project website.
 
 ## Prerequisites
 
-Install Hugo (extended edition):
+Install Hugo. CI pins the version in `.github/workflows/website.yml`; use that
+version or newer locally (the extended edition no longer exists since 0.170.0):
 
 ```bash
 # macOS
