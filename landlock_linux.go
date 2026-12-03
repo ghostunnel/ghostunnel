@@ -358,9 +358,6 @@ func ruleFromURL(u *url.URL, ruleFromPort portRuleFunc) (landlock.Rule, error) {
 	return ruleFromPort(uint16(numericPort)), nil
 }
 
-// proxyURLsFromEnv returns deduplicated proxy URLs that Go's net/http would
-// honor via HTTP_PROXY / HTTPS_PROXY (and the lowercase variants) at request
-// time. NO_PROXY is a bypass list, not a destination, so it needs no rule.
 // landlockFilePaths returns every file path given through flags that the
 // sandbox must keep readable: policy bundles, CA bundles, and every identity
 // in the repeatable --keystore/--cert/--key lists. Empty values are dropped.
@@ -392,6 +389,9 @@ func landlockFilePaths() []string {
 	return paths
 }
 
+// proxyURLsFromEnv returns deduplicated proxy URLs that Go's net/http would
+// honor via HTTP_PROXY / HTTPS_PROXY (and the lowercase variants) at request
+// time. NO_PROXY is a bypass list, not a destination, so it needs no rule.
 // Mirrors the fallback in golang.org/x/net/http/httpproxy: if the value isn't
 // a URL with a recognized scheme, retry with "http://" prepended.
 func proxyURLsFromEnv() []*url.URL {
