@@ -60,8 +60,8 @@ Ed25519{{% since "v1.12.1" %}} or ML-DSA{{% /since %}}).
 {{% since "v1.12.1" %}}
 ### ML-DSA Keys
 
-Ghostunnel accepts ML-DSA (FIPS 204) keys and certificates in every file-based
-format: `--cert`/`--key`, combined PEM and PKCS#12 keystores. They need
+Ghostunnel accepts ML-DSA (FIPS 204) keys and certificates in the PEM and
+PKCS#12 formats: `--cert`/`--key`, combined PEM and PKCS#12 keystores. They need
 TLS 1.3, which the Go TLS stack negotiates automatically with any peer that
 supports ML-DSA signatures.
 

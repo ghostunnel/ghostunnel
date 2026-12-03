@@ -396,7 +396,6 @@ func TestClientFlagValidation(t *testing.T) {
 	*certPaths = []string{"pq.crt", "classical.crt"}
 	*keyPaths = []string{"pq.key", "classical.key"}
 	assert.NoError(t, clientValidateFlags(), "two cert/key pairs should be valid")
-	assert.NoError(t, clientValidateFlags(), "two cert/key pairs should be valid")
 
 	reset()
 	*keystorePaths = nil
