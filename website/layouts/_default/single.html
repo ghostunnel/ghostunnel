@@ -2,13 +2,19 @@
 {{ if eq .Section "docs" }}
 <div class="with-sidebar">
   {{ partial "sidebar.html" . }}
-  <article class="content" data-pagefind-body>
+  {{- /* Unreleased pages are reachable by direct link only (see the
+         "Unreleased documentation" section in website/README.md), so they are
+         left out of the search index. */}}
+  <article class="content"{{ if not .Params.unreleased }} data-pagefind-body{{ end }}>
     <div class="page-header">
       <h1>{{ .Title }}</h1>
       {{ with .File }}
       <a class="edit-page" href="https://github.com/ghostunnel/ghostunnel/edit/master/{{ .Path }}" target="_blank" rel="noopener">{{ partial "icon-github.html" }} Edit on GitHub</a>
       {{ end }}
     </div>
+    {{ with .Params.unreleased }}
+    <p class="unreleased-notice">This page documents a feature that ships in Ghostunnel {{ . }}, which is not released yet. It is available for testing in the <a href="{{ "releases/" | relURL }}">{{ . }} release candidates</a>.</p>
+    {{ end }}
     {{ .Content }}
     {{ partial "prev-next.html" . }}
   </article>

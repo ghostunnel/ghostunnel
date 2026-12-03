@@ -78,10 +78,6 @@ enableGitInfo = true
   noClasses = true
   guessSyntax = true
 
-[cascade]
-  [cascade.target]
-    path = "/releases/**"
-    kind = "page"
-  [cascade.build]
-    render = "never"
-    list = "always"
+# Cascades are generated into hugo.generated.toml by 'go tool mage
+# website:build' (see writeHugoConfig in magefile.go), since Hugo does not merge
+# cascade lists across config files.

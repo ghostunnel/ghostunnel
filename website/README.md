@@ -61,9 +61,10 @@ frontmatter (see existing files for the format).
 
 ## Unreleased Documentation
 
-Documentation for a feature that has not shipped yet is kept off the published
-site until the release that ships it, so that master can carry the docs
-alongside the code without the website describing features nobody can use.
+Documentation for a feature that has not shipped yet is kept out of the
+site's navigation until the release that ships it, so that master can carry the
+docs alongside the code without the website advertising features nobody can
+use in a stable release.
 
 Pages declare the release they belong to with a `since` field in their front
 matter:
@@ -87,15 +88,17 @@ Every published image carries an SBOM attestation.
 
 Both are compared against the newest non-prerelease version in `releases/`, so
 nothing has to be flipped by hand: adding `releases/v1.12.0.md` for the release
-makes the pages and paragraphs gated on `v1.12.0` appear on the next build. A
-hidden page is dropped from the build entirely, which keeps it out of the
-sidebar, the section listings and the search index as well.
+makes the pages and paragraphs gated on `v1.12.0` appear on the next build.
 
-Anything that links to a hidden page has to be gated too, otherwise the link
-check in the website workflow fails on the dangling link. Such a link also has
-to be a plain relative link rather than the usual `ref` shortcode, because
-`ref` resolves at build time and fails on a page that is not in the build.
-Hugo therefore cannot check it, so verify it by hand against a preview build.
+An unreleased page is still built and served at its usual URL, so that release
+candidate notes can link to it, but it is never listed: it stays out of the
+sidebar, the section listings, the previous/next links, the sitemap and the
+search index, carries a `noindex` robots tag, and shows a banner saying which
+release it belongs to. Links to it, including `ref` shortcodes, work as usual.
+
+An unreleased paragraph, on the other hand, is not rendered at all, so a link
+to a heading inside a `since` block fails the link check in the website
+workflow until that release is out. Gate such links as well.
 
 To review unreleased documentation locally, build with the pages included:
 

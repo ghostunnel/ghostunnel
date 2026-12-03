@@ -3,7 +3,8 @@
 <title>{{ if not .IsHome }}{{ with .Title }}{{ . }} - {{ end }}{{ end }}{{ .Site.Title }}</title>
 <meta name="description" content="{{ with .Description }}{{ . }}{{ else }}{{ .Site.Params.description }}{{ end }}">
 <meta name="theme-color" content="#0b1d2a">
-<meta property="og:title" content="{{ if not .IsHome }}{{ with .Title }}{{ . }} - {{ end }}{{ end }}{{ .Site.Title }}">
+{{ if .Params.unreleased }}<meta name="robots" content="noindex">
+{{ end }}<meta property="og:title" content="{{ if not .IsHome }}{{ with .Title }}{{ . }} - {{ end }}{{ end }}{{ .Site.Title }}">
 <meta property="og:description" content="{{ with .Description }}{{ . }}{{ else }}{{ .Site.Params.description }}{{ end }}">
 <meta property="og:type" content="website">
 <meta property="og:url" content="{{ .Permalink }}">
