@@ -90,7 +90,7 @@ For more information, see the Open Policy Agent section below.
 Disable client authentication entirely, no client certificate is required.
 Anyone can connect. Mutually exclusive with other access control flags.
 
-{{% since "v1.12.1" %}}
+{{% since "v1.13.0" %}}
 ## Post-Quantum Authentication
 
 The `--require-pq-auth` flag, available in both modes, adds a

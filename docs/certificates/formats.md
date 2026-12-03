@@ -55,9 +55,9 @@ itself is not included — the client must already have it.
 ```
 
 The key file must contain a single PEM-encoded private key (RSA, ECDSA,
-Ed25519{{% since "v1.12.1" %}} or ML-DSA{{% /since %}}).
+Ed25519{{% since "v1.13.0" %}} or ML-DSA{{% /since %}}).
 
-{{% since "v1.12.1" %}}
+{{% since "v1.13.0" %}}
 ### ML-DSA Keys
 
 Ghostunnel accepts ML-DSA (FIPS 204) keys and certificates in the PEM and
@@ -166,7 +166,7 @@ keytool -importkeystore \
     -destkeystore server.p12 -deststoretype PKCS12
 ```
 
-{{% since "v1.12.1" %}}
+{{% since "v1.13.0" %}}
 ## Multiple Certificates
 
 The identity flags may be repeated to serve several certificates, in order of

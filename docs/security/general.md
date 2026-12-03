@@ -12,7 +12,7 @@ Ghostunnel enforces a minimum TLS version of TLS 1.2, and TLS 1.3 is supported
 and will be negotiated when both sides support it. Earlier versions of TLS are
 not supported.
 
-{{% since "v1.12.1" %}}
+{{% since "v1.13.0" %}}
 ### Minimum TLS Version
 
 The `--min-tls-version` flag raises the minimum version to `TLS1.3`, which
@@ -58,7 +58,7 @@ exchange, set the environment variable `GODEBUG=tlsmlkem=0`. See Go's
 [`CurvePreferences`][curve-prefs] documentation for the authoritative list of
 currently-supported key exchanges and the `GODEBUG` knobs that control them.
 
-{{% since "v1.12.1" %}}
+{{% since "v1.13.0" %}}
 By default a peer that does not support ML-KEM still connects with a classical
 key exchange. The `--require-pq-kex` flag removes that fallback: only
 the ML-KEM hybrids (`X25519MLKEM768`, `SecP256r1MLKEM768`,
@@ -90,7 +90,7 @@ Go 1.27 or later inherit this: certificates and private keys using ML-DSA can
 be loaded from PEM files and used in TLS 1.3 handshakes, and peers presenting
 ML-DSA certificates can be verified, with no extra configuration.
 
-{{% since "v1.12.1" %}}
+{{% since "v1.13.0" %}}
 ML-DSA keys are also accepted in PKCS#12 keystores (`--keystore`), and
 ML-DSA-signed certificates can be forwarded to backends with
 `--proxy-protocol-mode=tls-full` like any other. ML-DSA private keys must be
