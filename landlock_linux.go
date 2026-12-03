@@ -163,26 +163,31 @@ func setupLandlock() error {
 		}
 	}
 
-	// Process string flags containing file paths.
+	// Process flags containing file paths.
+	var paths []string
 	for _, path := range []*string{
 		serverAllowPolicy,
 		clientAllowPolicy,
-		keystorePath,
-		certPath,
-		keyPath,
-		fallbackKeystorePath,
-		fallbackCertPath,
-		fallbackKeyPath,
 		caBundlePath,
 		clientProxyKeystorePath,
 		clientProxyCertPath,
 		clientProxyKeyPath,
 		clientProxyCABundlePath,
 	} {
-		if path == nil || len(*path) == 0 {
+		if path != nil {
+			paths = append(paths, *path)
+		}
+	}
+	for _, list := range []*[]string{keystorePaths, certPaths, keyPaths} {
+		if list != nil {
+			paths = append(paths, *list...)
+		}
+	}
+	for _, path := range paths {
+		if len(path) == 0 {
 			continue
 		}
-		fsRules = append(fsRules, rulesFromFile(*path)...)
+		fsRules = append(fsRules, rulesFromFile(path)...)
 	}
 
 	// Process net.TCPAddr flags.

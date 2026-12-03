@@ -26,11 +26,10 @@ connections are not affected.
 A reload re-reads from disk:
 
 * The certificate and private key (`--keystore` or `--cert`/`--key`).
-{{% since "v1.12.1" %}}* The fallback certificate and private key (`--fallback-keystore` or
-  `--fallback-cert`/`--fallback-key`), if configured. Both certificates are
-  reloaded on every reload; a failure to reload one does not prevent the other
-  from being reloaded, and is reported for that certificate alone. See
-  [Fallback Certificate]({{< ref "formats.md#fallback-certificate" >}}).{{% /since %}}
+  {{% since "v1.12.1" %}}With several identities configured, all of them are
+  reloaded; a failure to reload one does not prevent the others from being
+  reloaded, and is reported for that identity alone. See
+  [Multiple Certificates]({{< ref "formats.md#multiple-certificates" >}}).{{% /since %}}
 * The CA bundle (`--cacert`).
 * OPA policy bundles (`--allow-policy` / `--verify-policy`), if configured.
   See [Access Control Flags]({{< ref "access-flags.md" >}}).

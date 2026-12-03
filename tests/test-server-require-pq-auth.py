@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 
 """
-Tests --require-pq-authentication in server mode. The server trusts two
+Tests --require-pq-auth in server mode. The server trusts two
 roots, an ML-DSA one and an ECDSA one; a client with an all-ML-DSA chain is
 let through, a client with a classical chain is refused even though its
 certificate is otherwise valid and allowed by --allow-ou.
@@ -35,7 +35,7 @@ try:
                                  '--cacert=roots.crt',
                                  '--allow-ou=pqclient',
                                  '--allow-ou=client',
-                                 '--require-pq-authentication',
+                                 '--require-pq-auth',
                                  '--status={0}:{1}'.format(LOCALHOST, STATUS_PORT)])
 
     # ML-DSA client: accepted

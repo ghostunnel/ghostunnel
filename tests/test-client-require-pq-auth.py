@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 
 """
-Tests --require-pq-authentication in client mode. The client trusts two
+Tests --require-pq-auth in client mode. The client trusts two
 roots, an ML-DSA one and an ECDSA one; a backend with an all-ML-DSA chain is
 reached, a backend with a classical chain is refused.
 Requires an ML-DSA capable certificate issuer and OpenSSL 3.5+ in Python.
@@ -31,7 +31,7 @@ try:
                                  '--cert=client.crt',
                                  '--key=client.key',
                                  '--cacert=roots.crt',
-                                 '--require-pq-authentication',
+                                 '--require-pq-auth',
                                  '--status={0}:{1}'.format(LOCALHOST, STATUS_PORT)])
 
     # ML-DSA backend: reached

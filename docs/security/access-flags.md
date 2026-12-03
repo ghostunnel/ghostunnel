@@ -93,7 +93,7 @@ Anyone can connect. Mutually exclusive with other access control flags.
 {{% since "v1.12.1" %}}
 ## Post-Quantum Authentication
 
-The `--require-pq-authentication` flag, available in both modes, adds a
+The `--require-pq-auth` flag, available in both modes, adds a
 requirement on top of the access control flags above: the peer's certificate
 chain must be post-quantum throughout. Every certificate in the verified chain
 must carry an ML-DSA public key, and every signature in it (other than the
@@ -114,11 +114,12 @@ chain is built: the pinned leaf certificate itself must have an ML-DSA key. In
 server mode it requires client authentication and cannot be combined with
 `--disable-authentication`; in client mode it checks the server's chain, so it
 works with `--disable-authentication` (which only suppresses the client
-certificate).
+certificate). It covers the tunnel peer only: an HTTPS proxy configured with
+`--proxy` is verified against its own CA bundle without the requirement.
 
 ```bash
-ghostunnel server [...] --cacert roots.pem --allow-ou backend --require-pq-authentication
-ghostunnel client [...] --cacert roots.pem --require-pq-authentication
+ghostunnel server [...] --cacert roots.pem --allow-ou backend --require-pq-auth
+ghostunnel client [...] --cacert roots.pem --require-pq-auth
 ```
 
 See [Post-Quantum Cryptography]({{< ref "general.md#post-quantum-cryptography" >}})

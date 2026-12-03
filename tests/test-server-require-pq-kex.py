@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 
 """
-Tests --require-pq-key-exchange in server mode: a peer offering a hybrid
+Tests --require-pq-kex in server mode: a peer offering a hybrid
 ML-KEM group connects, a peer that only offers classical groups is refused.
 The classical-only peer is a ghostunnel client with ML-KEM disabled through
 GODEBUG, since Python's ssl module cannot restrict the groups it offers.
@@ -26,7 +26,7 @@ try:
                                  '--keystore=server.p12',
                                  '--cacert=root.crt',
                                  '--allow-ou=client',
-                                 '--require-pq-key-exchange',
+                                 '--require-pq-kex',
                                  '--status={0}:{1}'.format(LOCALHOST, STATUS_PORT)])
 
     # a modern client (OpenSSL 3.5+ offers X25519MLKEM768 by default) connects
@@ -36,7 +36,7 @@ try:
         pair.validate_can_send_from_client("hello", "client -> server")
         pair.validate_can_send_from_server("world", "server -> client")
         if pair.client.get_socket().version() != 'TLSv1.3':
-            raise Exception("--require-pq-key-exchange implies TLS 1.3, got {0}".format(
+            raise Exception("--require-pq-kex implies TLS 1.3, got {0}".format(
                 pair.client.get_socket().version()))
         pair.validate_closing_client_closes_server("client close -> server close")
         wait_for_metric('ghostunnel.conn.key_exchange.X25519MLKEM768', lambda v: v >= 1)

@@ -167,41 +167,43 @@ keytool -importkeystore \
 ```
 
 {{% since "v1.12.1" %}}
-## Fallback Certificate
+## Multiple Certificates
 
-A second, file-based certificate can be configured alongside the primary one
-with `--fallback-cert`/`--fallback-key` or `--fallback-keystore` (and
-`--fallback-storepass`). Ghostunnel offers the primary certificate whenever the
-peer can use it and the fallback only otherwise, deciding per handshake from
-what the peer advertises: its signature algorithms, TLS versions and, for a
-server certificate, cipher suites and curves.
+The identity flags may be repeated to serve several certificates, in order of
+preference: `--keystore` more than once, or `--cert`/`--key` more than once
+(the n-th `--key` belongs to the n-th `--cert`, and the n-th `--storepass` to
+the n-th `--keystore`, so trailing keystores without a password need no
+`--storepass` at all). Ghostunnel offers each peer the first certificate the
+peer can use, deciding per handshake from what the peer advertises: its
+signature algorithms, TLS versions and, for a server certificate, cipher suites
+and curves. This mirrors how Go's `crypto/tls` picks from a list of
+certificates.
 
-The intended use is a post-quantum migration: an ML-DSA certificate as the
-primary, a classical (ECDSA or RSA) one as the fallback, so that peers that
-understand ML-DSA get the post-quantum identity while older peers keep working.
-The same mechanism also serves an ECDSA primary with an RSA fallback for very
-old TLS 1.2 clients.
+The intended use is a post-quantum migration: an ML-DSA certificate first, a
+classical (ECDSA or RSA) one after it, so that peers that understand ML-DSA get
+the post-quantum identity while older peers keep working. The same mechanism
+also serves an ECDSA certificate ahead of an RSA one for very old TLS 1.2
+clients.
 
 ```bash
 ghostunnel server \
     --cert server-mldsa.pem --key server-mldsa-key.pem \
-    --fallback-cert server-ecdsa.pem --fallback-key server-ecdsa-key.pem \
+    --cert server-ecdsa.pem --key server-ecdsa-key.pem \
     --listen localhost:8443 \
     --target localhost:8080 \
     --cacert cacert.pem \
     --allow-cn client
 ```
 
-Both certificates are reloaded together (see
-[Reloading]({{< ref "reloading.md" >}})) and both paths are covered by the
-Landlock sandbox. The fallback works in client mode too, selecting the client
-certificate from the server's certificate request. It requires a primary
-certificate that Ghostunnel loads itself (`--keystore`, `--cert`/`--key`,
-keychain or PKCS#11) and is not available with `--use-workload-api` or
-`--auto-acme-cert`, which manage their own certificate.
+All certificates share the one trust store from `--cacert`, are reloaded
+together (see [Reloading]({{< ref "reloading.md" >}})) and are covered by the
+Landlock sandbox. The selection works in client mode too, picking the client
+certificate from the server's certificate request. Only file-based identities
+can be listed: a PKCS#11 token or keychain identity is always a single
+certificate, and `--use-workload-api` and `--auto-acme-cert` manage their own.
 
-If a peer can use neither certificate, the primary is sent and the handshake
-fails with the TLS stack's own diagnostic.
+If a peer can use none of the certificates, the first is sent and the
+handshake fails with the TLS stack's own diagnostic.
 {{% /since %}}
 
 ## CA Bundle

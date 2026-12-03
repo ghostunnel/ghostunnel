@@ -292,27 +292,27 @@ func TestBuildConfig(t *testing.T) {
 	assert.Contains(t, err.Error(), "acme-tls/1", "error should mention the reserved protocol")
 
 	logger := log.New(os.Stdout, "", log.LstdFlags|log.Lmicroseconds)
-	cert, err := buildCertificate("", "", "", "", tmpKeystoreSeparateCert.Name(), logger)
+	cert, err := buildCertificate(nil, nil, nil, nil, tmpKeystoreSeparateCert.Name(), logger)
 	assert.NotNil(t, cert, "cert with empty keystorePath should not be nil")
 	assert.NoError(t, err, "empty keystorePath should not raise an error")
 
-	cert, err = buildCertificate(tmpKeystore.Name(), "", "", "totes invalid", tmpKeystoreSeparateCert.Name(), logger)
+	cert, err = buildCertificate([]string{tmpKeystore.Name()}, nil, nil, []string{"totes invalid"}, tmpKeystoreSeparateCert.Name(), logger)
 	assert.Nil(t, cert, "cert with invalid params should be nil")
 	assert.Error(t, err, "should reject invalid keystore pass")
 
-	cert, err = buildCertificate("does-not-exist", "", "", testKeystorePassword, tmpKeystoreSeparateCert.Name(), logger)
+	cert, err = buildCertificate([]string{"does-not-exist"}, nil, nil, []string{testKeystorePassword}, tmpKeystoreSeparateCert.Name(), logger)
 	assert.Nil(t, cert, "cert with invalid params should be nil")
 	assert.Error(t, err, "should reject missing keystore (not found)")
 
-	cert, err = buildCertificate(tmpKeystoreNoPrivKey.Name(), "", "", "", tmpKeystoreSeparateCert.Name(), logger)
+	cert, err = buildCertificate([]string{tmpKeystoreNoPrivKey.Name()}, nil, nil, nil, tmpKeystoreSeparateCert.Name(), logger)
 	assert.Nil(t, cert, "cert with invalid params should be nil")
 	assert.Error(t, err, "should reject invalid keystore (no private key)")
 
-	cert, err = buildCertificate("/dev/null", "", "", "", tmpKeystoreSeparateCert.Name(), logger)
+	cert, err = buildCertificate([]string{"/dev/null"}, nil, nil, nil, tmpKeystoreSeparateCert.Name(), logger)
 	assert.Nil(t, cert, "cert with invalid params should be nil")
 	assert.Error(t, err, "should reject invalid keystore (empty)")
 
-	cert, err = buildCertificate("", tmpKeystoreSeparateCert.Name(), tmpKeystoreSeparateKey.Name(), "", tmpKeystoreSeparateCert.Name(), logger)
+	cert, err = buildCertificate(nil, []string{tmpKeystoreSeparateCert.Name()}, []string{tmpKeystoreSeparateKey.Name()}, nil, tmpKeystoreSeparateCert.Name(), logger)
 	assert.NotNil(t, cert, "cert with separate key should not be nil")
 	assert.NoError(t, err, "cert with separate key should be ok")
 }
@@ -363,7 +363,7 @@ func TestBuildCertificateKeystore(t *testing.T) {
 	logger := log.New(os.Stdout, "", log.LstdFlags|log.Lmicroseconds)
 
 	// Test the keystore branch
-	cert, err := buildCertificate(tmpKeystore.Name(), "", "", testKeystorePassword, tmpCaBundle.Name(), logger)
+	cert, err := buildCertificate([]string{tmpKeystore.Name()}, nil, nil, []string{testKeystorePassword}, tmpCaBundle.Name(), logger)
 	assert.NotNil(t, cert, "cert from keystore should not be nil")
 	assert.NoError(t, err, "should load cert from keystore")
 }
@@ -378,7 +378,7 @@ func TestBuildCertificateNoCert(t *testing.T) {
 	logger := log.New(os.Stdout, "", log.LstdFlags|log.Lmicroseconds)
 
 	// Test the no-cert fallback
-	cert, err := buildCertificate("", "", "", "", tmpCaBundle.Name(), logger)
+	cert, err := buildCertificate(nil, nil, nil, nil, tmpCaBundle.Name(), logger)
 	assert.NotNil(t, cert, "no-cert certificate should not be nil")
 	assert.NoError(t, err, "no-cert should not raise an error")
 }
@@ -539,7 +539,7 @@ func TestReload(t *testing.T) {
 	defer os.Remove(tmpKeystore.Name())
 
 	logger := log.New(os.Stdout, "", log.LstdFlags|log.Lmicroseconds)
-	c, err := buildCertificate(tmpKeystore.Name(), "", "", testKeystorePassword, tmpCaBundle.Name(), logger)
+	c, err := buildCertificate([]string{tmpKeystore.Name()}, nil, nil, []string{testKeystorePassword}, tmpCaBundle.Name(), logger)
 	assert.NoError(t, err, "should be able to build certificate")
 
 	c.Reload()
@@ -568,7 +568,7 @@ func TestBuildCertificateHasPKCS11WithKeystorePath(t *testing.T) {
 	defer os.Remove(tmpCaBundle.Name())
 
 	// Test PKCS#11 branch with keystorePath set (line 60-61)
-	_, err = buildCertificate("keystore.p12", "", "", "", tmpCaBundle.Name(), logger)
+	_, err = buildCertificate([]string{"keystore.p12"}, nil, nil, nil, tmpCaBundle.Name(), logger)
 	assert.Error(t, err, "should fail with non-existent PKCS11 module via keystorePath")
 }
 
@@ -601,7 +601,7 @@ func TestBuildCertificateHasPKCS11WithCertPath(t *testing.T) {
 	defer os.Remove(tmpCert.Name())
 
 	// Test PKCS#11 branch with certPath set (line 63)
-	_, err = buildCertificate("", tmpCert.Name(), "", "", tmpCaBundle.Name(), logger)
+	_, err = buildCertificate(nil, []string{tmpCert.Name()}, nil, nil, tmpCaBundle.Name(), logger)
 	assert.Error(t, err, "should fail with non-existent PKCS11 module via certPath")
 }
 
@@ -641,7 +641,7 @@ func TestBuildCertificateHasKeychainIdentityError(t *testing.T) {
 	defer os.Remove(tmpCaBundle.Name())
 
 	// Test keychain branch (line 66-68)
-	_, err = buildCertificate("", "", "", "", tmpCaBundle.Name(), logger)
+	_, err = buildCertificate(nil, nil, nil, nil, tmpCaBundle.Name(), logger)
 	assert.Error(t, err, "should fail with non-existent keychain identity")
 }
 
@@ -661,7 +661,7 @@ func TestBuildConfigSystemRoots(t *testing.T) {
 	defer os.Remove(tmpKeystore.Name())
 
 	logger := log.New(os.Stdout, "", log.LstdFlags|log.Lmicroseconds)
-	c, err := buildCertificate(tmpKeystore.Name(), "", "", testKeystorePassword, "", logger)
+	c, err := buildCertificate([]string{tmpKeystore.Name()}, nil, nil, []string{testKeystorePassword}, "", logger)
 	assert.NoError(t, err, "should be able to build certificate")
 
 	c.Reload()
@@ -696,7 +696,7 @@ func TestResolveTLSVersions(t *testing.T) {
 		{name: "require pq with explicit min 1.2", minV: "TLS1.2", requirePQ: true, wantMin: tls.VersionTLS13},
 		{name: "require pq with max 1.3", maxV: "TLS1.3", requirePQ: true, wantMin: tls.VersionTLS13, wantMax: tls.VersionTLS13},
 		{name: "max below min", minV: "TLS1.3", maxV: "TLS1.2", wantErr: "lower than --min-tls-version"},
-		{name: "require pq with max 1.2", maxV: "TLS1.2", requirePQ: true, wantErr: "incompatible with --require-pq-key-exchange"},
+		{name: "require pq with max 1.2", maxV: "TLS1.2", requirePQ: true, wantErr: "incompatible with --require-pq-kex"},
 		{name: "bad min", minV: "TLS1.1", wantErr: "invalid min TLS version"},
 		{name: "bad max", maxV: "SSL3.0", wantErr: "invalid max TLS version"},
 	}
@@ -723,7 +723,7 @@ func TestBuildConfigMinVersionAndPQKeyExchange(t *testing.T) {
 
 	conf, err = buildConfig(tlsOptions{cipherSuites: "AES", requirePQKeyExchange: true})
 	require.NoError(t, err)
-	assert.Equal(t, uint16(tls.VersionTLS13), conf.MinVersion, "--require-pq-key-exchange must imply TLS 1.3")
+	assert.Equal(t, uint16(tls.VersionTLS13), conf.MinVersion, "--require-pq-kex must imply TLS 1.3")
 	assert.ElementsMatch(t, postQuantumKeyExchanges, conf.CurvePreferences)
 	for _, c := range conf.CurvePreferences {
 		assert.Contains(t, c.String(), "MLKEM", "every allowed key exchange must contain ML-KEM")
@@ -784,4 +784,35 @@ func TestRequirePQKeyExchangeHandshake(t *testing.T) {
 
 	_, err = dial([]tls.CurveID{tls.X25519, tls.CurveP256})
 	require.Error(t, err, "a client offering only classical groups must be refused")
+}
+
+// TestTLSOptionsDerivedPeers checks the option sets derived for the TLS peers
+// that are not the tunnel target: the HTTPS proxy drops ALPN only, the status
+// port drops ALPN and the post-quantum key exchange requirement (monitoring
+// clients must still be able to scrape it) but keeps an explicit minimum TLS
+// version.
+func TestTLSOptionsDerivedPeers(t *testing.T) {
+	tunnel := tlsOptions{cipherSuites: "AES", minVersion: "TLS1.3", requirePQKeyExchange: true, alpn: "h2"}
+
+	proxy := tunnel.withoutALPN()
+	assert.Empty(t, proxy.alpn)
+	assert.True(t, proxy.requirePQKeyExchange, "the proxy connection keeps the PQ key exchange requirement")
+	assert.Equal(t, "TLS1.3", proxy.minVersion)
+
+	status := tunnel.forStatusPort()
+	assert.Empty(t, status.alpn)
+	assert.False(t, status.requirePQKeyExchange, "the status port must not require PQ key exchange")
+	assert.Equal(t, "TLS1.3", status.minVersion, "an explicit minimum version still applies to the status port")
+
+	conf, err := buildServerConfig(status)
+	require.NoError(t, err)
+	assert.Nil(t, conf.CurvePreferences, "no group restriction on the status port")
+	assert.Nil(t, conf.NextProtos)
+	assert.Equal(t, uint16(tls.VersionTLS13), conf.MinVersion)
+
+	// Without an explicit minimum, dropping the requirement also drops the
+	// TLS 1.3 floor it implied.
+	conf, err = buildServerConfig(tlsOptions{cipherSuites: "AES", requirePQKeyExchange: true}.forStatusPort())
+	require.NoError(t, err)
+	assert.Equal(t, uint16(tls.VersionTLS12), conf.MinVersion)
 }

@@ -56,12 +56,19 @@ func TestBytesWithUnit(t *testing.T) {
 // for comparison.
 func tlsPair(t *testing.T) (server, client net.Conn) {
 	t.Helper()
+	return tlsPairWithClientAuth(t, tls.RequireAnyClientCert)
+}
+
+// tlsPairWithClientAuth is tlsPair with the server's client authentication
+// policy chosen by the caller; the client only sends its certificate when asked.
+func tlsPairWithClientAuth(t *testing.T, clientAuth tls.ClientAuthType) (server, client net.Conn) {
+	t.Helper()
 	serverCert, _ := selfSignedCert(t)
 	clientCert, _ := selfSignedCert(t)
 
 	ln, err := tls.Listen("tcp", "127.0.0.1:0", &tls.Config{
 		Certificates: []tls.Certificate{serverCert},
-		ClientAuth:   tls.RequireAnyClientCert,
+		ClientAuth:   clientAuth,
 		MinVersion:   tls.VersionTLS12,
 	})
 	require.NoError(t, err)
@@ -110,6 +117,13 @@ func TestHandshakeString(t *testing.T) {
 
 	// No TLS at all: nothing to say.
 	assert.Empty(t, handshakeString(plain, plainPeer))
+
+	// No client certificate (--disable-authentication): the peer key part is
+	// still present, as "none", so the line always has the same shape.
+	noAuthServer, noAuthClient := tlsPairWithClientAuth(t, tls.NoClientCert)
+	defer noAuthServer.Close()
+	defer noAuthClient.Close()
+	assert.Equal(t, "[TLS 1.3, key exchange X25519MLKEM768, peer key none]", handshakeString(noAuthServer, plain))
 
 	state, ok := tlsConnectionState(plain, server)
 	assert.True(t, ok)

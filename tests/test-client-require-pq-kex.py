@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 
 """
-Tests --require-pq-key-exchange in client mode: a backend offering a hybrid
+Tests --require-pq-kex in client mode: a backend offering a hybrid
 ML-KEM group is reached, a backend that only supports classical groups is
 refused. The classical-only backend is a ghostunnel server with ML-KEM
 disabled through GODEBUG.
@@ -38,13 +38,13 @@ try:
                                      '--target={0}:{1}'.format(LOCALHOST, TARGET_PORT),
                                      '--keystore=client.p12',
                                      '--cacert=root.crt',
-                                     '--require-pq-key-exchange',
+                                     '--require-pq-kex',
                                      '--status={0}:{1}'.format(LOCALHOST, STATUS_PORT)])
         pair = SocketPair(TcpClient(LISTEN_PORT), TlsServer('server', 'root', TARGET_PORT))
         pair.validate_can_send_from_client("hello", "client -> server")
         pair.validate_can_send_from_server("world", "server -> client")
         if pair.server.get_socket().version() != 'TLSv1.3':
-            raise Exception("--require-pq-key-exchange implies TLS 1.3, got {0}".format(
+            raise Exception("--require-pq-kex implies TLS 1.3, got {0}".format(
                 pair.server.get_socket().version()))
         pair.validate_closing_client_closes_server("client close -> server close")
         wait_for_metric('ghostunnel.conn.key_exchange.X25519MLKEM768', lambda v: v >= 1)
@@ -60,7 +60,7 @@ try:
                                  '--target={0}:{1}'.format(LOCALHOST, SERVER_LISTEN_PORT),
                                  '--keystore=client.p12',
                                  '--cacert=root.crt',
-                                 '--require-pq-key-exchange',
+                                 '--require-pq-kex',
                                  '--status={0}:{1}'.format(LOCALHOST, STATUS_PORT)])
     TcpClient(SERVER_STATUS_PORT).connect(20)
     assert_connection_rejected(
