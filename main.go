@@ -135,8 +135,8 @@ var (
 	useWorkloadAPITimeout = app.Flag("use-workload-api-timeout", "Timeout for the initial certificate fetch from the SPIFFE Workload API at startup (set to 0 to wait indefinitely)").Default("10m").Duration()
 	alpn                  = app.Flag("alpn", "Set of protocols to negotiate via ALPN, comma-separated, in order of preference (e.g. h2,http/1.1).").PlaceHolder("PROTOS").String()
 
-	minTLSVersion        = app.Flag("min-tls-version", "Minimum TLS version to negotiate (TLS1.2, TLS1.3). Defaults to TLS1.2.").PlaceHolder("VERSION").Default("").String()
-	requirePQKeyExchange = app.Flag("require-pq-kex", "Only negotiate post-quantum (ML-KEM hybrid or pure ML-KEM) key exchange. Implies a minimum TLS version of TLS1.3.").Default("false").Bool()
+	minTLSVersion        = app.Flag("min-tls-version", "Minimum TLS version to negotiate (TLS1.2, TLS1.3). Defaults to TLS1.2.").PlaceHolder("VERSION").String()
+	requirePQKeyExchange = app.Flag("require-pq-kex", "Only negotiate post-quantum (ML-KEM hybrid or pure ML-KEM) key exchange, on every TLS connection including the status port and HTTPS proxy. Implies a minimum TLS version of TLS1.3.").Default("false").Bool()
 	requirePQAuth        = app.Flag("require-pq-auth", "Require the peer's certificate chain to use post-quantum (ML-DSA) keys and signatures only. Applies in addition to the access control flags.").Default("false").Bool()
 
 	// Deprecated cipher suite flags
@@ -319,8 +319,8 @@ func hasCertKey() bool  { return len(*certPaths) > 0 || len(*keyPaths) > 0 }
 // is always a single identity.
 func validateIdentityFlags() error {
 	if hasPKCS11() {
-		if len(*keystorePaths) > 1 || len(*certPaths) > 1 {
-			return errors.New("only a single --keystore or --cert is supported with PKCS#11")
+		if len(*keystorePaths)+len(*certPaths) != 1 {
+			return errors.New("PKCS#11 requires exactly one --keystore or --cert for the certificate chain")
 		}
 		if len(*keyPaths) > 0 {
 			return errors.New("--key cannot be used with PKCS#11, which holds the private key")
@@ -1225,7 +1225,9 @@ func (env *Environment) serveStatus() error {
 	}
 
 	if network == "tcp" && https && env.tlsConfigSource.CanServe() {
-		config, err := buildServerConfig(tlsOptionsFromFlags().forStatusPort())
+		// The status port serves HTTPS without --alpn; the other TLS settings
+		// (--min-tls-version, --require-pq-kex) apply to it like to the tunnel.
+		config, err := buildServerConfig(tlsOptionsFromFlags().withoutALPN())
 		if err != nil {
 			listener.Close()
 			return fmt.Errorf("unable to build status TLS config: %w", err)
@@ -1365,7 +1367,8 @@ func clientProxyDialer(proxyURL *url.URL) (netproxy.ContextDialer, certloader.TL
 	case "https":
 		// --alpn and --require-pq-auth describe the target, not the proxy:
 		// ALPN is negotiated inside the tunnel, and the proxy's certificate
-		// is verified by crypto/tls against the proxy CA bundle only.
+		// is verified by crypto/tls against the proxy CA bundle only. The
+		// protocol settings (--min-tls-version, --require-pq-kex) do apply.
 		config, err := buildClientConfig(tlsOptionsFromFlags().withoutALPN())
 		if err != nil {
 			return nil, nil, fmt.Errorf("unable to build proxy client TLS config: %w", err)

@@ -174,10 +174,19 @@ preference: `--keystore` more than once, or `--cert`/`--key` more than once
 (the n-th `--key` belongs to the n-th `--cert`, and the n-th `--storepass` to
 the n-th `--keystore`, so trailing keystores without a password need no
 `--storepass` at all). Ghostunnel offers each peer the first certificate the
-peer can use, deciding per handshake from what the peer advertises: its
-signature algorithms, TLS versions and, for a server certificate, cipher suites
-and curves. This mirrors how Go's `crypto/tls` picks from a list of
-certificates.
+peer can use, deciding per handshake from what the peer advertises, exactly as
+Go's `crypto/tls` picks from a list of certificates:
+
+* the peer's signature algorithms and TLS versions (an ML-DSA certificate
+  needs a TLS 1.3 peer that lists an ML-DSA signature scheme);
+* for a server certificate, also the client's cipher suites and curves, and
+  the server name the client asked for (SNI): the certificate must be valid
+  for that name, so an ML-DSA certificate whose SANs do not cover it is
+  skipped even if the client supports ML-DSA;
+* for a client certificate, also the CAs the server lists in its certificate
+  request (`certificate_authorities`): one of them must have issued the
+  certificate, so during a migration the server's trust bundle must contain
+  the ML-DSA root for the ML-DSA client certificate to be chosen.
 
 The intended use is a post-quantum migration: an ML-DSA certificate first, a
 classical (ECDSA or RSA) one after it, so that peers that understand ML-DSA get

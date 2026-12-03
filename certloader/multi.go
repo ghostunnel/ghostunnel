@@ -31,12 +31,15 @@ import (
 // handshake fails with crypto/tls's own diagnostic rather than a silently
 // downgraded identity.
 //
-// Support is judged from the peer's own announcement (signature algorithms,
-// TLS versions and, for a server certificate, cipher suites and curves) via
+// Support is judged from the peer's own announcement via
 // tls.ClientHelloInfo.SupportsCertificate and
-// tls.CertificateRequestInfo.SupportsCertificate. The typical use is a
-// post-quantum migration, with an ML-DSA certificate first and a classical one
-// after it for peers that cannot use ML-DSA yet.
+// tls.CertificateRequestInfo.SupportsCertificate: signature algorithms and TLS
+// versions on both sides; for a server certificate also the cipher suites and
+// curves, and the name the client asked for (SNI), which the certificate must
+// be valid for; for a client certificate also the server's acceptable CAs
+// (certificate_authorities), one of which must have issued it. The typical use
+// is a post-quantum migration, with an ML-DSA certificate first and a
+// classical one after it for peers that cannot use ML-DSA yet.
 //
 // The identities carry no trust store of their own (see IdentityFromPEMFiles
 // and IdentityFromKeystore); the list loads the CA bundle once and serves it
@@ -66,12 +69,17 @@ func CertificateList(caBundlePath string, certs ...Certificate) (Certificate, er
 
 // Reload reloads every identity and the trust store. All of them are
 // attempted even if one fails, so a broken file never blocks the rotation of
-// the others; the errors are joined.
+// the others; the errors are joined, each naming the identity's position when
+// there is more than one.
 func (l *certificateList) Reload() error {
 	var errs []error
 	for i, cert := range l.certs {
-		if err := cert.Reload(); err != nil {
-			errs = append(errs, fmt.Errorf("reloading certificate %d of %d: %w", i+1, len(l.certs), err))
+		err := cert.Reload()
+		if err != nil && len(l.certs) > 1 {
+			err = fmt.Errorf("reloading certificate %d of %d: %w", i+1, len(l.certs), err)
+		}
+		if err != nil {
+			errs = append(errs, err)
 		}
 	}
 	if err := l.trust.Reload(); err != nil {
@@ -96,7 +104,7 @@ func (l *certificateList) GetCertificate(clientHello *tls.ClientHelloInfo) (*tls
 	if clientHello != nil {
 		check = clientHello.SupportsCertificate
 	}
-	return l.select_(check, func(c Certificate) (*tls.Certificate, error) {
+	return l.pick(check, func(c Certificate) (*tls.Certificate, error) {
 		return c.GetCertificate(clientHello)
 	})
 }
@@ -108,15 +116,15 @@ func (l *certificateList) GetClientCertificate(certInfo *tls.CertificateRequestI
 	if certInfo != nil {
 		check = certInfo.SupportsCertificate
 	}
-	return l.select_(check, func(c Certificate) (*tls.Certificate, error) {
+	return l.pick(check, func(c Certificate) (*tls.Certificate, error) {
 		return c.GetClientCertificate(certInfo)
 	})
 }
 
-// select_ returns the first identity's certificate that passes check, or the
+// pick returns the first identity's certificate that passes check, or the
 // first identity's certificate if none does (or check is nil). get reads the
 // current tls.Certificate from an identity; its error aborts the selection.
-func (l *certificateList) select_(check func(*tls.Certificate) error, get func(Certificate) (*tls.Certificate, error)) (*tls.Certificate, error) {
+func (l *certificateList) pick(check func(*tls.Certificate) error, get func(Certificate) (*tls.Certificate, error)) (*tls.Certificate, error) {
 	var first *tls.Certificate
 	for _, c := range l.certs {
 		cert, err := get(c)

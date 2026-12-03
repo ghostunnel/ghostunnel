@@ -350,6 +350,3 @@ def get_spki_pin(cert_file, algo):
     else:
         raise ValueError("unsupported pin algorithm: {0}".format(algo))
     return "{0}:{1}".format(algo, base64.b64encode(digest).decode())
-
-def print_ok(msg):
-    print("\033[92m{0}\033[0m".format(msg))

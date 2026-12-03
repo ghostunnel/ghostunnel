@@ -65,10 +65,14 @@ var cipherSuites = map[string][]uint16{
 func buildCertificate(keystorePaths, certPaths, keyPaths, keystorePasses []string, caBundlePath string, logger *log.Logger) (certloader.Certificate, error) {
 	if hasPKCS11() {
 		logger.Printf("using PKCS#11 module as certificate source")
-		if len(keystorePaths) > 0 {
+		switch {
+		case len(keystorePaths) > 0:
 			return buildCertificateFromPKCS11(keystorePaths[0], caBundlePath, logger)
+		case len(certPaths) > 0:
+			return buildCertificateFromPKCS11(certPaths[0], caBundlePath, logger)
+		default:
+			return nil, errors.New("PKCS#11 requires the certificate chain from --cert or --keystore")
 		}
-		return buildCertificateFromPKCS11(certPaths[0], caBundlePath, logger)
 	}
 	if hasKeychainIdentity() {
 		logger.Printf("using operating system keychain as certificate source")
@@ -269,7 +273,7 @@ type tlsOptions struct {
 
 // tlsOptionsFromFlags builds the tlsOptions for the tunnel itself (the server
 // listener or the client's target dialer) from the global flags. The other TLS
-// peers derive theirs with withoutALPN and forStatusPort.
+// peers (status port, HTTPS proxy) derive theirs with withoutALPN.
 func tlsOptionsFromFlags() tlsOptions {
 	return tlsOptions{
 		cipherSuites:            *enabledCipherSuites,
@@ -281,22 +285,16 @@ func tlsOptionsFromFlags() tlsOptions {
 	}
 }
 
-// withoutALPN returns the options for a TLS peer that is not the tunnel target
-// (the HTTPS proxy): --alpn is negotiated with the target inside the tunnel.
+// withoutALPN returns the options for a TLS peer that is not the tunnel
+// target: the status port, which always serves HTTPS (a tunnel configured for,
+// say, --alpn=postgresql would otherwise lock out monitoring clients), and the
+// HTTPS proxy, with which --alpn is not negotiated because it applies to the
+// target inside the tunnel. Everything else, --min-tls-version and
+// --require-pq-kex included, applies to these peers as it does to the tunnel:
+// a requirement is a requirement for every TLS connection Ghostunnel makes or
+// accepts.
 func (o tlsOptions) withoutALPN() tlsOptions {
 	o.alpn = ""
-	return o
-}
-
-// forStatusPort returns the options for the status listener. It always serves
-// HTTPS, so it ignores --alpn (a tunnel configured for, say, --alpn=postgresql
-// would otherwise lock out monitoring clients), and it ignores
-// --require-pq-kex for the same reason: monitoring clients that cannot do
-// ML-KEM yet must still be able to scrape it. An explicit --min-tls-version
-// does apply, as it does to every listener.
-func (o tlsOptions) forStatusPort() tlsOptions {
-	o.alpn = ""
-	o.requirePQKeyExchange = false
 	return o
 }
 
@@ -332,7 +330,7 @@ func resolveTLSVersions(minVersion, maxVersion string, requirePQKeyExchange bool
 	}
 
 	if maxVer != 0 && maxVer < minVer {
-		if requirePQKeyExchange && minVersion == "" {
+		if requirePQKeyExchange && maxVer < tls.VersionTLS13 {
 			return 0, 0, fmt.Errorf("--max-tls-version %s is incompatible with --require-pq-kex, which needs TLS 1.3", tls.VersionName(maxVer))
 		}
 		return 0, 0, fmt.Errorf("--max-tls-version %s is lower than --min-tls-version %s", tls.VersionName(maxVer), tls.VersionName(minVer))
