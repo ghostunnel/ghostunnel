@@ -33,8 +33,8 @@ try:
                              '--key=server.key',
                              '--cacert=root.crt',
                              '--allow-ou=client',
-                             '--require-pq-key-exchange',
-                             '--require-pq-authentication',
+                             '--require-pq-kex',
+                             '--require-pq-auth',
                              '--status={0}:{1}'.format(LOCALHOST, SERVER_STATUS_PORT)],
                             stdout=log_fd)
 
@@ -45,8 +45,8 @@ try:
                              '--cert=client.crt',
                              '--key=client.key',
                              '--cacert=root.crt',
-                             '--require-pq-key-exchange',
-                             '--require-pq-authentication',
+                             '--require-pq-kex',
+                             '--require-pq-auth',
                              '--status={0}:{1}'.format(LOCALHOST, STATUS_PORT)])
 
     TcpClient(SERVER_STATUS_PORT).connect(20)

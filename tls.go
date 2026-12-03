@@ -55,29 +55,64 @@ var cipherSuites = map[string][]uint16{
 	},
 }
 
-// Build reloadable certificate
-func buildCertificate(keystorePath, certPath, keyPath, keystorePass, caBundlePath string, logger *log.Logger) (certloader.Certificate, error) {
+// buildCertificate builds the reloadable certificate source from the identity
+// flags. PKCS#11 tokens and keychain identities are single identities; the
+// file-based sources (--keystore or --cert/--key, both repeatable) are served
+// as an ordered certloader.CertificateList that offers each peer the first
+// identity it supports. The flags are positional: keyPaths[i] belongs to
+// certPaths[i] and keystorePasses[i] to keystorePaths[i], with missing
+// trailing passwords read as empty (validateIdentityFlags checks the shape).
+func buildCertificate(keystorePaths, certPaths, keyPaths, keystorePasses []string, caBundlePath string, logger *log.Logger) (certloader.Certificate, error) {
 	if hasPKCS11() {
 		logger.Printf("using PKCS#11 module as certificate source")
-		if keystorePath != "" {
-			return buildCertificateFromPKCS11(keystorePath, caBundlePath, logger)
+		if len(keystorePaths) > 0 {
+			return buildCertificateFromPKCS11(keystorePaths[0], caBundlePath, logger)
 		}
-		return buildCertificateFromPKCS11(certPath, caBundlePath, logger)
+		return buildCertificateFromPKCS11(certPaths[0], caBundlePath, logger)
 	}
 	if hasKeychainIdentity() {
 		logger.Printf("using operating system keychain as certificate source")
 		return certloader.CertificateFromKeychainIdentity(*keychainIdentity, *keychainIssuer, caBundlePath, *keychainRequireToken, logger)
 	}
-	if keyPath != "" && certPath != "" {
-		logger.Printf("using cert/key files on disk as certificate source")
-		return certloader.CertificateFromPEMFiles(certPath, keyPath, caBundlePath)
+
+	var identities []certloader.Certificate
+	for i, certPath := range certPaths {
+		identity, err := certloader.IdentityFromPEMFiles(certPath, keyPaths[i])
+		if err != nil {
+			return nil, err
+		}
+		identities = append(identities, identity)
 	}
-	if keystorePath != "" {
-		logger.Printf("using keystore file on disk as certificate source")
-		return certloader.CertificateFromKeystore(keystorePath, keystorePass, caBundlePath)
+	for i, keystorePath := range keystorePaths {
+		var password string
+		if i < len(keystorePasses) {
+			password = keystorePasses[i]
+		}
+		identity, err := certloader.IdentityFromKeystore(keystorePath, password)
+		if err != nil {
+			return nil, err
+		}
+		identities = append(identities, identity)
 	}
-	logger.Printf("no cert source configured -- running without certificate")
-	return certloader.NoCertificate(caBundlePath)
+
+	switch {
+	case len(identities) == 0:
+		logger.Printf("no cert source configured -- running without certificate")
+		return certloader.NoCertificate(caBundlePath)
+	case len(certPaths) > 0:
+		logger.Printf("using %s on disk as certificate source", plural(len(identities), "cert/key file pair"))
+	default:
+		logger.Printf("using %s on disk as certificate source", plural(len(identities), "keystore file"))
+	}
+	return certloader.CertificateList(caBundlePath, identities...)
+}
+
+// plural formats a count with a noun, e.g. "1 keystore file", "2 keystore files".
+func plural(n int, noun string) string {
+	if n == 1 {
+		return fmt.Sprintf("%d %s", n, noun)
+	}
+	return fmt.Sprintf("%d %ss", n, noun)
 }
 
 // Build reloadable certificate for authenticating to an HTTPS proxy. Unlike
@@ -95,22 +130,6 @@ func buildProxyCertificate(keystorePath, certPath, keyPath, keystorePass, caBund
 	}
 	logger.Printf("no proxy cert source configured -- connecting to proxy without client certificate")
 	return certloader.NoCertificate(caBundlePath)
-}
-
-// Build reloadable fallback certificate, offered to peers that cannot use the
-// primary one (see certloader.CertificateWithFallback). Only file-based sources
-// are supported. The caller guarantees (via validateFallbackCredentials) that
-// one of them is configured.
-func buildFallbackCertificate(keystorePath, certPath, keyPath, keystorePass, caBundlePath string, logger *log.Logger) (certloader.Certificate, error) {
-	if keyPath != "" && certPath != "" {
-		logger.Printf("using cert/key files on disk as fallback certificate source")
-		return certloader.CertificateFromPEMFiles(certPath, keyPath, caBundlePath)
-	}
-	if keystorePath != "" {
-		logger.Printf("using keystore file on disk as fallback certificate source")
-		return certloader.CertificateFromKeystore(keystorePath, keystorePass, caBundlePath)
-	}
-	return nil, errors.New("no fallback certificate source configured")
 }
 
 func buildCertificateFromPKCS11(certificatePath, caBundlePath string, logger *log.Logger) (certloader.Certificate, error) {
@@ -220,7 +239,7 @@ func parseALPN(spec string) ([]string, error) {
 // post-quantum security: the ML-KEM hybrids and pure ML-KEM. Hybrids count as
 // post-quantum because their shared secret is derived from both components, so
 // breaking the classical half does not help an attacker who cannot also break
-// ML-KEM. This is the set --require-pq-key-exchange restricts negotiation to.
+// ML-KEM. This is the set --require-pq-kex restricts negotiation to.
 var postQuantumKeyExchanges = []tls.CurveID{
 	tls.X25519MLKEM768,
 	tls.SecP256r1MLKEM768,
@@ -248,9 +267,9 @@ type tlsOptions struct {
 	alpn string
 }
 
-// tlsOptionsFromFlags builds the tlsOptions shared by all TLS configs from the
-// global flags. Callers that must not negotiate ALPN (the status port) clear
-// the alpn field on the result.
+// tlsOptionsFromFlags builds the tlsOptions for the tunnel itself (the server
+// listener or the client's target dialer) from the global flags. The other TLS
+// peers derive theirs with withoutALPN and forStatusPort.
 func tlsOptionsFromFlags() tlsOptions {
 	return tlsOptions{
 		cipherSuites:            *enabledCipherSuites,
@@ -262,10 +281,29 @@ func tlsOptionsFromFlags() tlsOptions {
 	}
 }
 
+// withoutALPN returns the options for a TLS peer that is not the tunnel target
+// (the HTTPS proxy): --alpn is negotiated with the target inside the tunnel.
+func (o tlsOptions) withoutALPN() tlsOptions {
+	o.alpn = ""
+	return o
+}
+
+// forStatusPort returns the options for the status listener. It always serves
+// HTTPS, so it ignores --alpn (a tunnel configured for, say, --alpn=postgresql
+// would otherwise lock out monitoring clients), and it ignores
+// --require-pq-kex for the same reason: monitoring clients that cannot do
+// ML-KEM yet must still be able to scrape it. An explicit --min-tls-version
+// does apply, as it does to every listener.
+func (o tlsOptions) forStatusPort() tlsOptions {
+	o.alpn = ""
+	o.requirePQKeyExchange = false
+	return o
+}
+
 // resolveTLSVersions turns the --min-tls-version/--max-tls-version flags into
 // crypto/tls version constants. An empty minimum means TLS 1.2 and an empty
 // maximum means "no explicit maximum" (returned as zero, which crypto/tls
-// treats as its own default). --require-pq-key-exchange raises the minimum to
+// treats as its own default). --require-pq-kex raises the minimum to
 // TLS 1.3, because TLS 1.2 has no post-quantum key exchange at all: leaving
 // TLS 1.2 negotiable would make the restriction trivially bypassable by any
 // peer that simply does not offer TLS 1.3. A maximum below the resulting
@@ -295,7 +333,7 @@ func resolveTLSVersions(minVersion, maxVersion string, requirePQKeyExchange bool
 
 	if maxVer != 0 && maxVer < minVer {
 		if requirePQKeyExchange && minVersion == "" {
-			return 0, 0, fmt.Errorf("--max-tls-version %s is incompatible with --require-pq-key-exchange, which needs TLS 1.3", tls.VersionName(maxVer))
+			return 0, 0, fmt.Errorf("--max-tls-version %s is incompatible with --require-pq-kex, which needs TLS 1.3", tls.VersionName(maxVer))
 		}
 		return 0, 0, fmt.Errorf("--max-tls-version %s is lower than --min-tls-version %s", tls.VersionName(maxVer), tls.VersionName(minVer))
 	}

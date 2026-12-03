@@ -19,14 +19,10 @@ supported file formats and chain ordering.
 
 | Flag | Description |
 |------|-------------|
-| `--keystore PATH` | Path to keystore (combined PEM with cert/key, PKCS#12 keystore, or JCEKS keystore). |
-| `--cert PATH` | Path to certificate (PEM with certificate chain). |
-| `--key PATH` | Path to certificate private key (PEM with private key). |
-| `--storepass PASS` | Password for keystore (PKCS#12 or JCEKS; optional for PKCS#12). |
-| `--fallback-keystore PATH` | {{% since "v1.12.1" %}}Second keystore, served to peers that cannot use the primary certificate (e.g. a classical certificate alongside an ML-DSA primary). See [Fallback Certificate]({{< ref "formats.md#fallback-certificate" >}}).{{% /since %}} |
-| `--fallback-cert PATH` | {{% since "v1.12.1" %}}Second certificate (PEM with certificate chain), served to peers that cannot use the primary. Requires `--fallback-key`.{{% /since %}} |
-| `--fallback-key PATH` | {{% since "v1.12.1" %}}Private key for `--fallback-cert` (PEM with private key).{{% /since %}} |
-| `--fallback-storepass PASS` | {{% since "v1.12.1" %}}Password for `--fallback-keystore` (PKCS#12 or JCEKS; optional for PKCS#12).{{% /since %}} |
+| `--keystore PATH` | Path to keystore (combined PEM with cert/key, PKCS#12 keystore, or JCEKS keystore). {{% since "v1.12.1" %}}May be repeated to serve several identities in order of preference; see [Multiple Certificates]({{< ref "formats.md#multiple-certificates" >}}).{{% /since %}} |
+| `--cert PATH` | Path to certificate (PEM with certificate chain). {{% since "v1.12.1" %}}May be repeated, together with `--key`, to serve several identities in order of preference.{{% /since %}} |
+| `--key PATH` | Path to certificate private key (PEM with private key). {{% since "v1.12.1" %}}Repeat once per `--cert`, in the same order.{{% /since %}} |
+| `--storepass PASS` | Password for keystore (PKCS#12 or JCEKS; optional for PKCS#12). {{% since "v1.12.1" %}}With several keystores, repeat in the same order as `--keystore`; trailing keystores without a password may be left out.{{% /since %}} |
 | `--cacert CACERT` | Path to CA bundle file (PEM/X509). Uses system trust store by default. |
 | `--use-workload-api` | Certificate and root CAs are retrieved via the SPIFFE Workload API. See [SPIFFE]({{< ref "spiffe-workload-api.md" >}}). |
 | `--use-workload-api-addr ADDR` | Retrieve certificates and root CAs via the SPIFFE Workload API at the specified address (implies `--use-workload-api`). See [SPIFFE]({{< ref "spiffe-workload-api.md" >}}). |
@@ -38,8 +34,8 @@ supported file formats and chain ordering.
 |------|-------------|
 | `--alpn PROTOS` | Set of protocols to negotiate via [ALPN](https://datatracker.ietf.org/doc/html/rfc7301), comma-separated, in order of preference (e.g. `h2,http/1.1`). Unset by default, which disables ALPN. See [Security]({{< ref "general.md#alpn" >}}) for negotiation behavior and caveats. |
 | `--min-tls-version VERSION` | {{% since "v1.12.1" %}}Minimum TLS version to negotiate (`TLS1.2` or `TLS1.3`). Defaults to `TLS1.2`. See [Security]({{< ref "general.md#minimum-tls-version" >}}).{{% /since %}} |
-| `--require-pq-key-exchange` | {{% since "v1.12.1" %}}Only negotiate post-quantum (ML-KEM hybrid or pure ML-KEM) key exchange; implies `--min-tls-version=TLS1.3`. See [Security]({{< ref "general.md#post-quantum-key-exchange" >}}).{{% /since %}} |
-| `--require-pq-authentication` | {{% since "v1.12.1" %}}Require the peer's certificate chain to use post-quantum (ML-DSA) keys and signatures only, in addition to the access control flags. Incompatible with `--disable-authentication` in server mode. See [Access Control Flags]({{< ref "access-flags.md#post-quantum-authentication" >}}).{{% /since %}} |
+| `--require-pq-kex` | {{% since "v1.12.1" %}}Only negotiate post-quantum (ML-KEM hybrid or pure ML-KEM) key exchange; implies `--min-tls-version=TLS1.3`. See [Security]({{< ref "general.md#post-quantum-key-exchange" >}}).{{% /since %}} |
+| `--require-pq-auth` | {{% since "v1.12.1" %}}Require the peer's certificate chain to use post-quantum (ML-DSA) keys and signatures only, in addition to the access control flags. Incompatible with `--disable-authentication` in server mode. See [Access Control Flags]({{< ref "access-flags.md#post-quantum-authentication" >}}).{{% /since %}} |
 
 ### Keychain
 
@@ -279,14 +275,13 @@ Several flags can also be set via environment variables.
 | `KEY_PATH` | `--key` |
 | `KEYSTORE_PASS` | `--storepass` |
 | `CACERT_PATH` | `--cacert` |
-{{% since "v1.12.1" %}}| `FALLBACK_KEYSTORE_PATH` | `--fallback-keystore` |
-| `FALLBACK_CERT_PATH` | `--fallback-cert` |
-| `FALLBACK_KEY_PATH` | `--fallback-key` |
-| `FALLBACK_KEYSTORE_PASS` | `--fallback-storepass` |{{% /since %}}
 | `SPIFFE_ENDPOINT_SOCKET` | `--use-workload-api-addr` |
 | `PKCS11_MODULE` | `--pkcs11-module` |
 | `PKCS11_TOKEN_LABEL` | `--pkcs11-token-label` |
 | `PKCS11_PIN` | `--pkcs11-pin` |
+
+{{% since "v1.12.1" %}}For the repeatable flags (`--keystore`, `--cert`, `--key`, `--storepass`), the
+environment variable holds one value per line.{{% /since %}}
 
 {{% since "v1.12.0" %}}
 The [proxy TLS flags](#proxy-tls) for an `https://` proxy can also be set

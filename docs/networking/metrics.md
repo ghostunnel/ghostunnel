@@ -130,8 +130,8 @@ endpoint they are labeled counters (`ghostunnel_conn_key_exchange{group="..."}`,
 output the label value is appended to the name, e.g.
 `ghostunnel.conn.key_exchange.X25519MLKEM768` and
 `ghostunnel.conn.peer_key_algorithm.ML-DSA`. Use them to see how much traffic is
-already post-quantum before turning on `--require-pq-key-exchange` or
-`--require-pq-authentication`; see
+already post-quantum before turning on `--require-pq-kex` or
+`--require-pq-auth`; see
 [Post-Quantum Cryptography]({{< ref "general.md#post-quantum-cryptography" >}}).
 {{% /since %}}
 

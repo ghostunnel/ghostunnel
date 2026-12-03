@@ -18,8 +18,9 @@ not supported.
 The `--min-tls-version` flag raises the minimum version to `TLS1.3`, which
 refuses TLS 1.2 peers outright. TLS 1.3 is a prerequisite for both post-quantum
 key exchange and post-quantum certificates (see below), so this is a sensible
-baseline for a deployment that is moving to either. `--require-pq-key-exchange`
-implies it.
+baseline for a deployment that is moving to either. `--require-pq-kex`
+implies it. The minimum applies to every TLS listener and connection Ghostunnel
+makes, the status port included.
 {{% /since %}}
 
 ### Cipher Suites
@@ -58,7 +59,7 @@ currently-supported key exchanges and the `GODEBUG` knobs that control them.
 
 {{% since "v1.12.1" %}}
 By default a peer that does not support ML-KEM still connects with a classical
-key exchange. The `--require-pq-key-exchange` flag removes that fallback: only
+key exchange. The `--require-pq-kex` flag removes that fallback: only
 the ML-KEM hybrids (`X25519MLKEM768`, `SecP256r1MLKEM768`,
 `SecP384r1MLKEM1024`) and pure `MLKEM1024` are offered or accepted, and the
 handshake fails with a peer that supports none of them. Because ML-KEM key
@@ -91,7 +92,7 @@ generate them.
 Verifying an ML-DSA peer does not by itself prove the peer is post-quantum
 safe: a trust bundle usually contains both classical and ML-DSA roots during a
 migration, and a classical certificate chaining to a classical root is still
-accepted. The `--require-pq-authentication` flag closes that gap. It requires
+accepted. The `--require-pq-auth` flag closes that gap. It requires
 every certificate in the peer's verified chain to carry an ML-DSA public key,
 and every signature in the chain (other than the root's self-signature) to be
 an ML-DSA signature; a chain with any classical key or signature is rejected
@@ -102,9 +103,9 @@ must be ML-DSA). See
 [Access Control Flags]({{< ref "access-flags.md#post-quantum-authentication" >}}).
 
 To migrate without a flag day, serve an ML-DSA certificate to peers that
-understand it and a classical one to the rest with the fallback certificate
-flags (`--fallback-cert`/`--fallback-key` or `--fallback-keystore`). See
-[Certificate Formats]({{< ref "formats.md#fallback-certificate" >}}).
+understand it and a classical one to the rest by listing both identities
+(`--cert`/`--key` or `--keystore`, repeated, in order of preference). See
+[Certificate Formats]({{< ref "formats.md#multiple-certificates" >}}).
 
 ### Observing What Was Negotiated
 

@@ -125,14 +125,10 @@ var (
 	clientProxyCABundlePath = clientCommand.Flag("proxy-cacert", "Path to CA bundle file (PEM/X509) for verifying an HTTPS proxy. Uses --cacert by default.").PlaceHolder("PATH").Envar("PROXY_CACERT_PATH").String()
 
 	// TLS options
-	keystorePath          = app.Flag("keystore", "Path to keystore (combined PEM with cert/key, PKCS#12 keystore, or JCEKS keystore).").PlaceHolder("PATH").Envar("KEYSTORE_PATH").String()
-	certPath              = app.Flag("cert", "Path to certificate (PEM with certificate chain).").PlaceHolder("PATH").Envar("CERT_PATH").String()
-	keyPath               = app.Flag("key", "Path to certificate private key (PEM with private key).").PlaceHolder("PATH").Envar("KEY_PATH").String()
-	keystorePass          = app.Flag("storepass", "Password for keystore (PKCS#12 or JCEKS; optional for PKCS#12).").PlaceHolder("PASS").Envar("KEYSTORE_PASS").String()
-	fallbackKeystorePath  = app.Flag("fallback-keystore", "Path to a second keystore served to peers that cannot use the primary certificate (e.g. a classical certificate alongside an ML-DSA primary).").PlaceHolder("PATH").Envar("FALLBACK_KEYSTORE_PATH").String()
-	fallbackCertPath      = app.Flag("fallback-cert", "Path to a second certificate served to peers that cannot use the primary certificate (PEM with certificate chain).").PlaceHolder("PATH").Envar("FALLBACK_CERT_PATH").String()
-	fallbackKeyPath       = app.Flag("fallback-key", "Path to the private key for --fallback-cert (PEM with private key).").PlaceHolder("PATH").Envar("FALLBACK_KEY_PATH").String()
-	fallbackKeystorePass  = app.Flag("fallback-storepass", "Password for the fallback keystore (PKCS#12 or JCEKS; optional for PKCS#12).").PlaceHolder("PASS").Envar("FALLBACK_KEYSTORE_PASS").String()
+	keystorePaths         = app.Flag("keystore", "Path to keystore (combined PEM with cert/key, PKCS#12 keystore, or JCEKS keystore). May be repeated to serve several identities, in order of preference: a peer gets the first one it supports (e.g. an ML-DSA certificate first and a classical one for peers that cannot use it).").PlaceHolder("PATH").Envar("KEYSTORE_PATH").Strings()
+	certPaths             = app.Flag("cert", "Path to certificate (PEM with certificate chain). May be repeated, together with --key, to serve several identities in order of preference (see --keystore).").PlaceHolder("PATH").Envar("CERT_PATH").Strings()
+	keyPaths              = app.Flag("key", "Path to certificate private key (PEM with private key). Repeat once per --cert, in the same order.").PlaceHolder("PATH").Envar("KEY_PATH").Strings()
+	keystorePasses        = app.Flag("storepass", "Password for keystore (PKCS#12 or JCEKS; optional for PKCS#12). With several keystores, repeat in the same order as --keystore; trailing keystores without a password may be left out.").PlaceHolder("PASS").Envar("KEYSTORE_PASS").Strings()
 	caBundlePath          = app.Flag("cacert", "Path to CA bundle file (PEM/X509). Uses system trust store by default.").Envar("CACERT_PATH").String()
 	useWorkloadAPI        = app.Flag("use-workload-api", "If true, certificate and root CAs are retrieved via the SPIFFE Workload API").Bool()
 	useWorkloadAPIAddr    = app.Flag("use-workload-api-addr", "If set, certificates and root CAs are retrieved via the SPIFFE Workload API at the specified address (implies --use-workload-api)").Envar("SPIFFE_ENDPOINT_SOCKET").PlaceHolder("ADDR").String()
@@ -140,8 +136,8 @@ var (
 	alpn                  = app.Flag("alpn", "Set of protocols to negotiate via ALPN, comma-separated, in order of preference (e.g. h2,http/1.1).").PlaceHolder("PROTOS").String()
 
 	minTLSVersion        = app.Flag("min-tls-version", "Minimum TLS version to negotiate (TLS1.2, TLS1.3). Defaults to TLS1.2.").PlaceHolder("VERSION").Default("").String()
-	requirePQKeyExchange = app.Flag("require-pq-key-exchange", "Only negotiate post-quantum (ML-KEM hybrid or pure ML-KEM) key exchange. Implies a minimum TLS version of TLS1.3.").Default("false").Bool()
-	requirePQAuth        = app.Flag("require-pq-authentication", "Require the peer's certificate chain to use post-quantum (ML-DSA) keys and signatures only. Applies in addition to the access control flags.").Default("false").Bool()
+	requirePQKeyExchange = app.Flag("require-pq-kex", "Only negotiate post-quantum (ML-KEM hybrid or pure ML-KEM) key exchange. Implies a minimum TLS version of TLS1.3.").Default("false").Bool()
+	requirePQAuth        = app.Flag("require-pq-auth", "Require the peer's certificate chain to use post-quantum (ML-DSA) keys and signatures only. Applies in addition to the access control flags.").Default("false").Bool()
 
 	// Deprecated cipher suite flags
 	enabledCipherSuites     = app.Flag("cipher-suites", "Set of cipher suites to enable, comma-separated, in order of preference (AES, CHACHA).").Hidden().Default("AES,CHACHA").String()
@@ -306,55 +302,40 @@ func validateFlags(app *kingpin.Application) error {
 	if err := validateALPN(); err != nil {
 		return err
 	}
-	if err := validateFallbackCredentials(); err != nil {
-		return err
-	}
 	return validateTLSVersions()
 }
 
-// hasFallbackCertificate returns true if a fallback certificate source
-// (--fallback-keystore or --fallback-cert/--fallback-key) was configured.
-func hasFallbackCertificate() bool {
-	return *fallbackKeystorePath != "" || *fallbackCertPath != "" || *fallbackKeyPath != ""
-}
+// hasKeystore and hasCertKey report whether the file-based identity flags
+// were given at all; the per-identity shape is checked by validateIdentityFlags,
+// which validateServerCredentials and validateClientCredentials run last.
+func hasKeystore() bool { return len(*keystorePaths) > 0 }
+func hasCertKey() bool  { return len(*certPaths) > 0 || len(*keyPaths) > 0 }
 
-// validateFallbackCredentials checks the shape of the fallback certificate
-// flags. The fallback is a second, file-based identity that is offered only to
-// peers that cannot use the primary one, so it needs a primary to fall back
-// from: a certificate that is loaded by ghostunnel itself rather than obtained
-// from the SPIFFE Workload API or an ACME server.
-func validateFallbackCredentials() error {
-	hasCert := *fallbackCertPath != ""
-	hasKey := *fallbackKeyPath != ""
-	hasKeystore := *fallbackKeystorePath != ""
-
-	if hasKeystore && (hasCert || hasKey) {
-		return errors.New("--fallback-keystore and --fallback-cert/--fallback-key are mutually exclusive")
+// validateIdentityFlags checks the shape of the repeatable --keystore,
+// --cert/--key and --storepass flags, which are positional: the n-th --key and
+// --storepass belong to the n-th --cert and --keystore respectively. Several
+// identities are served in the order given (see certloader.CertificateList),
+// which only file-based sources support: a PKCS#11 token or keychain identity
+// is always a single identity.
+func validateIdentityFlags() error {
+	if hasPKCS11() {
+		if len(*keystorePaths) > 1 || len(*certPaths) > 1 {
+			return errors.New("only a single --keystore or --cert is supported with PKCS#11")
+		}
+		if len(*keyPaths) > 0 {
+			return errors.New("--key cannot be used with PKCS#11, which holds the private key")
+		}
+	} else if len(*certPaths) != len(*keyPaths) {
+		return errors.New("--cert/--key must be set together (once per identity), unless using PKCS11 for private key")
 	}
-	if hasCert != hasKey {
-		return errors.New("--fallback-cert and --fallback-key must be set together")
-	}
-	if *fallbackKeystorePass != "" && !hasKeystore {
-		return errors.New("--fallback-storepass requires --fallback-keystore")
-	}
-	if !hasFallbackCertificate() {
-		return nil
-	}
-	if *useWorkloadAPI {
-		return errors.New("--fallback-keystore and --fallback-cert/--fallback-key are incompatible with --use-workload-api")
-	}
-	if *serverAutoACMEFQDN != "" {
-		return errors.New("--fallback-keystore and --fallback-cert/--fallback-key are incompatible with --auto-acme-cert")
-	}
-	hasPrimary := *keystorePath != "" || *certPath != "" || hasKeychainIdentity()
-	if !hasPrimary {
-		return errors.New("--fallback-keystore and --fallback-cert/--fallback-key require a primary certificate (--keystore, --cert/--key or --keychain-identity/issuer)")
+	if len(*keystorePasses) > max(len(*keystorePaths), 1) {
+		return errors.New("more --storepass values than --keystore paths")
 	}
 	return nil
 }
 
 // validateTLSVersions rejects malformed or contradictory --min-tls-version,
-// --max-tls-version and --require-pq-key-exchange combinations at flag-parse
+// --max-tls-version and --require-pq-kex combinations at flag-parse
 // time. See resolveTLSVersions for the rules.
 func validateTLSVersions() error {
 	_, _, err := resolveTLSVersions(*minTLSVersion, *maxTLSVersion, *requirePQKeyExchange)
@@ -426,19 +407,11 @@ func validateALPN() error {
 	return nil
 }
 
-func validateCertKeyPair() error {
-	if (*keyPath != "" && *certPath == "") || (*certPath != "" && *keyPath == "" && !hasPKCS11()) {
-		return errors.New("--cert/--key must be set together, unless using PKCS11 for private key")
-	}
-	return nil
-}
-
 func validateServerCredentials() error {
 	count := validateCredentials([]bool{
-		*keystorePath != "",
+		hasKeystore(),
 		hasKeychainIdentity(),
-		(*certPath != "" && *keyPath != ""),
-		(*certPath != "" && hasPKCS11()),
+		hasCertKey(),
 		*useWorkloadAPI,
 		*serverAutoACMEFQDN != "",
 	})
@@ -448,16 +421,16 @@ func validateServerCredentials() error {
 	if count > 1 {
 		return errors.New("--keystore, --cert/--key, --auto-acme-cert, and --keychain-identity/issuer flags are mutually exclusive")
 	}
-	return validateCertKeyPair()
+	return validateIdentityFlags()
 }
 
-// validateServerPostQuantum rejects --require-pq-authentication together with
+// validateServerPostQuantum rejects --require-pq-auth together with
 // --disable-authentication in server mode: without a client certificate there
 // is nothing the requirement could apply to, so accepting the combination
 // would give a false sense of enforcement.
 func validateServerPostQuantum() error {
 	if *requirePQAuth && *serverDisableAuth {
-		return errors.New("--require-pq-authentication requires client authentication and is incompatible with --disable-authentication")
+		return errors.New("--require-pq-auth requires client authentication and is incompatible with --disable-authentication")
 	}
 	return nil
 }
@@ -606,10 +579,9 @@ func validateClientCredentials() error {
 	// may be combined with --use-workload-api for server verification only.
 	disableAuthCounts := *clientDisableAuth && !*useWorkloadAPI
 	count := validateCredentials([]bool{
-		*keystorePath != "",
+		hasKeystore(),
 		hasKeychainIdentity(),
-		(*certPath != "" && *keyPath != ""),
-		(*certPath != "" && hasPKCS11()),
+		hasCertKey(),
 		*useWorkloadAPI,
 		disableAuthCounts,
 	})
@@ -619,7 +591,7 @@ func validateClientCredentials() error {
 	if count > 1 {
 		return errors.New("--keystore, --cert/--key, --keychain-identity/issuer, --use-workload-api and --disable-authentication flags are mutually exclusive")
 	}
-	return validateCertKeyPair()
+	return validateIdentityFlags()
 }
 
 func validateClientListen() error {
@@ -1253,12 +1225,7 @@ func (env *Environment) serveStatus() error {
 	}
 
 	if network == "tcp" && https && env.tlsConfigSource.CanServe() {
-		// The status endpoint deliberately doesn't apply --alpn: it always
-		// serves HTTPS, so a tunnel configured for some other protocol (e.g.
-		// --alpn=postgresql) would otherwise lock out monitoring clients.
-		statusOpts := tlsOptionsFromFlags()
-		statusOpts.alpn = ""
-		config, err := buildServerConfig(statusOpts)
+		config, err := buildServerConfig(tlsOptionsFromFlags().forStatusPort())
 		if err != nil {
 			listener.Close()
 			return fmt.Errorf("unable to build status TLS config: %w", err)
@@ -1396,22 +1363,14 @@ func clientProxyDialer(proxyURL *url.URL) (netproxy.ContextDialer, certloader.TL
 	case "http":
 		return newConnectDialer(proxyURL, &net.Dialer{Timeout: *connectTimeout}), nil, nil
 	case "https":
-		// ALPN is deliberately left unset here: --alpn is negotiated with
-		// the target inside the tunnel, not with the proxy.
-		proxyOpts := tlsOptionsFromFlags()
-		proxyOpts.alpn = ""
-		config, err := buildClientConfig(proxyOpts)
+		// --alpn and --require-pq-auth describe the target, not the proxy:
+		// ALPN is negotiated inside the tunnel, and the proxy's certificate
+		// is verified by crypto/tls against the proxy CA bundle only.
+		config, err := buildClientConfig(tlsOptionsFromFlags().withoutALPN())
 		if err != nil {
 			return nil, nil, fmt.Errorf("unable to build proxy client TLS config: %w", err)
 		}
 		config.ServerName = proxyURL.Hostname()
-
-		if *requirePQAuth {
-			// The proxy is a TLS peer too: an empty ACL leaves hostname
-			// verification to crypto/tls and only adds the PQ requirement.
-			proxyACL := auth.ACL{RequirePostQuantum: true}
-			config.VerifyPeerCertificate = proxyACL.VerifyPeerCertificateClient //nolint:gosec // G123: client configs set no ClientSessionCache, so these connections never resume and the check always runs.
-		}
 
 		caBundle := *clientProxyCABundlePath
 		if caBundle == "" {
@@ -1494,16 +1453,9 @@ func getTLSConfigSource(disableAuth bool) (certloader.TLSConfigSource, error) {
 		return source, nil
 	}
 
-	cert, err := buildCertificate(*keystorePath, *certPath, *keyPath, *keystorePass, *caBundlePath, logger)
+	cert, err := buildCertificate(*keystorePaths, *certPaths, *keyPaths, *keystorePasses, *caBundlePath, logger)
 	if err != nil {
 		return nil, fmt.Errorf("unable to load certificates: %w", err)
-	}
-	if hasFallbackCertificate() {
-		fallback, err := buildFallbackCertificate(*fallbackKeystorePath, *fallbackCertPath, *fallbackKeyPath, *fallbackKeystorePass, *caBundlePath, logger)
-		if err != nil {
-			return nil, fmt.Errorf("unable to load fallback certificates: %w", err)
-		}
-		cert = certloader.CertificateWithFallback(cert, fallback)
 	}
 	return certloader.TLSConfigSourceFromCertificate(cert, logger), nil
 }

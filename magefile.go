@@ -5,8 +5,10 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto"
 	"crypto/mldsa"
 	"crypto/rand"
+	"crypto/rsa"
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/base64"
@@ -999,96 +1001,61 @@ func mergeProfiles(inputs []string, output string) error {
 
 // Keys generates test certificates and keys for development/testing purposes.
 // These should NOT be used in production. The keys are generated in the test-keys directory.
-func (Test) Keys(ctx context.Context) error {
-	// Create test-keys directory
+//
+// Two hierarchies with the same shape are written, each a root CA (CN=root,
+// pathlen 0) with a server and a client leaf (EKU serverAuth/clientAuth; SANs
+// 127.0.0.1, ::1, localhost and spiffe://ghostunnel/<name>), one with RSA-2048
+// keys and one with ML-DSA-65 keys under a "-mldsa" suffix:
+//
+//	test-keys/root[-mldsa]-{key,cert,combined}.pem, test-keys/cacert[-mldsa].pem
+//	test-keys/{server,client}[-mldsa]-{key,cert,combined,pkcs8}.pem
+//	test-keys/{server,client}[-mldsa]-keystore.p12 (empty password)
+//
+// Private keys are unencrypted PKCS#8 ("PRIVATE KEY"); -pkcs8.pem is the same
+// key again under the name the SoftHSM import and the PKCS#11 docs use. ML-DSA
+// keys use the seed-only encoding, the only one crypto/x509 accepts.
+func (Test) Keys(context.Context) error {
 	if err := os.MkdirAll("test-keys", 0755); err != nil {
 		return err
 	}
-
-	// Write openssl.ext configuration file
-	opensslExt := `[root]
-keyUsage=critical, keyCertSign
-basicConstraints=critical, CA:TRUE, pathlen:0
-[server]
-extendedKeyUsage = serverAuth
-subjectAltName = IP:127.0.0.1,IP:::1,DNS:localhost,URI:spiffe://ghostunnel/server
-[client]
-extendedKeyUsage = clientAuth
-subjectAltName = IP:127.0.0.1,IP:::1,DNS:localhost,URI:spiffe://ghostunnel/client
-`
-	if err := os.WriteFile("test-keys/openssl.ext", []byte(opensslExt), 0644); err != nil {
-		return err
+	hierarchies := []struct {
+		suffix   string
+		generate func() (crypto.Signer, error)
+	}{
+		{"", func() (crypto.Signer, error) { return rsa.GenerateKey(rand.Reader, 2048) }},
+		{"-mldsa", func() (crypto.Signer, error) { return mldsa.GenerateKey(mldsa.MLDSA65()) }},
 	}
-
-	// Root CA generation commands
-	rootCommands := [][]string{
-		{"openssl", "genrsa", "-out", "test-keys/root-key.pem", "2048"},
-		{"openssl", "req", "-new", "-key", "test-keys/root-key.pem", "-out", "test-keys/root-csr.pem", "-subj", "/CN=root"},
-		{"openssl", "x509", "-req", "-sha256", "-in", "test-keys/root-csr.pem", "-signkey", "test-keys/root-key.pem", "-out", "test-keys/root-cert.pem", "-days", "5000", "-extfile", "test-keys/openssl.ext", "-extensions", "root"},
-	}
-	if err := runCommands(ctx, rootCommands); err != nil {
-		return err
-	}
-
-	// Create root combined file and cacert.pem
-	rootCert, rootCertErr := os.ReadFile("test-keys/root-cert.pem")
-	rootKey, rootKeyErr := os.ReadFile("test-keys/root-key.pem")
-	if rootCertErr != nil || rootKeyErr != nil {
-		return fmt.Errorf("failed to read root certificate or key: %v / %v", rootCertErr, rootKeyErr)
-	}
-	rootCombined := append(rootCert, rootKey...)
-	if err := os.WriteFile("test-keys/root-combined.pem", rootCombined, 0644); err != nil {
-		return err
-	}
-	if err := os.WriteFile("test-keys/cacert.pem", rootCert, 0644); err != nil {
-		return err
-	}
-
-	// Generate server and client keys
-	for _, name := range []string{"server", "client"} {
-		if err := generateEntityKeys(ctx, name); err != nil {
-			return err
+	for _, h := range hierarchies {
+		if err := generateTestKeyHierarchy(h.suffix, h.generate); err != nil {
+			return fmt.Errorf("generating test keys with suffix %q: %w", h.suffix, err)
 		}
 	}
-
-	// Post-quantum (ML-DSA-65) variants of the same hierarchy, generated in Go
-	// because the openssl CLI only gained ML-DSA in 3.5.
-	if err := generateMLDSAKeys(); err != nil {
-		return fmt.Errorf("generating ML-DSA test keys: %w", err)
-	}
-
 	printf("Test keys generated successfully in test-keys/ directory\n")
 	return nil
 }
 
-// generateMLDSAKeys writes an ML-DSA-65 root, server and client with the same
-// names and extensions as the RSA hierarchy, under a "-mldsa" suffix:
-//
-//	test-keys/root-mldsa-{key,cert,combined}.pem, test-keys/cacert-mldsa.pem
-//	test-keys/{server,client}-mldsa-{key,cert,combined,pkcs8}.pem
-//	test-keys/{server,client}-mldsa-keystore.p12 (empty password)
-//
-// Keys are written as seed-only PKCS#8, the only ML-DSA private key encoding
-// crypto/x509 accepts (and the one OpenSSL 3.5 produces with
-// -provparam ml-dsa.output_formats=seed-only).
-func generateMLDSAKeys() error {
+// generateTestKeyHierarchy writes one root/server/client hierarchy (see
+// Test.Keys) whose keys come from generate, under the given file name suffix.
+func generateTestKeyHierarchy(suffix string, generate func() (crypto.Signer, error)) error {
 	now := time.Now()
-	rootKey, err := mldsa.GenerateKey(mldsa.MLDSA65())
+	notAfter := now.AddDate(0, 0, 5000)
+
+	rootKey, err := generate()
 	if err != nil {
 		return err
 	}
 	rootTmpl := &x509.Certificate{
-		SerialNumber:          big.NewInt(now.UnixNano()),
+		SerialNumber:          testKeySerial(),
 		Subject:               pkix.Name{CommonName: "root"},
 		NotBefore:             now.Add(-time.Hour),
-		NotAfter:              now.AddDate(0, 0, 5000),
+		NotAfter:              notAfter,
 		KeyUsage:              x509.KeyUsageCertSign,
 		BasicConstraintsValid: true,
 		IsCA:                  true,
 		MaxPathLen:            0,
 		MaxPathLenZero:        true,
 	}
-	rootDER, err := x509.CreateCertificate(rand.Reader, rootTmpl, rootTmpl, rootKey.PublicKey(), rootKey)
+	rootDER, err := x509.CreateCertificate(rand.Reader, rootTmpl, rootTmpl, rootKey.Public(), rootKey)
 	if err != nil {
 		return err
 	}
@@ -1096,15 +1063,15 @@ func generateMLDSAKeys() error {
 	if err != nil {
 		return err
 	}
-	if err := writeMLDSAEntity("root", rootDER, rootKey, nil); err != nil {
+	if err := writeTestKeyEntity("root"+suffix, rootDER, rootKey, nil); err != nil {
 		return err
 	}
-	if err := os.WriteFile("test-keys/cacert-mldsa.pem", pemBytes("CERTIFICATE", rootDER), 0644); err != nil {
+	if err := os.WriteFile("test-keys/cacert"+suffix+".pem", pemBytes("CERTIFICATE", rootDER), 0644); err != nil {
 		return err
 	}
 
-	for i, name := range []string{"server", "client"} {
-		key, err := mldsa.GenerateKey(mldsa.MLDSA65())
+	for _, name := range []string{"server", "client"} {
+		key, err := generate()
 		if err != nil {
 			return err
 		}
@@ -1113,37 +1080,47 @@ func generateMLDSAKeys() error {
 			eku = x509.ExtKeyUsageClientAuth
 		}
 		tmpl := &x509.Certificate{
-			SerialNumber: big.NewInt(now.UnixNano() + int64(i) + 1),
+			SerialNumber: testKeySerial(),
 			Subject:      pkix.Name{CommonName: name},
 			NotBefore:    now.Add(-time.Hour),
-			NotAfter:     now.AddDate(0, 0, 5000),
+			NotAfter:     notAfter,
 			KeyUsage:     x509.KeyUsageDigitalSignature,
 			ExtKeyUsage:  []x509.ExtKeyUsage{eku},
 			IPAddresses:  []net.IP{net.IPv4(127, 0, 0, 1), net.IPv6loopback},
 			DNSNames:     []string{"localhost"},
 			URIs:         []*url.URL{{Scheme: "spiffe", Host: "ghostunnel", Path: "/" + name}},
 		}
-		der, err := x509.CreateCertificate(rand.Reader, tmpl, root, key.PublicKey(), rootKey)
+		der, err := x509.CreateCertificate(rand.Reader, tmpl, root, key.Public(), rootKey)
 		if err != nil {
 			return err
 		}
-		if err := writeMLDSAEntity(name, der, key, root); err != nil {
+		if err := writeTestKeyEntity(name+suffix, der, key, root); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-// writeMLDSAEntity writes the PEM files (and, for leaves, the PKCS#12
-// keystore) for one ML-DSA entity. root is nil for the root itself.
-func writeMLDSAEntity(name string, certDER []byte, key *mldsa.PrivateKey, root *x509.Certificate) error {
+// testKeySerial returns a random 127-bit certificate serial number.
+func testKeySerial() *big.Int {
+	serial, err := rand.Int(rand.Reader, new(big.Int).Lsh(big.NewInt(1), 127))
+	if err != nil {
+		panic(err)
+	}
+	return serial
+}
+
+// writeTestKeyEntity writes the PEM files (and, for leaves, the PKCS#12
+// keystore and the -pkcs8.pem alias) for one entity of a test key hierarchy.
+// root is nil for the root itself.
+func writeTestKeyEntity(name string, certDER []byte, key crypto.Signer, root *x509.Certificate) error {
 	keyDER, err := x509.MarshalPKCS8PrivateKey(key)
 	if err != nil {
 		return err
 	}
 	certPEM := pemBytes("CERTIFICATE", certDER)
 	keyPEM := pemBytes("PRIVATE KEY", keyDER)
-	prefix := fmt.Sprintf("test-keys/%s-mldsa", name)
+	prefix := "test-keys/" + name
 	files := map[string][]byte{
 		prefix + "-cert.pem":     certPEM,
 		prefix + "-key.pem":      keyPEM,
@@ -1171,40 +1148,6 @@ func writeMLDSAEntity(name string, certDER []byte, key *mldsa.PrivateKey, root *
 
 func pemBytes(blockType string, der []byte) []byte {
 	return pem.EncodeToMemory(&pem.Block{Type: blockType, Bytes: der})
-}
-
-// generateEntityKeys generates all keys and certificates for a given entity (server or client).
-func generateEntityKeys(ctx context.Context, name string) error {
-	commands := [][]string{
-		{"openssl", "genrsa", "-out", fmt.Sprintf("test-keys/%s-key.pem", name), "2048"},
-		{"openssl", "req", "-new", "-key", fmt.Sprintf("test-keys/%s-key.pem", name), "-out", fmt.Sprintf("test-keys/%s-csr.pem", name), "-subj", fmt.Sprintf("/CN=%s", name)},
-		{"openssl", "x509", "-req", "-sha256", "-in", fmt.Sprintf("test-keys/%s-csr.pem", name), "-CA", "test-keys/root-combined.pem", "-CAkey", "test-keys/root-combined.pem", "-CAcreateserial", "-out", fmt.Sprintf("test-keys/%s-cert.pem", name), "-days", "5000", "-extfile", "test-keys/openssl.ext", "-extensions", name},
-	}
-	if err := runCommands(ctx, commands); err != nil {
-		return err
-	}
-
-	// Create combined file
-	cert, certErr := os.ReadFile(fmt.Sprintf("test-keys/%s-cert.pem", name))
-	key, keyErr := os.ReadFile(fmt.Sprintf("test-keys/%s-key.pem", name))
-	if certErr != nil || keyErr != nil {
-		return fmt.Errorf("failed to read certificate or key: %v / %v", certErr, keyErr)
-	}
-	combined := append(cert, key...)
-	if err := os.WriteFile(fmt.Sprintf("test-keys/%s-combined.pem", name), combined, 0644); err != nil {
-		return err
-	}
-
-	// Generate PKCS#12 keystore and PKCS#8 key
-	keystoreCommands := [][]string{
-		{"openssl", "pkcs12", "-export", "-out", fmt.Sprintf("test-keys/%s-keystore.p12", name), "-in", fmt.Sprintf("test-keys/%s-combined.pem", name), "-inkey", fmt.Sprintf("test-keys/%s-combined.pem", name), "-passout", "pass:"},
-		{"openssl", "pkcs8", "-topk8", "-inform", "PEM", "-outform", "PEM", "-in", fmt.Sprintf("test-keys/%s-key.pem", name), "-out", fmt.Sprintf("test-keys/%s-pkcs8.pem", name), "-nocrypt"},
-	}
-	if err := runCommands(ctx, keystoreCommands); err != nil {
-		return err
-	}
-
-	return nil
 }
 
 // SoftHSMImport initializes a SoftHSM token and imports the test server key.

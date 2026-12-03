@@ -89,19 +89,18 @@ func peerKeyAlgorithmName(state tls.ConnectionState) string {
 // handshakeString summarizes the negotiated TLS parameters of a proxied pair
 // for the "opening pipe" log line, e.g. "[TLS 1.3, key exchange
 // X25519MLKEM768, peer key ML-DSA]". This is what makes a silent fallback to a
-// classical key exchange or certificate visible to an operator. Returns the
-// empty string if neither end is a TLS connection.
+// classical key exchange or certificate visible to an operator. All three
+// parts are always present ("none" when the peer sent no certificate), so the
+// line has one shape to grep for. Returns the empty string if neither end is a
+// TLS connection.
 func handshakeString(a, b net.Conn) string {
 	state, ok := tlsConnectionState(a, b)
 	if !ok {
 		return ""
 	}
-	parts := []string{tls.VersionName(state.Version)}
-	if state.CurveID != 0 {
-		parts = append(parts, "key exchange "+state.CurveID.String())
-	}
-	if len(state.PeerCertificates) > 0 {
-		parts = append(parts, "peer key "+peerKeyAlgorithmName(state))
-	}
-	return "[" + strings.Join(parts, ", ") + "]"
+	return "[" + strings.Join([]string{
+		tls.VersionName(state.Version),
+		"key exchange " + keyExchangeName(state),
+		"peer key " + peerKeyAlgorithmName(state),
+	}, ", ") + "]"
 }

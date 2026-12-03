@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 
 """
-Tests --fallback-cert/--fallback-key in client mode: the primary client
-identity is ML-DSA, the fallback is ECDSA. A TLS 1.3 backend receives the
-primary certificate; a backend limited to TLS 1.2 receives the fallback.
+Tests repeated --cert/--key in client mode: two client identities are listed,
+an ML-DSA one first and an ECDSA one second. A TLS 1.3 backend receives the
+first certificate; a backend limited to TLS 1.2 receives the second.
 Requires an ML-DSA capable certificate issuer and OpenSSL 3.5+ in Python.
 """
 
@@ -30,33 +30,31 @@ try:
     ghostunnel = run_ghostunnel(['client',
                                  '--listen={0}:{1}'.format(LOCALHOST, LISTEN_PORT),
                                  '--target={0}:{1}'.format(LOCALHOST, TARGET_PORT),
-                                 '--cert=pqclient.crt',
-                                 '--key=pqclient.key',
-                                 '--fallback-cert=client.crt',
-                                 '--fallback-key=client.key',
+                                 '--cert=pqclient.crt', '--key=pqclient.key',
+                                 '--cert=client.crt', '--key=client.key',
                                  '--cacert=root.crt',
                                  '--status={0}:{1}'.format(LOCALHOST, STATUS_PORT)])
 
-    # TLS 1.3 backend: primary (ML-DSA) client certificate
+    # TLS 1.3 backend: first (ML-DSA) client certificate
     pair = SocketPair(
         TcpClient(LISTEN_PORT),
         TlsServer('server', 'roots', TARGET_PORT, min_version=ssl.TLSVersion.TLSv1_3))
     pair.validate_can_send_from_client("hello", "client -> server")
     pair.validate_client_cert("pqclient", "TLS 1.3 backend sees ou=pqclient")
     if pair.server.peer_key_algorithm() != 'ML-DSA':
-        raise Exception("TLS 1.3 backend should get the ML-DSA primary certificate")
-    print_ok("TLS 1.3 backend got the ML-DSA primary certificate")
+        raise Exception("TLS 1.3 backend should get the ML-DSA certificate listed first")
+    print_ok("TLS 1.3 backend got the ML-DSA certificate listed first")
     pair.cleanup()
 
-    # TLS 1.2 backend: fallback (ECDSA) client certificate
+    # TLS 1.2 backend: second (ECDSA) client certificate
     pair = SocketPair(
         TcpClient(LISTEN_PORT),
         TlsServer('server', 'roots', TARGET_PORT, max_version=ssl.TLSVersion.TLSv1_2))
     pair.validate_can_send_from_client("hello", "client -> server")
     pair.validate_client_cert("client", "TLS 1.2 backend sees ou=client")
     if pair.server.peer_key_algorithm() != 'ECDSA':
-        raise Exception("TLS 1.2 backend should get the ECDSA fallback certificate")
-    print_ok("TLS 1.2 backend got the ECDSA fallback certificate")
+        raise Exception("TLS 1.2 backend should get the ECDSA certificate listed second")
+    print_ok("TLS 1.2 backend got the ECDSA certificate listed second")
     pair.cleanup()
 
     print_ok("OK")

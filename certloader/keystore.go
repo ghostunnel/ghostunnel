@@ -34,32 +34,43 @@ type keystoreCertificate struct {
 	caBundlePath string
 	// File format indicator (e.g. "PEM", "PKCS12", "JCEKS", "DER", or "" for auto-detect)
 	format string
+	// identityOnly skips the trust store entirely: GetTrustStore returns nil.
+	// Set for members of a CertificateList, which serves one shared trust
+	// store instead of having every identity load the same CA bundle.
+	identityOnly bool
 }
 
 // CertificateFromPEMFiles creates a reloadable certificate from a set of PEM files.
 func CertificateFromPEMFiles(certificatePath, keyPath, caBundlePath string) (Certificate, error) {
-	c := keystoreCertificate{
-		keystorePaths: []string{certificatePath, keyPath},
-		caBundlePath:  caBundlePath,
-		format:        "PEM",
-	}
-	err := c.Reload()
-	if err != nil {
-		return nil, err
-	}
-	return &c, nil
+	return newKeystoreCertificate([]string{certificatePath, keyPath}, "", caBundlePath, "PEM", false)
 }
 
 // CertificateFromKeystore creates a reloadable certificate from a PKCS#12 keystore.
 func CertificateFromKeystore(keystorePath, keystorePassword, caBundlePath string) (Certificate, error) {
+	return newKeystoreCertificate([]string{keystorePath}, keystorePassword, caBundlePath, "", false)
+}
+
+// IdentityFromPEMFiles is CertificateFromPEMFiles without a trust store, for
+// use as a member of a CertificateList (which provides the trust store).
+func IdentityFromPEMFiles(certificatePath, keyPath string) (Certificate, error) {
+	return newKeystoreCertificate([]string{certificatePath, keyPath}, "", "", "PEM", true)
+}
+
+// IdentityFromKeystore is CertificateFromKeystore without a trust store, for
+// use as a member of a CertificateList (which provides the trust store).
+func IdentityFromKeystore(keystorePath, keystorePassword string) (Certificate, error) {
+	return newKeystoreCertificate([]string{keystorePath}, keystorePassword, "", "", true)
+}
+
+func newKeystoreCertificate(paths []string, password, caBundlePath, format string, identityOnly bool) (Certificate, error) {
 	c := keystoreCertificate{
-		keystorePaths:    []string{keystorePath},
-		keystorePassword: keystorePassword,
+		keystorePaths:    paths,
+		keystorePassword: password,
 		caBundlePath:     caBundlePath,
-		format:           "",
+		format:           format,
+		identityOnly:     identityOnly,
 	}
-	err := c.Reload()
-	if err != nil {
+	if err := c.Reload(); err != nil {
 		return nil, err
 	}
 	return &c, nil
@@ -89,6 +100,11 @@ func (c *keystoreCertificate) Reload() error {
 	certAndKey.Leaf, err = x509.ParseCertificate(certAndKey.Certificate[0])
 	if err != nil {
 		return fmt.Errorf("parsing leaf certificate: %w", err)
+	}
+
+	if c.identityOnly {
+		c.cachedCertificate.Store(&certAndKey)
+		return nil
 	}
 
 	bundle, err := LoadTrustStore(c.caBundlePath)
