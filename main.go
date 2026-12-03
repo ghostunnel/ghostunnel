@@ -137,7 +137,7 @@ var (
 
 	minTLSVersion        = app.Flag("min-tls-version", "Minimum TLS version to negotiate (TLS1.2, TLS1.3). Defaults to TLS1.2.").PlaceHolder("VERSION").String()
 	requirePQKeyExchange = app.Flag("require-pq-kex", "Only negotiate post-quantum (ML-KEM hybrid or pure ML-KEM) key exchange, on every TLS connection including the status port and HTTPS proxy. Implies a minimum TLS version of TLS1.3.").Default("false").Bool()
-	requirePQAuth        = app.Flag("require-pq-auth", "Require the peer's certificate chain to use post-quantum (ML-DSA) keys and signatures only. Applies in addition to the access control flags.").Default("false").Bool()
+	requirePQAuth        = app.Flag("require-pq-auth", "Require the peer's certificate chain to use post-quantum (ML-DSA) keys and signatures only, for every verified peer including an HTTPS proxy. Applies in addition to the access control flags.").Default("false").Bool()
 
 	// Deprecated cipher suite flags
 	enabledCipherSuites     = app.Flag("cipher-suites", "Set of cipher suites to enable, comma-separated, in order of preference (AES, CHACHA).").Hidden().Default("AES,CHACHA").String()
@@ -1365,15 +1365,22 @@ func clientProxyDialer(proxyURL *url.URL) (netproxy.ContextDialer, certloader.TL
 	case "http":
 		return newConnectDialer(proxyURL, &net.Dialer{Timeout: *connectTimeout}), nil, nil
 	case "https":
-		// --alpn and --require-pq-auth describe the target, not the proxy:
-		// ALPN is negotiated inside the tunnel, and the proxy's certificate
-		// is verified by crypto/tls against the proxy CA bundle only. The
-		// protocol settings (--min-tls-version, --require-pq-kex) do apply.
+		// --alpn describes the target, not the proxy: it is negotiated inside
+		// the tunnel. Everything else applies to the proxy as to any TLS peer:
+		// the protocol settings (--min-tls-version, --require-pq-kex) and
+		// --require-pq-auth, on top of the hostname verification against the
+		// proxy CA bundle that crypto/tls performs itself.
 		config, err := buildClientConfig(tlsOptionsFromFlags().withoutALPN())
 		if err != nil {
 			return nil, nil, fmt.Errorf("unable to build proxy client TLS config: %w", err)
 		}
 		config.ServerName = proxyURL.Hostname()
+		if *requirePQAuth {
+			// An otherwise empty ACL adds only the post-quantum requirement;
+			// the --verify-* flags are checks on the target.
+			proxyACL := auth.ACL{RequirePostQuantum: true}
+			config.VerifyPeerCertificate = proxyACL.VerifyPeerCertificateClient //nolint:gosec // G123: client configs set no ClientSessionCache, so these connections never resume and the check always runs.
+		}
 
 		caBundle := *clientProxyCABundlePath
 		if caBundle == "" {
