@@ -52,14 +52,21 @@ func newStaticCertificate(t *testing.T, id string, cert tls.Certificate) *static
 // key, suitable as both a server and a client certificate.
 func selfSignedTLSCert(t *testing.T, key crypto.Signer) tls.Certificate {
 	t.Helper()
+	return selfSignedTLSCertForName(t, key, "localhost")
+}
+
+// selfSignedTLSCertForName is selfSignedTLSCert with the DNS SAN chosen by
+// the caller, for selection tests that turn on the requested server name.
+func selfSignedTLSCertForName(t *testing.T, key crypto.Signer, dnsName string) tls.Certificate {
+	t.Helper()
 	tmpl := &x509.Certificate{
 		SerialNumber:          big.NewInt(time.Now().UnixNano()),
-		Subject:               pkix.Name{CommonName: "certificate-list-test"},
+		Subject:               pkix.Name{CommonName: dnsName},
 		NotBefore:             time.Now().Add(-time.Hour),
 		NotAfter:              time.Now().Add(time.Hour),
 		KeyUsage:              x509.KeyUsageDigitalSignature,
 		ExtKeyUsage:           []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth, x509.ExtKeyUsageClientAuth},
-		DNSNames:              []string{"localhost"},
+		DNSNames:              []string{dnsName},
 		IPAddresses:           []net.IP{net.IPv4(127, 0, 0, 1)},
 		BasicConstraintsValid: true,
 	}
@@ -206,6 +213,127 @@ func TestCertificateListClientSelection(t *testing.T) {
 	}
 }
 
+// TestCertificateListServerSelectionHonorsServerName: a server certificate
+// also has to be valid for the name the client asked for (SNI), so a TLS 1.3
+// client that supports ML-DSA still gets the classical certificate when the
+// ML-DSA one does not cover the requested name.
+func TestCertificateListServerSelectionHonorsServerName(t *testing.T) {
+	pqKey, err := mldsa.GenerateKey(mldsa.MLDSA65())
+	require.NoError(t, err)
+	pq := newStaticCertificate(t, "pq", selfSignedTLSCertForName(t, pqKey, "pq.example"))
+	classical := newStaticCertificate(t, "classical", newECDSACert(t)) // localhost
+	cert := newList(t, pq, classical)
+
+	ln, err := tls.Listen("tcp", "127.0.0.1:0", &tls.Config{
+		GetCertificate: cert.GetCertificate,
+		MinVersion:     tls.VersionTLS13,
+	})
+	require.NoError(t, err)
+	defer ln.Close()
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go func() {
+				_ = c.(*tls.Conn).Handshake()
+				c.Close()
+			}()
+		}
+	}()
+
+	for _, tc := range []struct {
+		serverName string
+		want       x509.PublicKeyAlgorithm
+	}{
+		{"pq.example", x509.MLDSA},
+		{"localhost", x509.ECDSA},
+		{"", x509.MLDSA}, // no SNI: no name to check, first supported wins
+	} {
+		conn, err := tls.Dial("tcp", ln.Addr().String(), &tls.Config{
+			InsecureSkipVerify: true, //nolint:gosec // G402: the test inspects the served certificate.
+			ServerName:         tc.serverName,
+			MinVersion:         tls.VersionTLS13,
+		})
+		require.NoError(t, err, "server name %q", tc.serverName)
+		assert.Equal(t, tc.want, conn.ConnectionState().PeerCertificates[0].PublicKeyAlgorithm, "server name %q", tc.serverName)
+		conn.Close()
+	}
+}
+
+// TestCertificateListClientSelectionHonorsAcceptableCAs: a client certificate
+// also has to be issued by one of the CAs the server lists in its certificate
+// request, so a TLS 1.3 server that supports ML-DSA but only trusts the
+// classical root gets the classical certificate.
+func TestCertificateListClientSelectionHonorsAcceptableCAs(t *testing.T) {
+	// Self-signed test certificates are their own issuer, so a ClientCAs pool
+	// holding only the classical leaf advertises only its name; the two leaves
+	// need distinct subjects for that name to tell them apart.
+	pqKey, err := mldsa.GenerateKey(mldsa.MLDSA65())
+	require.NoError(t, err)
+	pqCert := selfSignedTLSCertForName(t, pqKey, "pq.example")
+	classicalCert := newECDSACert(t)
+	cert := newList(t, newStaticCertificate(t, "pq", pqCert), newStaticCertificate(t, "classical", classicalCert))
+	serverCert := newECDSACert(t)
+
+	classicalOnly := x509.NewCertPool()
+	classicalOnly.AddCert(classicalCert.Leaf)
+	both := x509.NewCertPool()
+	both.AddCert(pqCert.Leaf)
+	both.AddCert(classicalCert.Leaf)
+
+	for _, tc := range []struct {
+		name      string
+		clientCAs *x509.CertPool
+		want      x509.PublicKeyAlgorithm
+	}{
+		{"server trusts only the classical issuer", classicalOnly, x509.ECDSA},
+		{"server trusts both issuers", both, x509.MLDSA},
+		{"server advertises no CAs", nil, x509.MLDSA},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ln, err := tls.Listen("tcp", "127.0.0.1:0", &tls.Config{
+				Certificates: []tls.Certificate{serverCert},
+				ClientAuth:   tls.RequireAnyClientCert,
+				ClientCAs:    tc.clientCAs,
+				MinVersion:   tls.VersionTLS13,
+			})
+			require.NoError(t, err)
+			defer ln.Close()
+
+			got := make(chan tls.ConnectionState, 1)
+			go func() {
+				c, err := ln.Accept()
+				if err != nil {
+					close(got)
+					return
+				}
+				defer c.Close()
+				tlsConn := c.(*tls.Conn)
+				if err := tlsConn.Handshake(); err != nil {
+					close(got)
+					return
+				}
+				got <- tlsConn.ConnectionState()
+			}()
+
+			conn, err := tls.Dial("tcp", ln.Addr().String(), &tls.Config{
+				InsecureSkipVerify:   true, //nolint:gosec // G402: self-signed test server.
+				GetClientCertificate: cert.GetClientCertificate,
+				MinVersion:           tls.VersionTLS13,
+			})
+			require.NoError(t, err)
+			defer conn.Close()
+
+			state, ok := <-got
+			require.True(t, ok, "server handshake must succeed")
+			require.NotEmpty(t, state.PeerCertificates)
+			assert.Equal(t, tc.want, state.PeerCertificates[0].PublicKeyAlgorithm)
+		})
+	}
+}
+
 func TestCertificateListNilInfoReturnsFirst(t *testing.T) {
 	pq := newStaticCertificate(t, "pq", newMLDSACert(t))
 	classical := newStaticCertificate(t, "classical", newECDSACert(t))
@@ -272,7 +400,11 @@ func TestCertificateListReload(t *testing.T) {
 	assert.EqualValues(t, 1, second.reloads.Load())
 
 	// A failing member does not stop the others from reloading, and the
-	// error names the position that failed.
+	// error names the position that failed (only when there are several).
+	single := newList(t, newStaticCertificate(t, "only", newECDSACert(t)))
+	single.(*certificateList).certs[0].(*staticCertificate).reloadErr = errors.New("alone on fire")
+	assert.EqualError(t, single.Reload(), "alone on fire")
+
 	first.reloadErr = errors.New("disk on fire")
 	err := cert.Reload()
 	require.Error(t, err)

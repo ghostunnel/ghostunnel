@@ -34,7 +34,7 @@ supported file formats and chain ordering.
 |------|-------------|
 | `--alpn PROTOS` | Set of protocols to negotiate via [ALPN](https://datatracker.ietf.org/doc/html/rfc7301), comma-separated, in order of preference (e.g. `h2,http/1.1`). Unset by default, which disables ALPN. See [Security]({{< ref "general.md#alpn" >}}) for negotiation behavior and caveats. |
 | `--min-tls-version VERSION` | {{% since "v1.12.1" %}}Minimum TLS version to negotiate (`TLS1.2` or `TLS1.3`). Defaults to `TLS1.2`. See [Security]({{< ref "general.md#minimum-tls-version" >}}).{{% /since %}} |
-| `--require-pq-kex` | {{% since "v1.12.1" %}}Only negotiate post-quantum (ML-KEM hybrid or pure ML-KEM) key exchange; implies `--min-tls-version=TLS1.3`. See [Security]({{< ref "general.md#post-quantum-key-exchange" >}}).{{% /since %}} |
+| `--require-pq-kex` | {{% since "v1.12.1" %}}Only negotiate post-quantum (ML-KEM hybrid or pure ML-KEM) key exchange, on every TLS connection including the status port and HTTPS proxy; implies `--min-tls-version=TLS1.3`. See [Security]({{< ref "general.md#post-quantum-key-exchange" >}}).{{% /since %}} |
 | `--require-pq-auth` | {{% since "v1.12.1" %}}Require the peer's certificate chain to use post-quantum (ML-DSA) keys and signatures only, in addition to the access control flags. Incompatible with `--disable-authentication` in server mode. See [Access Control Flags]({{< ref "access-flags.md#post-quantum-authentication" >}}).{{% /since %}} |
 
 ### Keychain

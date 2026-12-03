@@ -20,6 +20,7 @@ package main
 import (
 	"crypto/tls"
 	"encoding/base64"
+	"io"
 	"log"
 	"os"
 	"runtime"
@@ -572,6 +573,27 @@ func TestBuildCertificateHasPKCS11WithKeystorePath(t *testing.T) {
 	assert.Error(t, err, "should fail with non-existent PKCS11 module via keystorePath")
 }
 
+// TestBuildCertificateHasPKCS11WithoutChain: a PKCS#11 module but neither
+// --keystore nor --cert (e.g. a client with --disable-authentication) must be
+// a clean error, not an index out of range.
+func TestBuildCertificateHasPKCS11WithoutChain(t *testing.T) {
+	origPkcs11Module := pkcs11Module
+	origKeychainIdentity := keychainIdentity
+	defer func() {
+		pkcs11Module = origPkcs11Module
+		keychainIdentity = origKeychainIdentity
+	}()
+	nonExistentModule := "/nonexistent/pkcs11-module.so"
+	pkcs11Module = &nonExistentModule
+	keychainIdentity = nil
+
+	logger := log.New(io.Discard, "", 0)
+	cert, err := buildCertificate(nil, nil, nil, nil, "", logger)
+	assert.Nil(t, cert)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "PKCS#11 requires")
+}
+
 func TestBuildCertificateHasPKCS11WithCertPath(t *testing.T) {
 	// Save and restore global state
 	origPkcs11Module := pkcs11Module
@@ -697,6 +719,7 @@ func TestResolveTLSVersions(t *testing.T) {
 		{name: "require pq with max 1.3", maxV: "TLS1.3", requirePQ: true, wantMin: tls.VersionTLS13, wantMax: tls.VersionTLS13},
 		{name: "max below min", minV: "TLS1.3", maxV: "TLS1.2", wantErr: "lower than --min-tls-version"},
 		{name: "require pq with max 1.2", maxV: "TLS1.2", requirePQ: true, wantErr: "incompatible with --require-pq-kex"},
+		{name: "require pq with explicit min 1.2 and max 1.2", minV: "TLS1.2", maxV: "TLS1.2", requirePQ: true, wantErr: "incompatible with --require-pq-kex"},
 		{name: "bad min", minV: "TLS1.1", wantErr: "invalid min TLS version"},
 		{name: "bad max", maxV: "SSL3.0", wantErr: "invalid max TLS version"},
 	}
@@ -786,33 +809,20 @@ func TestRequirePQKeyExchangeHandshake(t *testing.T) {
 	require.Error(t, err, "a client offering only classical groups must be refused")
 }
 
-// TestTLSOptionsDerivedPeers checks the option sets derived for the TLS peers
-// that are not the tunnel target: the HTTPS proxy drops ALPN only, the status
-// port drops ALPN and the post-quantum key exchange requirement (monitoring
-// clients must still be able to scrape it) but keeps an explicit minimum TLS
-// version.
-func TestTLSOptionsDerivedPeers(t *testing.T) {
-	tunnel := tlsOptions{cipherSuites: "AES", minVersion: "TLS1.3", requirePQKeyExchange: true, alpn: "h2"}
+// TestTLSOptionsWithoutALPN checks the option set derived for the TLS peers
+// that are not the tunnel target (status port, HTTPS proxy): only ALPN is
+// dropped; the protocol requirements apply to them like to the tunnel.
+func TestTLSOptionsWithoutALPN(t *testing.T) {
+	tunnel := tlsOptions{cipherSuites: "AES", requirePQKeyExchange: true, alpn: "h2"}
 
-	proxy := tunnel.withoutALPN()
-	assert.Empty(t, proxy.alpn)
-	assert.True(t, proxy.requirePQKeyExchange, "the proxy connection keeps the PQ key exchange requirement")
-	assert.Equal(t, "TLS1.3", proxy.minVersion)
+	derived := tunnel.withoutALPN()
+	assert.Empty(t, derived.alpn)
+	assert.True(t, derived.requirePQKeyExchange, "the PQ key exchange requirement is kept")
+	assert.Equal(t, tunnel.minVersion, derived.minVersion)
 
-	status := tunnel.forStatusPort()
-	assert.Empty(t, status.alpn)
-	assert.False(t, status.requirePQKeyExchange, "the status port must not require PQ key exchange")
-	assert.Equal(t, "TLS1.3", status.minVersion, "an explicit minimum version still applies to the status port")
-
-	conf, err := buildServerConfig(status)
+	conf, err := buildServerConfig(derived)
 	require.NoError(t, err)
-	assert.Nil(t, conf.CurvePreferences, "no group restriction on the status port")
 	assert.Nil(t, conf.NextProtos)
-	assert.Equal(t, uint16(tls.VersionTLS13), conf.MinVersion)
-
-	// Without an explicit minimum, dropping the requirement also drops the
-	// TLS 1.3 floor it implied.
-	conf, err = buildServerConfig(tlsOptions{cipherSuites: "AES", requirePQKeyExchange: true}.forStatusPort())
-	require.NoError(t, err)
-	assert.Equal(t, uint16(tls.VersionTLS12), conf.MinVersion)
+	assert.Equal(t, postQuantumKeyExchanges, conf.CurvePreferences)
+	assert.Equal(t, uint16(tls.VersionTLS13), conf.MinVersion, "the implied TLS 1.3 floor is kept too")
 }

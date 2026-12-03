@@ -198,6 +198,42 @@ func TestLandlockRulesFromFile(t *testing.T) {
 	}
 }
 
+// TestLandlockFilePaths checks that every identity in the repeatable
+// --keystore/--cert/--key lists reaches the sandbox rules, not just the first,
+// along with the single-valued path flags, and that empty values are dropped.
+func TestLandlockFilePaths(t *testing.T) {
+	origKeystores, origCerts, origKeys := *keystorePaths, *certPaths, *keyPaths
+	origCA, origPolicy := *caBundlePath, *serverAllowPolicy
+	defer func() {
+		*keystorePaths, *certPaths, *keyPaths = origKeystores, origCerts, origKeys
+		*caBundlePath, *serverAllowPolicy = origCA, origPolicy
+	}()
+
+	*keystorePaths = nil
+	*certPaths = []string{"/etc/ghostunnel/pq.crt", "/etc/ghostunnel/classical.crt"}
+	*keyPaths = []string{"/etc/ghostunnel/pq.key", "/etc/ghostunnel/classical.key"}
+	*caBundlePath = "/etc/ghostunnel/ca.pem"
+	*serverAllowPolicy = ""
+
+	got := landlockFilePaths()
+	want := []string{
+		"/etc/ghostunnel/ca.pem",
+		"/etc/ghostunnel/pq.crt", "/etc/ghostunnel/classical.crt",
+		"/etc/ghostunnel/pq.key", "/etc/ghostunnel/classical.key",
+	}
+	if strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Fatalf("landlockFilePaths() = %v, want %v", got, want)
+	}
+
+	*certPaths, *keyPaths = nil, nil
+	*keystorePaths = []string{"/etc/ghostunnel/a.p12", "", "/etc/ghostunnel/b.p12"}
+	got = landlockFilePaths()
+	want = []string{"/etc/ghostunnel/ca.pem", "/etc/ghostunnel/a.p12", "/etc/ghostunnel/b.p12"}
+	if strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Fatalf("landlockFilePaths() = %v, want %v", got, want)
+	}
+}
+
 func TestLandlockRulesFromCertDir(t *testing.T) {
 	dir, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {

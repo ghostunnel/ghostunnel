@@ -163,30 +163,7 @@ func setupLandlock() error {
 		}
 	}
 
-	// Process flags containing file paths.
-	var paths []string
-	for _, path := range []*string{
-		serverAllowPolicy,
-		clientAllowPolicy,
-		caBundlePath,
-		clientProxyKeystorePath,
-		clientProxyCertPath,
-		clientProxyKeyPath,
-		clientProxyCABundlePath,
-	} {
-		if path != nil {
-			paths = append(paths, *path)
-		}
-	}
-	for _, list := range []*[]string{keystorePaths, certPaths, keyPaths} {
-		if list != nil {
-			paths = append(paths, *list...)
-		}
-	}
-	for _, path := range paths {
-		if len(path) == 0 {
-			continue
-		}
+	for _, path := range landlockFilePaths() {
 		fsRules = append(fsRules, rulesFromFile(path)...)
 	}
 
@@ -384,6 +361,37 @@ func ruleFromURL(u *url.URL, ruleFromPort portRuleFunc) (landlock.Rule, error) {
 // proxyURLsFromEnv returns deduplicated proxy URLs that Go's net/http would
 // honor via HTTP_PROXY / HTTPS_PROXY (and the lowercase variants) at request
 // time. NO_PROXY is a bypass list, not a destination, so it needs no rule.
+// landlockFilePaths returns every file path given through flags that the
+// sandbox must keep readable: policy bundles, CA bundles, and every identity
+// in the repeatable --keystore/--cert/--key lists. Empty values are dropped.
+func landlockFilePaths() []string {
+	var paths []string
+	for _, path := range []*string{
+		serverAllowPolicy,
+		clientAllowPolicy,
+		caBundlePath,
+		clientProxyKeystorePath,
+		clientProxyCertPath,
+		clientProxyKeyPath,
+		clientProxyCABundlePath,
+	} {
+		if path != nil && *path != "" {
+			paths = append(paths, *path)
+		}
+	}
+	for _, list := range []*[]string{keystorePaths, certPaths, keyPaths} {
+		if list == nil {
+			continue
+		}
+		for _, path := range *list {
+			if path != "" {
+				paths = append(paths, path)
+			}
+		}
+	}
+	return paths
+}
+
 // Mirrors the fallback in golang.org/x/net/http/httpproxy: if the value isn't
 // a URL with a recognized scheme, retry with "http://" prepended.
 func proxyURLsFromEnv() []*url.URL {
