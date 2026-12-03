@@ -7,7 +7,9 @@ The classical-only peer is a ghostunnel client with ML-KEM disabled through
 GODEBUG, since Python's ssl module cannot restrict the groups it offers.
 """
 
-from common import LOCALHOST, RootCert, STATUS_PORT, SocketPair, TcpClient, TcpServer, TlsClient, assert_connection_rejected, get_free_port, print_ok, run_ghostunnel, terminate, wait_for_metric, LISTEN_PORT, TARGET_PORT
+from common import LOCALHOST, RootCert, STATUS_PORT, SocketPair, TcpClient, TcpServer, TlsClient, assert_connection_rejected, get_free_port, print_ok, run_ghostunnel, terminate, wait_for_log, wait_for_metric, LISTEN_PORT, TARGET_PORT
+from tempfile import mkstemp
+import os
 import ssl
 
 CLIENT_LISTEN_PORT = get_free_port()
@@ -15,6 +17,7 @@ CLIENT_STATUS_PORT = get_free_port()
 
 ghostunnel = None
 classical_client = None
+log_fd, log_path = mkstemp(dir='.')
 try:
     root = RootCert('root')
     root.create_signed_cert('server')
@@ -27,7 +30,8 @@ try:
                                  '--cacert=root.crt',
                                  '--allow-ou=client',
                                  '--require-pq-kex',
-                                 '--status={0}:{1}'.format(LOCALHOST, STATUS_PORT)])
+                                 '--status={0}:{1}'.format(LOCALHOST, STATUS_PORT)],
+                                stdout=log_fd)
 
     # a modern client (OpenSSL 3.5+ offers X25519MLKEM768 by default) connects
     if ssl.OPENSSL_VERSION_INFO[:2] >= (3, 5):
@@ -55,8 +59,13 @@ try:
     TcpClient(CLIENT_STATUS_PORT).connect(20)
     assert_connection_rejected(
         TcpClient(CLIENT_LISTEN_PORT), TcpServer(TARGET_PORT), "classical-only key exchange")
+    # and it was refused for that reason, not for some other one
+    wait_for_log(log_path, "error on TLS handshake")
+    wait_for_log(log_path, "no key exchanges supported by both client and server")
 
     print_ok("OK")
 finally:
     terminate(classical_client)
     terminate(ghostunnel)
+    os.close(log_fd)
+    os.remove(log_path)

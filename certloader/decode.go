@@ -170,7 +170,8 @@ func readPKCS12Blocks(reader io.Reader, password string) ([]*pem.Block, error) {
 
 	var blocks []*pem.Block
 
-	// Marshal the private key to PKCS#8 PEM. This supports RSA, ECDSA, and ED25519.
+	// Marshal the private key to PKCS#8 PEM (any key type crypto/x509 can
+	// marshal: RSA, ECDSA, Ed25519, ML-DSA).
 	keyBlock, err := keyToPEM(privateKey)
 	if err != nil {
 		return nil, fmt.Errorf("unable to marshal private key: %w", err)

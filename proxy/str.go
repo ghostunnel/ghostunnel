@@ -2,6 +2,7 @@ package proxy
 
 import (
 	"crypto/tls"
+	"crypto/x509"
 	"fmt"
 	"net"
 	"strings"
@@ -83,7 +84,14 @@ func peerKeyAlgorithmName(state tls.ConnectionState) string {
 	if len(state.PeerCertificates) == 0 {
 		return "none"
 	}
-	return state.PeerCertificates[0].PublicKeyAlgorithm.String()
+	alg := state.PeerCertificates[0].PublicKeyAlgorithm
+	if alg == x509.UnknownPublicKeyAlgorithm {
+		// String() would print the numeric value "0". Reachable only in SPKI
+		// pin mode, where a certificate with an unrecognized key type is still
+		// accepted if pinned.
+		return "unknown"
+	}
+	return alg.String()
 }
 
 // handshakeString summarizes the negotiated TLS parameters of a proxied pair

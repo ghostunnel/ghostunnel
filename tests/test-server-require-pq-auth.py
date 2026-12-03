@@ -8,10 +8,12 @@ certificate is otherwise valid and allowed by --allow-ou.
 Requires an ML-DSA capable certificate issuer and OpenSSL 3.5+ in Python.
 """
 
-from common import LOCALHOST, RootCert, STATUS_PORT, SocketPair, TcpServer, TlsClient, assert_connection_rejected, check_mldsa_support, print_ok, run_ghostunnel, terminate, LISTEN_PORT, TARGET_PORT
+from common import LOCALHOST, RootCert, STATUS_PORT, SocketPair, TcpServer, TlsClient, assert_connection_rejected, check_mldsa_support, print_ok, run_ghostunnel, terminate, wait_for_log, LISTEN_PORT, TARGET_PORT
+from tempfile import mkstemp
 import os
 
 ghostunnel = None
+log_fd, log_path = mkstemp(dir='.')
 try:
     check_mldsa_support()
 
@@ -36,7 +38,8 @@ try:
                                  '--allow-ou=pqclient',
                                  '--allow-ou=client',
                                  '--require-pq-auth',
-                                 '--status={0}:{1}'.format(LOCALHOST, STATUS_PORT)])
+                                 '--status={0}:{1}'.format(LOCALHOST, STATUS_PORT)],
+                                stdout=log_fd)
 
     # ML-DSA client: accepted
     pair = SocketPair(
@@ -49,10 +52,14 @@ try:
     assert_connection_rejected(
         TlsClient('client', 'pqroot', LISTEN_PORT), TcpServer(TARGET_PORT),
         "classical (ECDSA) client certificate")
+    # refused by the post-quantum check, not for any other reason
+    wait_for_log(log_path, "post-quantum (ML-DSA) key is required")
 
     print_ok("OK")
 finally:
     terminate(ghostunnel)
+    os.close(log_fd)
+    os.remove(log_path)
     try:
         os.remove('roots.crt')
     except OSError:

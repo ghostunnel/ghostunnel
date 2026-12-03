@@ -128,7 +128,7 @@ var (
 	keystorePaths         = app.Flag("keystore", "Path to keystore (combined PEM with cert/key, PKCS#12 keystore, or JCEKS keystore). May be repeated to serve several identities, in order of preference: a peer gets the first one it supports (e.g. an ML-DSA certificate first and a classical one for peers that cannot use it).").PlaceHolder("PATH").Envar("KEYSTORE_PATH").Strings()
 	certPaths             = app.Flag("cert", "Path to certificate (PEM with certificate chain). May be repeated, together with --key, to serve several identities in order of preference (see --keystore).").PlaceHolder("PATH").Envar("CERT_PATH").Strings()
 	keyPaths              = app.Flag("key", "Path to certificate private key (PEM with private key). Repeat once per --cert, in the same order.").PlaceHolder("PATH").Envar("KEY_PATH").Strings()
-	keystorePasses        = app.Flag("storepass", "Password for keystore (PKCS#12 or JCEKS; optional for PKCS#12). With several keystores, repeat in the same order as --keystore; trailing keystores without a password may be left out.").PlaceHolder("PASS").Envar("KEYSTORE_PASS").Strings()
+	keystorePasses        = app.Flag("storepass", "Password for keystore (PKCS#12 or JCEKS; optional for PKCS#12). With several keystores, repeat in the same order as --keystore; trailing keystores without a password may be left out. In the KEYSTORE_PASS environment variable, one password per line.").PlaceHolder("PASS").Envar("KEYSTORE_PASS").Strings()
 	caBundlePath          = app.Flag("cacert", "Path to CA bundle file (PEM/X509). Uses system trust store by default.").Envar("CACERT_PATH").String()
 	useWorkloadAPI        = app.Flag("use-workload-api", "If true, certificate and root CAs are retrieved via the SPIFFE Workload API").Bool()
 	useWorkloadAPIAddr    = app.Flag("use-workload-api-addr", "If set, certificates and root CAs are retrieved via the SPIFFE Workload API at the specified address (implies --use-workload-api)").Envar("SPIFFE_ENDPOINT_SOCKET").PlaceHolder("ADDR").String()
@@ -319,6 +319,9 @@ func hasCertKey() bool  { return len(*certPaths) > 0 || len(*keyPaths) > 0 }
 // is always a single identity.
 func validateIdentityFlags() error {
 	if hasPKCS11() {
+		if *useWorkloadAPI || *serverAutoACMEFQDN != "" {
+			return errors.New("--pkcs11-module cannot be used with --use-workload-api or --auto-acme-cert, which provide the private key themselves")
+		}
 		if len(*keystorePaths)+len(*certPaths) != 1 {
 			return errors.New("PKCS#11 requires exactly one --keystore or --cert for the certificate chain")
 		}
@@ -326,7 +329,7 @@ func validateIdentityFlags() error {
 			return errors.New("--key cannot be used with PKCS#11, which holds the private key")
 		}
 	} else if len(*certPaths) != len(*keyPaths) {
-		return errors.New("--cert/--key must be set together (once per identity), unless using PKCS11 for private key")
+		return errors.New("--cert/--key must be set together (once per identity), unless using PKCS#11 for the private key")
 	}
 	if len(*keystorePasses) > max(len(*keystorePaths), 1) {
 		return errors.New("more --storepass values than --keystore paths")
@@ -791,7 +794,10 @@ func setupMetrics() (*metrics.Metrics, *metrics.Registry, error) {
 			return nil, nil, fmt.Errorf("unable to build TLS config for metrics POST client: %w", err)
 		}
 
-		client := newMetricsPostClient(ca, *metricsInterval)
+		client, err := newMetricsPostClient(ca, *metricsInterval)
+		if err != nil {
+			return nil, nil, fmt.Errorf("unable to build TLS config for metrics POST client: %w", err)
+		}
 		registry.StartPostLoop(*metricsURL, client, *metricsInterval, logger)
 	}
 	return proxyMetrics, registry, nil
@@ -811,17 +817,21 @@ func redactURL(raw string) (redacted string, ok bool) {
 // newMetricsPostClient builds the HTTP client used to POST metrics to
 // --metrics-url. The timeout bounds each POST to a single interval so a hung
 // receiver can't stall the push loop indefinitely (a request that outlives its
-// cycle is already stalling).
-func newMetricsPostClient(ca *x509.CertPool, timeout time.Duration) *http.Client {
+// cycle is already stalling). The receiver is a TLS peer like any other, so
+// the protocol settings (--min-tls-version, --require-pq-kex) apply to it;
+// only --alpn does not, as it describes the tunnel target.
+func newMetricsPostClient(ca *x509.CertPool, timeout time.Duration) (*http.Client, error) {
+	config, err := buildClientConfig(tlsOptionsFromFlags().withoutALPN())
+	if err != nil {
+		return nil, err
+	}
+	config.RootCAs = ca
 	return &http.Client{
 		Timeout: timeout,
 		Transport: &http.Transport{
-			TLSClientConfig: &tls.Config{
-				MinVersion: tls.VersionTLS12,
-				RootCAs:    ca,
-			},
+			TLSClientConfig: config,
 		},
-	}
+	}, nil
 }
 
 func main() {
@@ -1445,6 +1455,11 @@ func getTLSConfigSource(disableAuth bool) (certloader.TLSConfigSource, error) {
 
 	if *serverAutoACMEFQDN != "" {
 		logger.Printf("using ACME server as certificate source")
+		if *requirePQKeyExchange {
+			// The TLS-ALPN-01 challenge is answered on the tunnel listener's TLS
+			// config, so the CA's validators must be able to do ML-KEM.
+			logger.Printf("warning: --require-pq-kex also applies to ACME TLS-ALPN-01 challenges; validation fails unless the CA's validators support ML-KEM key exchange")
+		}
 		acmeConfig := certloader.ACMEConfig{
 			FQDN:               *serverAutoACMEFQDN,
 			Email:              *serverAutoACMEEmail,
