@@ -114,8 +114,10 @@ chain is built: the pinned leaf certificate itself must have an ML-DSA key. In
 server mode it requires client authentication and cannot be combined with
 `--disable-authentication`; in client mode it checks the server's chain, so it
 works with `--disable-authentication` (which only suppresses the client
-certificate). It covers the tunnel peer only: an HTTPS proxy configured with
-`--proxy` is verified against its own CA bundle without the requirement.
+certificate). Like `--require-pq-kex`, it applies to every TLS peer Ghostunnel
+verifies: in client mode that includes an HTTPS proxy configured with
+`--proxy`, whose chain (verified against `--proxy-cacert`) must be
+post-quantum as well.
 
 ```bash
 ghostunnel server [...] --cacert roots.pem --allow-ou backend --require-pq-auth
