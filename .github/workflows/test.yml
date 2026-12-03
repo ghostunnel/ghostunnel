@@ -57,7 +57,9 @@ jobs:
         # Python 3.14 bundles on macOS and Windows and ubuntu-26.04 provides as
         # the system library; on older Ubuntu images those tests skip
         # themselves (test-docker covers them on Linux too).
-        run: python -m pip install --upgrade 'cryptography>=46'
+        run: |
+          python -m pip install --upgrade 'cryptography>=46'
+          python -c "import ssl; print('Python ssl module:', ssl.OPENSSL_VERSION)"
       - name: Run tests
         run: go tool mage -v test:all
       - name: Codecov upload

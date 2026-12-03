@@ -1,6 +1,7 @@
 package certloader
 
 import (
+	"bytes"
 	"crypto"
 	"crypto/ecdsa"
 	"crypto/elliptic"
@@ -106,7 +107,7 @@ func writeListCABundle(t *testing.T, certs ...tls.Certificate) string {
 
 func newList(t *testing.T, certs ...Certificate) Certificate {
 	t.Helper()
-	list, err := CertificateList("", certs...)
+	list, err := CertificateList("", nil, certs...)
 	require.NoError(t, err)
 	return list
 }
@@ -386,7 +387,7 @@ func TestCertificateListEmptyMemberIsNeverServed(t *testing.T) {
 }
 
 func TestCertificateListRequiresMembers(t *testing.T) {
-	_, err := CertificateList("")
+	_, err := CertificateList("", nil)
 	require.Error(t, err)
 }
 
@@ -411,12 +412,53 @@ func TestCertificateListReload(t *testing.T) {
 	assert.Contains(t, err.Error(), "reloading certificate 1 of 2: disk on fire")
 	assert.EqualValues(t, 2, second.reloads.Load())
 
-	// Both failing: both errors are reported.
+	// Both failing: both errors are reported, on one line, and both remain
+	// reachable through errors.Is.
 	second.reloadErr = errors.New("also on fire")
 	err = cert.Reload()
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "reloading certificate 1 of 2: disk on fire")
-	assert.Contains(t, err.Error(), "reloading certificate 2 of 2: also on fire")
+	assert.Equal(t, "reloading certificate 1 of 2: disk on fire; reloading certificate 2 of 2: also on fire", err.Error())
+	assert.ErrorIs(t, err, first.reloadErr)
+	assert.ErrorIs(t, err, second.reloadErr)
+	assert.NotContains(t, err.Error(), "\n")
+}
+
+// TestCertificateListReloadPartialFailureLogsLoaded: when some identities
+// rotate and one fails, the caller reports the error instead of its usual
+// "loaded certificate" line, so the list itself names the ones that did load.
+func TestCertificateListReloadPartialFailureLogsLoaded(t *testing.T) {
+	first := newStaticCertificate(t, "first", newMLDSACert(t))
+	second := newStaticCertificate(t, "second", newECDSACert(t))
+	var buf bytes.Buffer
+	cert, err := CertificateList("", log.New(&buf, "", 0), first, second)
+	require.NoError(t, err)
+
+	require.NoError(t, cert.Reload())
+	assert.Empty(t, buf.String(), "a fully successful reload is logged by the caller, not the list")
+
+	first.reloadErr = errors.New("disk on fire")
+	require.Error(t, cert.Reload())
+	assert.Equal(t, "loaded certificate: second\n", buf.String())
+}
+
+// TestCertificateListReloadBrokenTrustStore: a CA bundle that no longer loads
+// stops the reload before any identity rotates, so a bad --cacert leaves the
+// whole configuration as it was, as with a single identity.
+func TestCertificateListReloadBrokenTrustStore(t *testing.T) {
+	pqCert, classicalCert := newMLDSACert(t), newECDSACert(t)
+	first := newStaticCertificate(t, "first", pqCert)
+	second := newStaticCertificate(t, "second", classicalCert)
+	caPath := writeListCABundle(t, pqCert, classicalCert)
+	cert, err := CertificateList(caPath, nil, first, second)
+	require.NoError(t, err)
+	require.NoError(t, cert.Reload())
+	assert.EqualValues(t, 1, first.reloads.Load())
+
+	require.NoError(t, os.WriteFile(caPath, []byte("not a certificate"), 0o600))
+	err = cert.Reload()
+	require.Error(t, err)
+	assert.EqualValues(t, 1, first.reloads.Load(), "identities must not rotate when the trust store fails to load")
+	assert.EqualValues(t, 1, second.reloads.Load())
 }
 
 // TestCertificateListSharedTrustStore: the list loads the CA bundle once and
@@ -440,7 +482,7 @@ func TestCertificateListSharedTrustStore(t *testing.T) {
 	assert.Nil(t, pq.GetTrustStore(), "identities carry no trust store")
 	assert.Nil(t, classical.GetTrustStore(), "identities carry no trust store")
 
-	cert, err := CertificateList(writeListCABundle(t, pqCert, classicalCert), pq, classical)
+	cert, err := CertificateList(writeListCABundle(t, pqCert, classicalCert), nil, pq, classical)
 	require.NoError(t, err)
 	pool := cert.GetTrustStore()
 	require.NotNil(t, pool)
@@ -451,7 +493,7 @@ func TestCertificateListSharedTrustStore(t *testing.T) {
 	assert.NotSame(t, pool, cert.GetTrustStore(), "reload produces a fresh pool")
 
 	// A missing bundle fails construction.
-	_, err = CertificateList(filepath.Join(dir, "missing.pem"), pq)
+	_, err = CertificateList(filepath.Join(dir, "missing.pem"), nil, pq)
 	require.Error(t, err)
 }
 

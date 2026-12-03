@@ -7,10 +7,12 @@ reached, a backend with a classical chain is refused.
 Requires an ML-DSA capable certificate issuer and OpenSSL 3.5+ in Python.
 """
 
-from common import LOCALHOST, RootCert, STATUS_PORT, SocketPair, TcpClient, TlsServer, assert_connection_rejected, check_mldsa_support, print_ok, run_ghostunnel, terminate, LISTEN_PORT, TARGET_PORT
+from common import LOCALHOST, RootCert, STATUS_PORT, SocketPair, TcpClient, TlsServer, assert_connection_rejected, check_mldsa_support, print_ok, run_ghostunnel, terminate, wait_for_log, LISTEN_PORT, TARGET_PORT
+from tempfile import mkstemp
 import os
 
 ghostunnel = None
+log_fd, log_path = mkstemp(dir='.')
 try:
     check_mldsa_support()
 
@@ -32,7 +34,8 @@ try:
                                  '--key=client.key',
                                  '--cacert=roots.crt',
                                  '--require-pq-auth',
-                                 '--status={0}:{1}'.format(LOCALHOST, STATUS_PORT)])
+                                 '--status={0}:{1}'.format(LOCALHOST, STATUS_PORT)],
+                                stdout=log_fd)
 
     # ML-DSA backend: reached
     pair = SocketPair(
@@ -46,10 +49,15 @@ try:
     assert_connection_rejected(
         TcpClient(LISTEN_PORT), TlsServer('server', 'pqroot', TARGET_PORT),
         "classical (ECDSA) server certificate", timeout_ok=False)
+    # refused by the post-quantum check, not for a hostname or CA mismatch
+    wait_for_log(log_path, "error on dial")
+    wait_for_log(log_path, "post-quantum (ML-DSA) key is required")
 
     print_ok("OK")
 finally:
     terminate(ghostunnel)
+    os.close(log_fd)
+    os.remove(log_path)
     try:
         os.remove('roots.crt')
     except OSError:

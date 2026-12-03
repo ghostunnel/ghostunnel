@@ -7,7 +7,9 @@ refused. The classical-only backend is a ghostunnel server with ML-KEM
 disabled through GODEBUG.
 """
 
-from common import LOCALHOST, RootCert, STATUS_PORT, SocketPair, TcpClient, TcpServer, TlsServer, assert_connection_rejected, get_free_port, print_ok, run_ghostunnel, terminate, wait_for_metric, LISTEN_PORT, TARGET_PORT
+from common import LOCALHOST, RootCert, STATUS_PORT, SocketPair, TcpClient, TcpServer, TlsServer, assert_connection_rejected, get_free_port, print_ok, run_ghostunnel, terminate, wait_for_log, wait_for_metric, LISTEN_PORT, TARGET_PORT
+from tempfile import mkstemp
+import os
 import ssl
 
 SERVER_LISTEN_PORT = get_free_port()
@@ -16,6 +18,8 @@ BACKEND_PORT = get_free_port()
 
 ghostunnel = None
 classical_server = None
+server_log_fd, server_log_path = mkstemp(dir='.')
+client_log_fd, client_log_path = mkstemp(dir='.')
 try:
     root = RootCert('root')
     root.create_signed_cert('server')
@@ -29,6 +33,7 @@ try:
                                        '--cacert=root.crt',
                                        '--allow-ou=client',
                                        '--status={0}:{1}'.format(LOCALHOST, SERVER_STATUS_PORT)],
+                                      stdout=server_log_fd,
                                       extra_env={'GODEBUG': 'tlsmlkem=0,tlssecpmlkem=0'})
 
     if ssl.OPENSSL_VERSION_INFO[:2] >= (3, 5):
@@ -61,12 +66,21 @@ try:
                                  '--keystore=client.p12',
                                  '--cacert=root.crt',
                                  '--require-pq-kex',
-                                 '--status={0}:{1}'.format(LOCALHOST, STATUS_PORT)])
+                                 '--status={0}:{1}'.format(LOCALHOST, STATUS_PORT)],
+                                stdout=client_log_fd)
     TcpClient(SERVER_STATUS_PORT).connect(20)
     assert_connection_rejected(
         TcpClient(LISTEN_PORT), TcpServer(BACKEND_PORT), "classical-only backend")
+    # and for that reason: the client offered only ML-KEM groups, so the
+    # classical-only server found no common key exchange and the client's
+    # dial failed on the resulting alert
+    wait_for_log(server_log_path, "no key exchanges supported by both client and server")
+    wait_for_log(client_log_path, "error on dial")
 
     print_ok("OK")
 finally:
     terminate(ghostunnel)
     terminate(classical_server)
+    for fd, path in [(server_log_fd, server_log_path), (client_log_fd, client_log_path)]:
+        os.close(fd)
+        os.remove(path)

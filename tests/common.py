@@ -276,6 +276,25 @@ def get_metrics():
         return None
 
 
+def wait_for_log(log_path, needle, timeout=10):
+    """Poll the ghostunnel log at log_path (a file run_ghostunnel was given as
+    stdout) until it contains needle. Use it to assert that a connection was
+    refused for the expected reason, rather than inferring the refusal from a
+    timeout alone."""
+    deadline = time.time() + timeout
+    iteration = 0
+    while True:
+        with open(log_path, 'r', errors='replace') as f:
+            log = f.read()
+        if needle in log:
+            print_ok("log contains {0!r}".format(needle))
+            return
+        if time.time() >= deadline:
+            raise Exception("expected {0!r} in ghostunnel log within {1}s, got:\n{2}".format(
+                needle, timeout, log))
+        _poll_sleep(iteration)
+        iteration += 1
+
 def wait_for_metric(name, predicate, timeout=30):
     """Poll get_metrics() until predicate(value) of the named metric is truthy.
 

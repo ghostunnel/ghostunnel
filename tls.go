@@ -108,7 +108,7 @@ func buildCertificate(keystorePaths, certPaths, keyPaths, keystorePasses []strin
 	default:
 		logger.Printf("using %s on disk as certificate source", plural(len(identities), "keystore file"))
 	}
-	return certloader.CertificateList(caBundlePath, identities...)
+	return certloader.CertificateList(caBundlePath, logger, identities...)
 }
 
 // plural formats a count with a noun, e.g. "1 keystore file", "2 keystore files".

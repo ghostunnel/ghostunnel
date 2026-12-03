@@ -22,7 +22,7 @@ supported file formats and chain ordering.
 | `--keystore PATH` | Path to keystore (combined PEM with cert/key, PKCS#12 keystore, or JCEKS keystore). {{% since "v1.12.1" %}}May be repeated to serve several identities in order of preference; see [Multiple Certificates]({{< ref "formats.md#multiple-certificates" >}}).{{% /since %}} |
 | `--cert PATH` | Path to certificate (PEM with certificate chain). {{% since "v1.12.1" %}}May be repeated, together with `--key`, to serve several identities in order of preference.{{% /since %}} |
 | `--key PATH` | Path to certificate private key (PEM with private key). {{% since "v1.12.1" %}}Repeat once per `--cert`, in the same order.{{% /since %}} |
-| `--storepass PASS` | Password for keystore (PKCS#12 or JCEKS; optional for PKCS#12). {{% since "v1.12.1" %}}With several keystores, repeat in the same order as `--keystore`; trailing keystores without a password may be left out.{{% /since %}} |
+| `--storepass PASS` | Password for keystore (PKCS#12 or JCEKS; optional for PKCS#12). {{% since "v1.12.1" %}}With several keystores, repeat in the same order as `--keystore`; trailing keystores without a password may be left out. In the `KEYSTORE_PASS` environment variable, give one password per line.{{% /since %}} |
 | `--cacert CACERT` | Path to CA bundle file (PEM/X509). Uses system trust store by default. |
 | `--use-workload-api` | Certificate and root CAs are retrieved via the SPIFFE Workload API. See [SPIFFE]({{< ref "spiffe-workload-api.md" >}}). |
 | `--use-workload-api-addr ADDR` | Retrieve certificates and root CAs via the SPIFFE Workload API at the specified address (implies `--use-workload-api`). See [SPIFFE]({{< ref "spiffe-workload-api.md" >}}). |

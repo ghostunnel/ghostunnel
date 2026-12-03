@@ -1403,7 +1403,7 @@ func TestBuildSSLTLV(t *testing.T) {
 		for _, st := range subTLVs {
 			typeSet[st.Type] = st.Value
 		}
-		assert.Equal(t, "TLS_RSA_WITH_AES_128_GCM_SHA256", string(typeSet[proxyproto.PP2_SUBTYPE_SSL_CIPHER]))
+		assert.Equal(t, "AES128-GCM-SHA256", string(typeSet[proxyproto.PP2_SUBTYPE_SSL_CIPHER]), "TLS 1.2 suites use the OpenSSL name, as HAProxy emits it")
 		assert.NotContains(t, typeSet, proxyproto.PP2_SUBTYPE_SSL_GROUP, "a zero CurveID must not produce a group sub-TLV")
 	})
 

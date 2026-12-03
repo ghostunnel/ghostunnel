@@ -20,8 +20,8 @@ refuses TLS 1.2 peers outright. TLS 1.3 is a prerequisite for both post-quantum
 key exchange and post-quantum certificates (see below), so this is a sensible
 baseline for a deployment that is moving to either. `--require-pq-kex`
 implies it. Like every TLS setting, the minimum applies to all TLS listeners
-and connections: the tunnel, the status port (`--status`) and an HTTPS
-`--proxy`.
+and connections: the tunnel, the status port (`--status`), an HTTPS `--proxy`
+and the `--metrics-url` receiver.
 {{% /since %}}
 
 ### Cipher Suites
@@ -67,8 +67,15 @@ handshake fails with a peer that supports none of them. Because ML-KEM key
 exchange only exists in TLS 1.3, the flag also raises the minimum TLS version
 to 1.3. The requirement holds for every TLS connection Ghostunnel accepts or
 makes: the tunnel in both modes, the HTTPS `--proxy` connection in client mode,
-and the status port (`--status`), whose monitoring clients therefore need
-ML-KEM support as well (OpenSSL 3.5+, Go 1.24+, current browsers and curl).
+the `--metrics-url` receiver, and the status port (`--status`), whose
+monitoring clients therefore need ML-KEM support as well (OpenSSL 3.5+, Go
+1.24+, current browsers and curl). With `--auto-acme-cert` it also governs the
+TLS-ALPN-01 challenge, which is answered on the tunnel listener, so the ACME
+CA's validators must support ML-KEM or certificate issuance fails; Ghostunnel
+logs a warning at startup for that combination. Connections that libraries
+make on Ghostunnel's behalf are outside its TLS settings: the ACME client's
+requests to the CA, the SPIFFE Workload API channel (a local socket), and any
+`http.send` call in an OPA policy.
 
 Hybrid key exchanges count as post-quantum: the shared secret is derived from
 both components, so an attacker would have to break ML-KEM *and* the classical

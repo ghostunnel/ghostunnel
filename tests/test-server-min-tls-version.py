@@ -42,14 +42,16 @@ try:
     client = TlsClient('client', 'root', LISTEN_PORT,
                        min_version=ssl.TLSVersion.TLSv1_2,
                        max_version=ssl.TLSVersion.TLSv1_2)
-    failed = False
     try:
         client.connect()
-    except Exception:
-        failed = True
-    if not failed:
         raise Exception("expected TLS 1.2 connection to fail, but it succeeded")
-    print_ok("TLS 1.2 connection failed as expected")
+    except Exception as e:
+        # TlsClient.connect wraps the ssl error as the cause; the server must
+        # have refused the protocol version, not failed for some other reason
+        cause = e.__cause__ if e.__cause__ is not None else e
+        if not isinstance(cause, ssl.SSLError) or 'PROTOCOL_VERSION' not in str(cause):
+            raise Exception("expected a protocol version alert, got: {0!r}".format(cause)) from e
+    print_ok("TLS 1.2 connection refused with a protocol version alert")
 
     print_ok("OK")
 finally:

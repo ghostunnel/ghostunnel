@@ -1139,7 +1139,13 @@ func writeTestKeyEntity(name string, certDER []byte, key crypto.Signer, root *x5
 		files[prefix+"-pkcs8.pem"] = keyPEM
 	}
 	for path, data := range files {
-		if err := os.WriteFile(path, data, 0644); err != nil {
+		// Anything holding the private key is for the owner only, as the
+		// openssl-generated files were; certificates are world-readable.
+		mode := os.FileMode(0600)
+		if strings.HasSuffix(path, "-cert.pem") {
+			mode = 0644
+		}
+		if err := os.WriteFile(path, data, mode); err != nil {
 			return err
 		}
 	}

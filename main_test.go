@@ -196,6 +196,7 @@ func TestServerFlagValidation(t *testing.T) {
 		*serverDisableAuth = false
 		*useWorkloadAPI = false
 		*keystorePaths = []string{"file"}
+		*keystorePasses = nil
 		*certPaths = nil
 		*keyPaths = nil
 		keychainIdentity = nil
@@ -361,6 +362,7 @@ func TestClientFlagValidation(t *testing.T) {
 	// listen, valid target) so each case toggles exactly one thing.
 	reset := func() {
 		*keystorePaths = []string{"file"}
+		*keystorePasses = nil
 		*certPaths = nil
 		*keyPaths = nil
 		keychainIdentity = nil
@@ -2030,16 +2032,35 @@ func TestSetupMetricsRejectsNonPositiveInterval(t *testing.T) {
 }
 
 // TestNewMetricsPostClientHasTimeout pins that the --metrics-url HTTP client is
-// built with a timeout (so a hung receiver can't stall the push loop) and a
-// TLS 1.2 floor.
+// built with a timeout (so a hung receiver can't stall the push loop), a
+// TLS 1.2 floor by default, and the same protocol requirements as every other
+// TLS connection (--require-pq-kex, --min-tls-version) when they are set.
 func TestNewMetricsPostClientHasTimeout(t *testing.T) {
-	client := newMetricsPostClient(nil, 42*time.Second)
+	origCipherSuites, origRequirePQ, origMinVersion := *enabledCipherSuites, *requirePQKeyExchange, *minTLSVersion
+	t.Cleanup(func() {
+		*enabledCipherSuites, *requirePQKeyExchange, *minTLSVersion = origCipherSuites, origRequirePQ, origMinVersion
+	})
+	*enabledCipherSuites = "AES,CHACHA"
+	*requirePQKeyExchange = false
+	*minTLSVersion = ""
+
+	client, err := newMetricsPostClient(nil, 42*time.Second)
+	require.NoError(t, err)
 	assert.Equal(t, 42*time.Second, client.Timeout, "POST client must bound each request")
 
 	transport, ok := client.Transport.(*http.Transport)
 	if assert.True(t, ok, "expected an *http.Transport") {
 		assert.Equal(t, uint16(tls.VersionTLS12), transport.TLSClientConfig.MinVersion)
+		assert.Nil(t, transport.TLSClientConfig.CurvePreferences)
+		assert.Nil(t, transport.TLSClientConfig.NextProtos, "ALPN describes the tunnel target, not the receiver")
 	}
+
+	*requirePQKeyExchange = true
+	client, err = newMetricsPostClient(nil, 42*time.Second)
+	require.NoError(t, err)
+	transport = client.Transport.(*http.Transport)
+	assert.Equal(t, uint16(tls.VersionTLS13), transport.TLSClientConfig.MinVersion, "--require-pq-kex implies TLS 1.3 for the metrics receiver too")
+	assert.Equal(t, postQuantumKeyExchanges, transport.TLSClientConfig.CurvePreferences)
 }
 
 func TestClientProxyFlagValidation(t *testing.T) {
@@ -2047,6 +2068,7 @@ func TestClientProxyFlagValidation(t *testing.T) {
 	// with no proxy, so each case toggles only the proxy-related flags.
 	reset := func() {
 		*keystorePaths = []string{"file"}
+		*keystorePasses = nil
 		*certPaths = nil
 		*keyPaths = nil
 		keychainIdentity = nil
