@@ -213,6 +213,10 @@ certificate, and `--use-workload-api` and `--auto-acme-cert` manage their own.
 
 If a peer can use none of the certificates, the first is sent and the
 handshake fails with the TLS stack's own diagnostic.
+
+For the order in which to introduce the ML-DSA root, the ML-DSA certificates
+and the `--require-*` flags across a fleet, see
+[Post-Quantum Migration]({{< ref "post-quantum.md" >}}).
 {{% /since %}}
 
 ## CA Bundle

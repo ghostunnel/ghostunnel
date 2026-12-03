@@ -222,14 +222,22 @@ verification flags (**--verify-cn**, **--verify-ou**, **--verify-dns**,
 --help-man).
 
 **--keystore=PATH** Path to keystore (combined PEM with cert/key,
-PKCS#12 keystore, or JCEKS keystore).
+PKCS#12 keystore, or JCEKS keystore). May be repeated to serve several
+identities, in order of preference: a peer gets the first one it
+supports (e.g. an ML-DSA certificate first and a classical one for peers
+that cannot use it).
 
-**--cert=PATH** Path to certificate (PEM with certificate chain).
+**--cert=PATH** Path to certificate (PEM with certificate chain). May be
+repeated, together with --key, to serve several identities in order of
+preference (see --keystore).
 
 **--key=PATH** Path to certificate private key (PEM with private key).
+Repeat once per --cert, in the same order.
 
 **--storepass=PASS** Password for keystore (PKCS#12 or JCEKS; optional
-for PKCS#12).
+for PKCS#12). With several keystores, repeat in the same order as
+--keystore; trailing keystores without a password may be left out. In
+the KEYSTORE_PASS environment variable, one password per line.
 
 **--cacert=CACERT** Path to CA bundle file (PEM/X509). Uses system trust
 store by default.
@@ -247,6 +255,18 @@ indefinitely)
 
 **--alpn=PROTOS** Set of protocols to negotiate via ALPN,
 comma-separated, in order of preference (e.g. h2,http/1.1).
+
+**--min-tls-version=VERSION** Minimum TLS version to negotiate (TLS1.2,
+TLS1.3). Defaults to TLS1.2.
+
+**--require-pq-kex** Only negotiate post-quantum (ML-KEM hybrid or pure
+ML-KEM) key exchange, on every TLS connection including the status port
+and HTTPS proxy. Implies a minimum TLS version of TLS1.3.
+
+**--require-pq-auth** Require the peer's certificate chain to use
+post-quantum (ML-DSA) keys and signatures only, for every verified peer
+including an HTTPS proxy and a metrics receiver. Applies in addition to
+the access control flags.
 
 **--timed-reload=DURATION** Reload keystores every given interval (e.g.
 300s), refresh listener/client on changes.

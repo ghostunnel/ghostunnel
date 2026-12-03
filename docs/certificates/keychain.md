@@ -11,6 +11,18 @@ Keychain or Windows Certificate Store. This lets you use Secure Enclave-backed
 keys on Touch ID MacBooks, hardware-backed keys via CNG on Windows, or simply
 manage certificates through the OS instead of as files on disk.
 
+{{% since "v1.13.0" %}}
+**Post-quantum cryptography.** Keychain and Certificate Store identities are
+limited to RSA and ECDSA keys; ML-DSA is not supported by the platform signing
+APIs Ghostunnel uses, so a keychain identity is always classical and
+Ghostunnel logs a `note:` at startup if `--require-pq-auth` is set. The flag
+still applies to the peers Ghostunnel verifies, and `--require-pq-kex` works
+as with any other certificate source. A keychain identity is also a single
+identity: it cannot be combined with a second, file-based ML-DSA certificate.
+See
+[Post-Quantum Cryptography]({{< ref "general.md#post-quantum-cryptography" >}}).
+{{% /since %}}
+
 ## Prerequisites: Creating a PKCS#12 Bundle
 
 Both macOS and Windows import certificates from [PKCS#12][openssl-pkcs12]

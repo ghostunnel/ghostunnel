@@ -2061,6 +2061,38 @@ func TestNewMetricsPostClientHasTimeout(t *testing.T) {
 	transport = client.Transport.(*http.Transport)
 	assert.Equal(t, uint16(tls.VersionTLS13), transport.TLSClientConfig.MinVersion, "--require-pq-kex implies TLS 1.3 for the metrics receiver too")
 	assert.Equal(t, postQuantumKeyExchanges, transport.TLSClientConfig.CurvePreferences)
+	assert.Nil(t, transport.TLSClientConfig.VerifyPeerCertificate, "without --require-pq-auth the receiver's chain is only verified by crypto/tls")
+}
+
+// --require-pq-auth applies to the --metrics-url receiver like to every other
+// peer Ghostunnel verifies: a classical receiver certificate is rejected.
+func TestNewMetricsPostClientRequiresPostQuantumAuth(t *testing.T) {
+	origRequirePQAuth, origCipherSuites := *requirePQAuth, *enabledCipherSuites
+	t.Cleanup(func() { *requirePQAuth, *enabledCipherSuites = origRequirePQAuth, origCipherSuites })
+	*enabledCipherSuites = "AES,CHACHA"
+	*requirePQAuth = true
+
+	client, err := newMetricsPostClient(nil, time.Second)
+	require.NoError(t, err)
+	verify := client.Transport.(*http.Transport).TLSClientConfig.VerifyPeerCertificate
+	require.NotNil(t, verify, "--require-pq-auth must install the post-quantum check on the receiver")
+
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	require.NoError(t, err)
+	tmpl := &x509.Certificate{
+		SerialNumber: big.NewInt(1),
+		Subject:      pkix.Name{CommonName: "metrics.example.com"},
+		NotBefore:    time.Now().Add(-time.Hour),
+		NotAfter:     time.Now().Add(time.Hour),
+	}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
+	require.NoError(t, err)
+	leaf, err := x509.ParseCertificate(der)
+	require.NoError(t, err)
+
+	err = verify([][]byte{der}, [][]*x509.Certificate{{leaf}})
+	require.Error(t, err, "a classical receiver certificate must be rejected")
+	assert.Contains(t, err.Error(), "post-quantum (ML-DSA) key is required")
 }
 
 func TestClientProxyFlagValidation(t *testing.T) {

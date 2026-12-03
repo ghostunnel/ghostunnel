@@ -57,6 +57,9 @@ defaults; no configuration is required to enable it. To disable hybrid PQ key
 exchange, set the environment variable `GODEBUG=tlsmlkem=0`. See Go's
 [`CurvePreferences`][curve-prefs] documentation for the authoritative list of
 currently-supported key exchanges and the `GODEBUG` knobs that control them.
+{{% since "v1.13.0" %}}The `GODEBUG` setting only changes Go's defaults: with
+`--require-pq-kex` (below) the key exchanges are configured explicitly and
+`GODEBUG=tlsmlkem=0` has no effect.{{% /since %}}
 
 {{% since "v1.13.0" %}}
 By default a peer that does not support ML-KEM still connects with a classical
@@ -108,13 +111,32 @@ an ML-DSA signature; a chain with any classical key or signature is rejected
 with an `unauthorized` error even if it would otherwise pass the `--allow-*`
 or `--verify-*` checks. It applies in both modes, in addition to the access
 control flags, and also to the SPKI pin flags (where the pinned leaf itself
-must be ML-DSA). See
+must be ML-DSA). Like `--require-pq-kex`, it covers every peer Ghostunnel
+verifies: the tunnel peer, an HTTPS `--proxy` and the `--metrics-url`
+receiver. See
 [Access Control Flags]({{< ref "access-flags.md#post-quantum-authentication" >}}).
+
+Both flags constrain the *peer*. Neither checks the certificate Ghostunnel
+itself presents, so a server can require post-quantum clients while still
+serving a classical certificate during a migration. Because a peer with the
+same flag would reject such an instance, Ghostunnel logs a `note:` at startup
+when `--require-pq-auth` is set and none of its own identities has an ML-DSA
+key.
 
 To migrate without a flag day, serve an ML-DSA certificate to peers that
 understand it and a classical one to the rest by listing both identities
 (`--cert`/`--key` or `--keystore`, repeated, in order of preference). See
 [Certificate Formats]({{< ref "formats.md#multiple-certificates" >}}).
+
+Only file-based identities (PEM and PKCS#12) can be ML-DSA. The
+[SPIFFE Workload API]({{< ref "spiffe-workload-api.md" >}}),
+[PKCS#11]({{< ref "hsm-pkcs11.md" >}}), [keychain]({{< ref "keychain.md" >}})
+and [ACME]({{< ref "acme.md" >}}) sources all provide classical keys and
+certificates; the post-quantum key exchange and the checks on the peer work
+with every source. The
+[Post-Quantum Migration]({{< ref "post-quantum.md" >}}) page walks through
+the whole process, from observing the current traffic to a deployment that
+requires post-quantum cryptography at both ends.
 
 ### Observing What Was Negotiated
 

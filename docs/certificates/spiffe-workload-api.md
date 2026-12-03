@@ -41,6 +41,16 @@ ghostunnel server `
     --allow-uri spiffe://domain.test/frontend
 ```
 
+{{% since "v1.13.0" %}}
+**Post-quantum cryptography.** X509-SVIDs obtained through the Workload API
+are classical: the SPIFFE client library accepts only RSA, ECDSA and Ed25519
+keys, so Ghostunnel cannot present an ML-DSA identity in this mode and logs a
+`note:` at startup if `--require-pq-auth` is set. The flag itself still
+applies to the peers Ghostunnel verifies, and `--require-pq-kex` works as with
+any other certificate source. See
+[Post-Quantum Cryptography]({{< ref "general.md#post-quantum-cryptography" >}}).
+{{% /since %}}
+
 ## Authorization
 
 The identity of the peer, i.e. the

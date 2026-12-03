@@ -137,7 +137,7 @@ var (
 
 	minTLSVersion        = app.Flag("min-tls-version", "Minimum TLS version to negotiate (TLS1.2, TLS1.3). Defaults to TLS1.2.").PlaceHolder("VERSION").String()
 	requirePQKeyExchange = app.Flag("require-pq-kex", "Only negotiate post-quantum (ML-KEM hybrid or pure ML-KEM) key exchange, on every TLS connection including the status port and HTTPS proxy. Implies a minimum TLS version of TLS1.3.").Default("false").Bool()
-	requirePQAuth        = app.Flag("require-pq-auth", "Require the peer's certificate chain to use post-quantum (ML-DSA) keys and signatures only, for every verified peer including an HTTPS proxy. Applies in addition to the access control flags.").Default("false").Bool()
+	requirePQAuth        = app.Flag("require-pq-auth", "Require the peer's certificate chain to use post-quantum (ML-DSA) keys and signatures only, for every verified peer including an HTTPS proxy and a metrics receiver. Applies in addition to the access control flags.").Default("false").Bool()
 
 	// Deprecated cipher suite flags
 	enabledCipherSuites     = app.Flag("cipher-suites", "Set of cipher suites to enable, comma-separated, in order of preference (AES, CHACHA).").Hidden().Default("AES,CHACHA").String()
@@ -818,14 +818,21 @@ func redactURL(raw string) (redacted string, ok bool) {
 // --metrics-url. The timeout bounds each POST to a single interval so a hung
 // receiver can't stall the push loop indefinitely (a request that outlives its
 // cycle is already stalling). The receiver is a TLS peer like any other, so
-// the protocol settings (--min-tls-version, --require-pq-kex) apply to it;
-// only --alpn does not, as it describes the tunnel target.
+// the protocol settings (--min-tls-version, --require-pq-kex) and
+// --require-pq-auth apply to it; only --alpn does not, as it describes the
+// tunnel target.
 func newMetricsPostClient(ca *x509.CertPool, timeout time.Duration) (*http.Client, error) {
 	config, err := buildClientConfig(tlsOptionsFromFlags().withoutALPN())
 	if err != nil {
 		return nil, err
 	}
 	config.RootCAs = ca
+	if *requirePQAuth {
+		// An otherwise empty ACL adds only the post-quantum requirement on
+		// top of the hostname verification crypto/tls performs itself.
+		receiverACL := auth.ACL{RequirePostQuantum: true}
+		config.VerifyPeerCertificate = receiverACL.VerifyPeerCertificateClient //nolint:gosec // G123: the config sets no ClientSessionCache and http.Transport adds none, so these connections never resume and the check always runs.
+	}
 	return &http.Client{
 		Timeout: timeout,
 		Transport: &http.Transport{
@@ -1446,6 +1453,12 @@ func proxyLoggerFlags(flags []string) int {
 func getTLSConfigSource(disableAuth bool) (certloader.TLSConfigSource, error) {
 	if *useWorkloadAPI {
 		logger.Printf("using SPIFFE Workload API as certificate source")
+		if *requirePQAuth {
+			// go-spiffe accepts only RSA, ECDSA and Ed25519 SVID keys, so the
+			// identity this instance presents stays classical even if the
+			// peers it verifies must be post-quantum.
+			logger.Printf("note: --require-pq-auth is set, but the SPIFFE Workload API client supports only classical (RSA, ECDSA, Ed25519) SVID keys; a peer that also requires post-quantum authentication will reject this instance")
+		}
 		source, err := certloader.TLSConfigSourceFromWorkloadAPI(*useWorkloadAPIAddr, disableAuth, *useWorkloadAPITimeout, logger)
 		if err != nil {
 			return nil, fmt.Errorf("unable to create workload API TLS source: %w", err)
@@ -1459,6 +1472,11 @@ func getTLSConfigSource(disableAuth bool) (certloader.TLSConfigSource, error) {
 			// The TLS-ALPN-01 challenge is answered on the tunnel listener's TLS
 			// config, so the CA's validators must be able to do ML-KEM.
 			logger.Printf("warning: --require-pq-kex also applies to ACME TLS-ALPN-01 challenges; validation fails unless the CA's validators support ML-KEM key exchange")
+		}
+		if *requirePQAuth {
+			// The ACME account key and the issued certificate are classical;
+			// no public ACME CA issues ML-DSA certificates yet.
+			logger.Printf("note: --require-pq-auth is set, but ACME-issued certificates use classical keys; a peer that also requires post-quantum authentication will reject this instance")
 		}
 		acmeConfig := certloader.ACMEConfig{
 			FQDN:               *serverAutoACMEFQDN,

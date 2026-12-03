@@ -117,7 +117,14 @@ works with `--disable-authentication` (which only suppresses the client
 certificate). Like `--require-pq-kex`, it applies to every TLS peer Ghostunnel
 verifies: in client mode that includes an HTTPS proxy configured with
 `--proxy`, whose chain (verified against `--proxy-cacert`) must be
-post-quantum as well.
+post-quantum as well, and in both modes a `--metrics-url` receiver reached
+over HTTPS.
+
+The flag says nothing about the certificate Ghostunnel itself presents. If it
+is set and none of the configured identities has an ML-DSA key, Ghostunnel
+logs a `note:` at startup, since a peer with the same flag would reject this
+instance; see [Post-Quantum Migration]({{< ref "post-quantum.md" >}}) for
+the order in which to turn things on.
 
 ```bash
 ghostunnel server [...] --cacert roots.pem --allow-ou backend --require-pq-auth

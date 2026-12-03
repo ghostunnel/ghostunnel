@@ -45,6 +45,18 @@ resolve to the public listening interface IP.
 Ghostunnel uses the [TLS-ALPN-01][tls-alpn-01] challenge type (HTTP-01 is
 disabled), so port 443 must be reachable.
 
+{{% since "v1.13.0" %}}
+**Post-quantum cryptography.** ACME-issued certificates are classical (ECDSA
+P-256 by default); public ACME CAs do not issue ML-DSA certificates, so an
+ACME identity cannot satisfy a peer's `--require-pq-auth`, and Ghostunnel logs
+a `note:` at startup if the flag is set here. The flag still applies to the
+clients this server verifies. `--require-pq-kex` also governs the TLS-ALPN-01
+challenge, which is answered on the tunnel listener, so the CA's validators
+must support ML-KEM key exchange or issuance fails; Ghostunnel logs a warning
+at startup for that combination. See
+[Post-Quantum Cryptography]({{< ref "general.md#post-quantum-cryptography" >}}).
+{{% /since %}}
+
 ## Certificate Storage and Renewal
 
 Certmagic stores certificates and account keys on disk. The default location

@@ -18,6 +18,7 @@ package main
 
 import (
 	"crypto/tls"
+	"crypto/x509"
 	"errors"
 	"fmt"
 	"log"
@@ -65,18 +66,30 @@ var cipherSuites = map[string][]uint16{
 func buildCertificate(keystorePaths, certPaths, keyPaths, keystorePasses []string, caBundlePath string, logger *log.Logger) (certloader.Certificate, error) {
 	if hasPKCS11() {
 		logger.Printf("using PKCS#11 module as certificate source")
+		var cert certloader.Certificate
+		var err error
 		switch {
 		case len(keystorePaths) > 0:
-			return buildCertificateFromPKCS11(keystorePaths[0], caBundlePath, logger)
+			cert, err = buildCertificateFromPKCS11(keystorePaths[0], caBundlePath, logger)
 		case len(certPaths) > 0:
-			return buildCertificateFromPKCS11(certPaths[0], caBundlePath, logger)
+			cert, err = buildCertificateFromPKCS11(certPaths[0], caBundlePath, logger)
 		default:
 			return nil, errors.New("PKCS#11 requires the certificate chain from --cert or --keystore")
 		}
+		if err != nil {
+			return nil, err
+		}
+		logPostQuantumIdentityNote(logger, cert)
+		return cert, nil
 	}
 	if hasKeychainIdentity() {
 		logger.Printf("using operating system keychain as certificate source")
-		return certloader.CertificateFromKeychainIdentity(*keychainIdentity, *keychainIssuer, caBundlePath, *keychainRequireToken, logger)
+		cert, err := certloader.CertificateFromKeychainIdentity(*keychainIdentity, *keychainIssuer, caBundlePath, *keychainRequireToken, logger)
+		if err != nil {
+			return nil, err
+		}
+		logPostQuantumIdentityNote(logger, cert)
+		return cert, nil
 	}
 
 	var identities []certloader.Certificate
@@ -108,7 +121,54 @@ func buildCertificate(keystorePaths, certPaths, keyPaths, keystorePasses []strin
 	default:
 		logger.Printf("using %s on disk as certificate source", plural(len(identities), "keystore file"))
 	}
+	logPostQuantumIdentityNote(logger, identities...)
 	return certloader.CertificateList(caBundlePath, logger, identities...)
+}
+
+// logPostQuantumIdentityNote logs postQuantumIdentityNote, if there is one,
+// when --require-pq-auth is set.
+func logPostQuantumIdentityNote(logger *log.Logger, identities ...certloader.Certificate) {
+	if !*requirePQAuth {
+		return
+	}
+	if note := postQuantumIdentityNote(identities...); note != "" {
+		logger.Printf("note: %s", note)
+	}
+}
+
+// postQuantumIdentityNote returns a note for the operator when none of the
+// identities Ghostunnel itself serves has a post-quantum (ML-DSA) key, or the
+// empty string if at least one does. --require-pq-auth constrains the peer
+// only, so a classical identity next to it is not an error: a server may
+// require post-quantum clients while still serving a classical certificate,
+// and a migration that lists an ML-DSA certificate ahead of a classical one is
+// the intended use. It is, however, the likeliest misconfiguration during a
+// migration, and a peer with the same flag rejects this instance, so it is
+// worth saying once at startup. Identities whose certificate cannot be read
+// are skipped.
+func postQuantumIdentityNote(identities ...certloader.Certificate) string {
+	var classical []string
+	for _, identity := range identities {
+		cert, err := identity.GetCertificate(nil)
+		if err != nil || cert == nil || len(cert.Certificate) == 0 {
+			continue
+		}
+		leaf := cert.Leaf
+		if leaf == nil {
+			leaf, err = x509.ParseCertificate(cert.Certificate[0])
+			if err != nil {
+				continue
+			}
+		}
+		if leaf.PublicKeyAlgorithm == x509.MLDSA {
+			return ""
+		}
+		classical = append(classical, fmt.Sprintf("%q uses %s", leaf.Subject, leaf.PublicKeyAlgorithm))
+	}
+	if len(classical) == 0 {
+		return ""
+	}
+	return fmt.Sprintf("--require-pq-auth is set, but none of the configured certificates has a post-quantum (ML-DSA) key (%s); a peer that also requires post-quantum authentication will reject this instance", strings.Join(classical, ", "))
 }
 
 // plural formats a count with a noun, e.g. "1 keystore file", "2 keystore files".

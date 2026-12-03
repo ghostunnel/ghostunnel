@@ -53,6 +53,17 @@ the PKCS#11 module, with the leaf certificate first (see [Certificate
 Formats]({{< ref "formats.md" >}})). Ghostunnel cannot read the certificate
 chain from the module directly.
 
+{{% since "v1.13.0" %}}
+**Post-quantum cryptography.** PKCS#11 private keys are limited to RSA and
+ECDSA; ML-DSA keys in a token are not supported, so a PKCS#11 identity is
+always classical and Ghostunnel logs a `note:` at startup if
+`--require-pq-auth` is set. The flag still applies to the peers Ghostunnel
+verifies, and `--require-pq-kex` works as with any other certificate source.
+A PKCS#11 identity is also a single identity: it cannot be combined with a
+second, file-based ML-DSA certificate. See
+[Post-Quantum Cryptography]({{< ref "general.md#post-quantum-cryptography" >}}).
+{{% /since %}}
+
 ## Using a YubiKey
 
 [YubiKey][yubikey] 4 and 5 series support the [PIV (FIPS 201)][piv] standard,
