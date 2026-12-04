@@ -284,3 +284,75 @@ func BuildJCEKSWithPrivateKey(t *testing.T, alias string, encryptedKeyDER []byte
 
 	return body.Bytes()
 }
+
+// EncryptKey is EncryptPBEWithMD5AndDES3CBC for callers without a
+// *testing.T, such as the integration test harness. It returns the
+// ASN.1-encoded encryptedPrivateKeyInfo for pkcs8DER, encoded as given.
+func EncryptKey(pkcs8DER []byte, password string) ([]byte, error) {
+	salt := make([]byte, pbeSaltLen)
+	if _, err := rand.Read(salt); err != nil {
+		return nil, err
+	}
+	// Ensure the two halves are different (otherwise derivePBEParams reverses one).
+	salt[0] ^= 0xFF
+
+	iterations := uint(200000)
+	desKey, cbcIV := derivePBEParams([]byte(password), salt, iterations)
+	blk, err := des.NewTripleDESCipher(desKey)
+	if err != nil {
+		return nil, err
+	}
+	enc := cipher.NewCBCEncrypter(blk, cbcIV)
+	padded := pkcs5Pad(slices.Clone(pkcs8DER), enc.BlockSize())
+	ciphertext := make([]byte, len(padded))
+	enc.CryptBlocks(ciphertext, padded)
+
+	paramsBytes, err := asn1.Marshal(pbeParameters{Salt: salt, Iterations: int(iterations)})
+	if err != nil {
+		return nil, err
+	}
+	return asn1.Marshal(encryptedPrivateKeyInfo{
+		Algo: pkix.AlgorithmIdentifier{
+			Algorithm:  oidPBEWithMD5AndDES3CBC,
+			Parameters: asn1.RawValue{FullBytes: paramsBytes},
+		},
+		EncryptedKey: ciphertext,
+	})
+}
+
+// Encode returns a JCEKS keystore with one private key entry: the encrypted
+// key (see EncryptKey) and its certificate chain, leaf first. It is meant
+// for callers without a *testing.T, such as the integration test harness.
+func Encode(alias string, encryptedKeyDER []byte, chainDER [][]byte, password string) ([]byte, error) {
+	encodedPassword, err := jceks.EncodeIntegrityPassword(password)
+	if err != nil {
+		return nil, err
+	}
+
+	var body bytes.Buffer
+	write := func(v any) {
+		// bytes.Buffer writes cannot fail.
+		_ = binary.Write(&body, binary.BigEndian, v)
+	}
+	write(jceksMagic)
+	write(jceksVersion)
+	write(uint32(1))
+	write(privateKeyEntryTag)
+	write(uint16(len(alias)))
+	body.WriteString(alias)
+	write(time.Now().UnixMilli())
+	write(int32(len(encryptedKeyDER)))
+	body.Write(encryptedKeyDER)
+	write(int32(len(chainDER)))
+	for _, certDER := range chainDER {
+		write(uint16(len("X.509")))
+		body.WriteString("X.509")
+		write(int32(len(certDER)))
+		body.Write(certDER)
+	}
+
+	h := jceks.MakeIntegrityHash(encodedPassword)
+	h.Write(body.Bytes())
+	body.Write(h.Sum(nil))
+	return body.Bytes(), nil
+}

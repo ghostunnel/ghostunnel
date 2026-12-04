@@ -105,7 +105,9 @@ run checks on a live instance. If you are adding new features or changing
 existing behavior, please add/update the integration tests in the `tests/`
 directory accordingly. The tests use the `tests/common.py` helper module
 (certificate issuing and inspection helpers live in `tests/crypto.py` and are
-re-exported by `common`).
+re-exported by `common`). ML-DSA keystores that openssl and keytool cannot
+write (PKCS#12, JCEKS) come from `make_keystore()`, which runs the Go helper in
+`tests/mkkeystore`; mage builds it next to the test binary.
 
 ### Prerequisites
 
