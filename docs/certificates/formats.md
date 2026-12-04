@@ -76,7 +76,7 @@ An ML-DSA private key can be stored in three PKCS#8 encodings:
 Go's `crypto/x509` only reads seed-only keys. In PEM files (`--key` and a
 combined PEM `--keystore`) and in JCEKS keystores, Ghostunnel also accepts
 `seed-priv`. It checks that
-both halves belong to the same key, then keeps only the seed. So a key created
+the expanded key matches the public key of the seed, then keeps only the seed. So a key created
 by OpenSSL works as is:
 
 ```bash
@@ -195,8 +195,8 @@ ghostunnel server \
 ```
 
 {{% since "v1.13.0" %}}
-JCEKS keystores may hold ML-DSA keys. Java's keytool (JDK 24 or later) creates
-them directly:
+JCEKS keystores may hold ML-DSA keys. Java's keytool from JDK 27 creates them
+directly:
 
 ```bash
 keytool -genkeypair -alias server -keyalg ML-DSA-65 -dname CN=server \
@@ -211,6 +211,10 @@ keytool writes the seed-only encoding by default. The Java system property
 `jdk.mldsa.pkcs8.encoding` changes this. Ghostunnel accepts the values `seed`
 and `both`. It rejects `expandedkey`, because that key has no seed. Ghostunnel
 reports this at startup and asks you to create the key again with the seed.
+
+keytool from JDK 24 to 26 can also create ML-DSA keys, but it stores only the
+expanded key. Ghostunnel rejects those keys for the same reason. Create the
+key again with a newer keytool, or use PEM files.
 {{% /since %}}
 
 If you have a JKS keystore, support is limited. You can convert it to PKCS#12  like this:

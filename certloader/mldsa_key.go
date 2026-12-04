@@ -18,25 +18,31 @@ package certloader
 
 import (
 	"encoding/pem"
+	"slices"
+	"strings"
 
 	"github.com/ghostunnel/ghostunnel/internal/mldsakey"
 )
 
-// normalizeMLDSAPrivateKeys rewrites every "PRIVATE KEY" block holding an
-// ML-DSA key in the seed-and-expanded encoding to the seed-only encoding (see
-// mldsakey.Normalize). Other blocks are returned unchanged.
+// normalizeMLDSAPrivateKeys rewrites the private key that tls.X509KeyPair
+// will use (the first block whose type ends in "PRIVATE KEY") if it is an
+// ML-DSA key in the seed-and-expanded encoding, to the seed-only encoding (see
+// mldsakey.Normalize). Other blocks are returned unchanged, so that a key
+// Ghostunnel does not use cannot stop the file from loading.
 func normalizeMLDSAPrivateKeys(blocks []*pem.Block) ([]*pem.Block, error) {
-	out := make([]*pem.Block, len(blocks))
+	out := slices.Clone(blocks)
 	for i, block := range blocks {
-		out[i] = block
-		if block.Type != "PRIVATE KEY" {
+		if block.Type != "PRIVATE KEY" && !strings.HasSuffix(block.Type, " PRIVATE KEY") {
 			continue
 		}
-		der, err := mldsakey.Normalize(block.Bytes)
-		if err != nil {
-			return nil, err
+		if block.Type == "PRIVATE KEY" {
+			der, err := mldsakey.Normalize(block.Bytes)
+			if err != nil {
+				return nil, err
+			}
+			out[i] = &pem.Block{Type: block.Type, Headers: block.Headers, Bytes: der}
 		}
-		out[i] = &pem.Block{Type: block.Type, Headers: block.Headers, Bytes: der}
+		break
 	}
 	return out, nil
 }

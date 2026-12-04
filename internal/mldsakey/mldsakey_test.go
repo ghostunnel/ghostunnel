@@ -180,3 +180,79 @@ func ecdsaPKCS8(t *testing.T) []byte {
 	require.NoError(t, err)
 	return der
 }
+
+// withPrivateKey returns the ML-DSA-65 fixture with its inner private key
+// replaced by inner.
+func withPrivateKey(t *testing.T, inner []byte) []byte {
+	t.Helper()
+	info, _ := splitSeedPriv(t, readSeedPrivFixture(t, "ml-dsa-65"))
+	info.PrivateKey = inner
+	der, err := asn1.Marshal(info)
+	require.NoError(t, err)
+	return der
+}
+
+func TestNormalizeMLDSARawExpandedKey(t *testing.T) {
+	// Java's keytool before JDK 27 stored the bare expanded key. Its first
+	// byte is random, so try values that look like each ASN.1 alternative.
+	_, both := splitSeedPriv(t, readSeedPrivFixture(t, "ml-dsa-65"))
+	for _, first := range []byte{0x04, 0x30, 0x80, 0x12} {
+		raw := append([]byte{first}, both.ExpandedKey[1:]...)
+		_, err := Normalize(withPrivateKey(t, raw))
+		assert.ErrorIs(t, err, ErrExpandedOnly, "first byte %#x", first)
+	}
+}
+
+func TestNormalizeMLDSAStrict(t *testing.T) {
+	info, both := splitSeedPriv(t, readSeedPrivFixture(t, "ml-dsa-65"))
+
+	// A malformed or short OCTET STRING is not reported as expanded-only.
+	for name, inner := range map[string][]byte{
+		"truncated":   {0x04, 0xff},
+		"short":       {0x04, 0x01, 0x00},
+		"wrong-size":  append([]byte{0x04, 0x02}, 0x00, 0x00),
+		"extra-bytes": append(mustMarshal(t, both.ExpandedKey), 0x00),
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := Normalize(withPrivateKey(t, inner))
+			require.Error(t, err)
+			assert.NotErrorIs(t, err, ErrExpandedOnly)
+			assert.ErrorContains(t, err, "malformed expanded key")
+		})
+	}
+
+	t.Run("trailing-element", func(t *testing.T) {
+		type withExtra struct {
+			Seed, ExpandedKey, Extra []byte
+		}
+		inner := mustMarshal(t, withExtra{both.Seed, both.ExpandedKey, []byte("junk")})
+		_, err := Normalize(withPrivateKey(t, inner))
+		assert.ErrorContains(t, err, "malformed seed and expanded key")
+	})
+
+	t.Run("parameters", func(t *testing.T) {
+		bad := info
+		bad.Algo.Parameters = asn1.NullRawValue
+		_, err := Normalize(mustMarshal(t, bad))
+		assert.ErrorContains(t, err, "parameters must be absent")
+	})
+
+	t.Run("version", func(t *testing.T) {
+		bad := info
+		bad.Version = 5
+		_, err := Normalize(mustMarshal(t, bad))
+		assert.ErrorContains(t, err, "unsupported PKCS#8 version 5")
+
+		// OneAsymmetricKey (version 1) is allowed.
+		bad.Version = 1
+		_, err = Normalize(mustMarshal(t, bad))
+		assert.NoError(t, err)
+	})
+}
+
+func mustMarshal(t *testing.T, v any) []byte {
+	t.Helper()
+	der, err := asn1.Marshal(v)
+	require.NoError(t, err)
+	return der
+}

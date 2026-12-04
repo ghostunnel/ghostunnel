@@ -44,7 +44,7 @@ var (
 	errUnsupportedJCEKSData         = errors.New("unsupported JCEKS data")
 	errIntegrityProtectionViolation = errors.New("integrity protection violation")
 	errDecryptionFailed             = errors.New("unable to decrypt with the given password")
-	errUnsupportedPrivateKey        = errors.New("unsupported private key")
+	errUnparseablePrivateKey        = errors.New("unable to parse private key")
 )
 
 const (
@@ -326,30 +326,36 @@ func (e *privateKeyEntry) Recover(password []byte) (crypto.PrivateKey, error) {
 		return nil, errDecryptionFailed
 	}
 
+	// The key decrypted into a well-formed PrivateKeyInfo at this point, so
+	// any failure below is about the key itself, not a wrong password.
+
 	// EC needs special handling: re-inject curve OID from algorithm parameters
 	if privKey.Algo.Algorithm.Equal(oidPublicKeyEC) {
 		key := ecPrivateKey{}
 		oid := asn1.ObjectIdentifier{}
 		_, err := asn1.Unmarshal(privKey.PrivateKey, &key)
 		if err != nil {
-			return nil, errDecryptionFailed
+			return nil, fmt.Errorf("%w (EC): %w", errUnparseablePrivateKey, err)
 		}
 		_, err = asn1.Unmarshal(privKey.Algo.Parameters.FullBytes, &oid)
 		if err != nil {
-			return nil, errDecryptionFailed
+			return nil, fmt.Errorf("%w (EC): invalid named curve: %w", errUnparseablePrivateKey, err)
 		}
 		key.NamedCurveOID = oid
 		raw, err := asn1.Marshal(key)
 		if err != nil {
-			return nil, errDecryptionFailed
+			return nil, fmt.Errorf("%w (EC): %w", errUnparseablePrivateKey, err)
 		}
 
-		return x509.ParseECPrivateKey(raw)
+		sk, err := x509.ParseECPrivateKey(raw)
+		if err != nil {
+			return nil, fmt.Errorf("%w (EC): %w", errUnparseablePrivateKey, err)
+		}
+		return sk, nil
 	}
 
 	// RSA, Ed25519, ML-DSA, and anything else PKCS#8 supports: marshal as
-	// PKCS#8 and parse. The key decrypted cleanly at this point, so a parse
-	// failure means an unsupported key, not a wrong password.
+	// PKCS#8 and parse.
 	pkcs8, err := asn1.Marshal(privKey)
 	if err != nil {
 		return nil, errDecryptionFailed
@@ -358,11 +364,11 @@ func (e *privateKeyEntry) Recover(password []byte) (crypto.PrivateKey, error) {
 	// when jdk.mldsa.pkcs8.encoding=both; Go only reads the seed.
 	pkcs8, err = mldsakey.Normalize(pkcs8)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %w", errUnsupportedPrivateKey, err)
+		return nil, fmt.Errorf("%w: %w", errUnparseablePrivateKey, err)
 	}
 	sk, err := x509.ParsePKCS8PrivateKey(pkcs8)
 	if err != nil {
-		return nil, fmt.Errorf("%w (%v): %w", errUnsupportedPrivateKey, privKey.Algo.Algorithm, err)
+		return nil, fmt.Errorf("%w: %w", errUnparseablePrivateKey, err)
 	}
 	return sk, nil
 }

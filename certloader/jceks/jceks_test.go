@@ -962,7 +962,7 @@ func TestRecoverUnsupportedKeyAlgorithm(t *testing.T) {
 
 	// The key decrypted fine, so this must not read as a wrong password.
 	_, _, err = ks.GetPrivateKeyAndCerts("unsupported", []byte(password))
-	require.ErrorIs(t, err, errUnsupportedPrivateKey)
+	require.ErrorIs(t, err, errUnparseablePrivateKey)
 	assert.ErrorContains(t, err, "1.2.3.4.5")
 	assert.NotErrorIs(t, err, errDecryptionFailed)
 }
@@ -1404,8 +1404,10 @@ func TestRecoverECGarbagePrivateKey(t *testing.T) {
 	ks, err := LoadFromReader(bytes.NewReader(jceksData), []byte(password))
 	require.NoError(t, err)
 
+	// The key decrypted fine, so this must not read as a wrong password.
 	_, _, err = ks.GetPrivateKeyAndCerts("ecbad", []byte(password))
-	assert.ErrorIs(t, err, errDecryptionFailed)
+	require.ErrorIs(t, err, errUnparseablePrivateKey)
+	assert.NotErrorIs(t, err, errDecryptionFailed)
 }
 
 func TestRecoverECGarbageAlgoParameters(t *testing.T) {
@@ -1449,8 +1451,10 @@ func TestRecoverECGarbageAlgoParameters(t *testing.T) {
 	ks, err := LoadFromReader(bytes.NewReader(jceksData), []byte(password))
 	require.NoError(t, err)
 
+	// The key decrypted fine, so this must not read as a wrong password.
 	_, _, err = ks.GetPrivateKeyAndCerts("ecbad2", []byte(password))
-	assert.ErrorIs(t, err, errDecryptionFailed)
+	require.ErrorIs(t, err, errUnparseablePrivateKey)
+	assert.NotErrorIs(t, err, errDecryptionFailed)
 }
 
 func TestRecoverPBEDecryptsToGarbageASN1(t *testing.T) {
@@ -1738,8 +1742,36 @@ func TestRecoverMLDSAKeytool(t *testing.T) {
 
 	t.Run("ml-dsa-65-expandedkey.jceks", func(t *testing.T) {
 		_, _, err := load(t, "ml-dsa-65-expandedkey.jceks")
-		require.ErrorIs(t, err, errUnsupportedPrivateKey)
+		require.ErrorIs(t, err, errUnparseablePrivateKey)
 		require.ErrorIs(t, err, mldsakey.ErrExpandedOnly)
 		assert.NotErrorIs(t, err, errDecryptionFailed)
 	})
+}
+
+// TestRecoverECUnsupportedCurve checks that an EC key on a curve Go does not
+// support is reported as unparseable, with the reason, not as a wrong password.
+func TestRecoverECUnsupportedCurve(t *testing.T) {
+	certDER, _ := generateRSACert(t)
+	password := "changeit"
+
+	ecKey := ecPrivateKey{Version: 1, PrivateKey: bytes.Repeat([]byte{1}, 32)}
+	keyDER, err := asn1.Marshal(ecKey)
+	require.NoError(t, err)
+	secp256k1, err := asn1.Marshal(asn1.ObjectIdentifier{1, 3, 132, 0, 10})
+	require.NoError(t, err)
+	pkcs8DER, err := asn1.Marshal(privateKeyInfo{
+		Algo:       pkix.AlgorithmIdentifier{Algorithm: oidPublicKeyEC, Parameters: asn1.RawValue{FullBytes: secp256k1}},
+		PrivateKey: keyDER,
+	})
+	require.NoError(t, err)
+
+	encryptedKey := encryptPBEWithMD5AndDES3CBC(t, pkcs8DER, password)
+	jceksData := buildJCEKSWithPrivateKey(t, "k1", encryptedKey, certDER, password)
+	ks, err := LoadFromReader(bytes.NewReader(jceksData), []byte(password))
+	require.NoError(t, err)
+
+	_, _, err = ks.GetPrivateKeyAndCerts("k1", []byte(password))
+	require.ErrorIs(t, err, errUnparseablePrivateKey)
+	assert.ErrorContains(t, err, "unknown elliptic curve")
+	assert.NotErrorIs(t, err, errDecryptionFailed)
 }

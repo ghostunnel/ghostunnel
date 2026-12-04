@@ -158,3 +158,30 @@ func TestLoadMLDSAJCEKS(t *testing.T) {
 	_, err := IdentityFromKeystore(filepath.Join(dir, "ml-dsa-65-expandedkey.jceks"), "changeit")
 	require.ErrorIs(t, err, mldsakey.ErrExpandedOnly)
 }
+
+// TestNormalizeMLDSAPrivateKeysUsedBlockOnly checks that only the private key
+// tls.X509KeyPair uses is normalized: a later block that Ghostunnel would
+// not use, even an unusable one, does not stop the file from loading.
+func TestNormalizeMLDSAPrivateKeysUsedBlockOnly(t *testing.T) {
+	keyPEM, err := os.ReadFile(seedPrivFixture)
+	require.NoError(t, err)
+	used, _ := pem.Decode(keyPEM)
+	require.NotNil(t, used)
+	unusable := &pem.Block{Type: "PRIVATE KEY", Bytes: []byte("not a key")}
+	cert := &pem.Block{Type: "CERTIFICATE", Bytes: []byte("cert")}
+
+	out, err := normalizeMLDSAPrivateKeys([]*pem.Block{cert, used, unusable})
+	require.NoError(t, err)
+	require.Len(t, out, 3)
+	assert.Equal(t, cert, out[0])
+	assert.NotEqual(t, used.Bytes, out[1].Bytes, "the used key is converted to seed-only")
+	_, err = x509.ParsePKCS8PrivateKey(out[1].Bytes)
+	require.NoError(t, err)
+	assert.Equal(t, unusable, out[2])
+
+	// An EC PRIVATE KEY first means the PKCS#8 block after it is unused.
+	ec := &pem.Block{Type: "EC PRIVATE KEY", Bytes: []byte("ec")}
+	out, err = normalizeMLDSAPrivateKeys([]*pem.Block{ec, used})
+	require.NoError(t, err)
+	assert.Equal(t, used, out[1])
+}

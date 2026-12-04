@@ -20,7 +20,8 @@
 // ML-DSA private keys have three PKCS#8 encodings (RFC 9881): the 32-byte
 // seed alone, the expanded private key alone, or a SEQUENCE carrying both.
 // Go only reads the seed alone. OpenSSL 3.5 and later write both by default
-// ("seed-priv"), and Java's keytool does when jdk.mldsa.pkcs8.encoding=both.
+// ("seed-priv"), and Java's keytool (JDK 27 and later) does when
+// jdk.mldsa.pkcs8.encoding=both.
 // Normalize rewrites that encoding to the seed alone, so such keys load
 // without a conversion step.
 package mldsakey
@@ -37,8 +38,10 @@ import (
 )
 
 // ErrExpandedOnly is returned for an ML-DSA private key that holds only the
-// expanded key. Go needs the seed, which cannot be recovered from it.
-var ErrExpandedOnly = errors.New("ML-DSA private key has only the expanded key and no seed; create it again with the seed (the default in OpenSSL and Java's keytool)")
+// expanded key. Go needs the seed, which cannot be recovered from it. This is
+// the RFC 9881 expandedKey encoding, and also the raw key that Java's keytool
+// wrote before JDK 27.
+var ErrExpandedOnly = errors.New("only the expanded key is present, not the seed; create the key again with the seed (the default in OpenSSL and in Java's keytool from JDK 27)")
 
 // mldsaVariant describes one ML-DSA parameter set as far as PKCS#8 is concerned.
 type mldsaVariant struct {
@@ -75,9 +78,11 @@ type mldsaSeedAndExpandedKey struct {
 // encoding. The seed is authoritative; the expanded key must belong to the
 // same public key (its rho and tr components are checked), so that a key
 // whose two halves disagree is rejected instead of silently trusted. An
-// ML-DSA key in the expanded-only encoding returns an error wrapping
-// ErrExpandedOnly. Anything else, including input that is not PKCS#8, is
-// returned unchanged for crypto/x509 to accept or reject.
+// ML-DSA key that holds only the expanded key returns an error wrapping
+// ErrExpandedOnly. Other ML-DSA keys are checked for the RFC 9881 rules
+// (version, absent parameters) and returned unchanged. Anything else,
+// including input that is not PKCS#8, is returned unchanged for crypto/x509
+// to accept or reject.
 func Normalize(der []byte) ([]byte, error) {
 	var info pkcs8PrivateKey
 	if !unmarshalAll(der, &info) {
@@ -91,12 +96,32 @@ func Normalize(der []byte) ([]byte, error) {
 			break
 		}
 	}
-	if variant == nil || len(info.PrivateKey) == 0 {
+	if variant == nil {
+		return der, nil
+	}
+	// PrivateKeyInfo is version 0, OneAsymmetricKey (with a public key) is
+	// version 1. RFC 9881 requires the parameters to be absent.
+	if info.Version != 0 && info.Version != 1 {
+		return nil, fmt.Errorf("invalid %s private key: unsupported PKCS#8 version %d", variant.params, info.Version)
+	}
+	if len(info.Algo.Parameters.FullBytes) != 0 {
+		return nil, fmt.Errorf("invalid %s private key: algorithm parameters must be absent", variant.params)
+	}
+	// Java's keytool before JDK 27 stored the expanded key with no ASN.1
+	// wrapping. Only that encoding has exactly the expanded key's size.
+	if len(info.PrivateKey) == variant.expandedKeySize {
+		return nil, fmt.Errorf("invalid %s private key: %w", variant.params, ErrExpandedOnly)
+	}
+	if len(info.PrivateKey) == 0 {
 		return der, nil
 	}
 	switch info.PrivateKey[0] {
 	case 0x04:
 		// expandedKey OCTET STRING: the seed is missing.
+		var expanded []byte
+		if !unmarshalAll(info.PrivateKey, &expanded) || len(expanded) != variant.expandedKeySize {
+			return nil, fmt.Errorf("invalid %s private key: malformed expanded key", variant.params)
+		}
 		return nil, fmt.Errorf("invalid %s private key: %w", variant.params, ErrExpandedOnly)
 	case 0x30:
 		// both SEQUENCE: rewritten below.
@@ -107,6 +132,11 @@ func Normalize(der []byte) ([]byte, error) {
 
 	var both mldsaSeedAndExpandedKey
 	if !unmarshalAll(info.PrivateKey, &both) {
+		return nil, fmt.Errorf("invalid %s private key: malformed seed and expanded key", variant.params)
+	}
+	// encoding/asn1 ignores extra elements at the end of a SEQUENCE. Re-encode
+	// to make sure there are none.
+	if canonical, err := asn1.Marshal(both); err != nil || !bytes.Equal(canonical, info.PrivateKey) {
 		return nil, fmt.Errorf("invalid %s private key: malformed seed and expanded key", variant.params)
 	}
 	if len(both.Seed) != mldsa.PrivateKeySize {
