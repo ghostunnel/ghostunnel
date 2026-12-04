@@ -141,7 +141,9 @@ class RootCert:
         'rsa':     'openssl genrsa -out {0}.key 2048',
         'ed25519': 'openssl genpkey -algorithm ed25519 -out {0}.key',
         # seed-only is the one PKCS#8 encoding of an ML-DSA private key that
-        # Go's crypto/x509 accepts; OpenSSL's default (seed-priv) is rejected.
+        # Go's crypto/x509 accepts. Ghostunnel converts OpenSSL's default
+        # (seed-priv) in PEM files itself, but not inside PKCS#12 keystores,
+        # which the tests also export these keys to.
         'mldsa65': 'openssl genpkey -algorithm ML-DSA-65 -provparam ml-dsa.output_formats=seed-only -out {0}.key',
     }
 

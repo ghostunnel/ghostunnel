@@ -171,6 +171,9 @@ func (c *certstoreCertificate) Reload() error {
 	if err != nil {
 		return fmt.Errorf("unable to read identity from keychain: %w", err)
 	}
+	if err := checkKeychainKeyType(chain[0]); err != nil {
+		return err
+	}
 	signer, err := chosen.Signer()
 	if err != nil {
 		return fmt.Errorf("unable to read identity from keychain: %w", err)

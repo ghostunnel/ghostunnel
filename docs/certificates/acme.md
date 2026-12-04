@@ -45,6 +45,12 @@ resolve to the public listening interface IP.
 Ghostunnel uses the [TLS-ALPN-01][tls-alpn-01] challenge type (HTTP-01 is
 disabled), so port 443 must be reachable.
 
+ACME certificates use classical (ECDSA) keys. Post-quantum (ML-DSA)
+certificates are not available through ACME: the ACME library does not generate
+ML-DSA keys and public ACME CAs do not issue such certificates. The key
+exchange of connections to the tunnel is post-quantum regardless; see
+[Post-Quantum Cryptography]({{< ref "general.md#support-matrix-and-known-limitations" >}}).
+
 ## Certificate Storage and Renewal
 
 Certmagic stores certificates and account keys on disk. The default location

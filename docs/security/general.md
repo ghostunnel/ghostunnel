@@ -51,12 +51,17 @@ explicit.
 ### Post-Quantum Key Exchange
 
 Since Go 1.24 and Ghostunnel v1.11.0, TLS handshakes negotiate the hybrid
-post-quantum key exchange X25519MLKEM768 when both peers support it.
-Ghostunnel inherits this behavior from Go's [`crypto/tls`][crypto-tls]
-defaults; no configuration is required to enable it. To disable hybrid PQ key
-exchange, set the environment variable `GODEBUG=tlsmlkem=0`. See Go's
-[`CurvePreferences`][curve-prefs] documentation for the authoritative list of
-currently-supported key exchanges and the `GODEBUG` knobs that control them.
+post-quantum key exchange X25519MLKEM768 when both peers support it; since
+Go 1.26 the hybrids SecP256r1MLKEM768 and SecP384r1MLKEM1024 are enabled as
+well. Ghostunnel inherits this behavior from Go's [`crypto/tls`][crypto-tls]
+defaults; no configuration is required to enable it. The environment variable
+`GODEBUG=tlsmlkem=0` disables all hybrid PQ key exchange, and
+`GODEBUG=tlssecpmlkem=0` only the two NIST-curve hybrids. The pure (non-hybrid)
+`MLKEM1024` group is not enabled by default: Ghostunnel only offers and accepts
+it with `--require-pq-kex` (see below), so a peer that supports nothing but pure
+ML-KEM cannot connect otherwise. See Go's [`CurvePreferences`][curve-prefs]
+documentation for the authoritative list of currently-supported key exchanges
+and the `GODEBUG` knobs that control them.
 
 {{% since "v1.12.1" %}}
 By default a peer that does not support ML-KEM still connects with a classical
@@ -93,10 +98,12 @@ ML-DSA certificates can be verified, with no extra configuration.
 {{% since "v1.12.1" %}}
 ML-DSA keys are also accepted in PKCS#12 keystores (`--keystore`), and
 ML-DSA-signed certificates can be forwarded to backends with
-`--proxy-protocol-mode=tls-full` like any other. ML-DSA private keys must be
-in the *seed-only* PKCS#8 encoding; see
+`--proxy-protocol-mode=tls-full` like any other. Go only reads ML-DSA private
+keys in the *seed-only* PKCS#8 encoding. In PEM files Ghostunnel also accepts
+OpenSSL's default encoding, which carries the seed and the expanded key, and
+converts it; in PKCS#12 keystores the key must be seed-only. See
 [Certificate Formats]({{< ref "formats.md#ml-dsa-keys" >}}) for how to
-generate them.
+generate keys.
 
 Verifying an ML-DSA peer does not by itself prove the peer is post-quantum
 safe: a trust bundle usually contains both classical and ML-DSA roots during a
@@ -111,6 +118,16 @@ control flags, and also to the SPKI pin flags (where the pinned leaf itself
 must be ML-DSA). See
 [Access Control Flags]({{< ref "access-flags.md#post-quantum-authentication" >}}).
 
+Two consequences are worth knowing before turning it on. First, the trust
+store must contain an ML-DSA root, or every peer is rejected; Ghostunnel logs a
+warning at startup when the `--cacert` bundle has no ML-DSA certificate, or
+when no `--cacert` is given and the system trust store (which is not expected
+to hold ML-DSA roots) is used. Second, Go does not let an application restrict
+the signature algorithms it advertises in the handshake, so a peer may still
+present a classical certificate, which Ghostunnel then refuses with an
+`unauthorized` error once it has received it, rather than the two failing to
+negotiate a certificate in the first place.
+
 To migrate without a flag day, serve an ML-DSA certificate to peers that
 understand it and a classical one to the rest by listing both identities
 (`--cert`/`--key` or `--keystore`, repeated, in order of preference). See
@@ -124,9 +141,59 @@ exchange group and peer key algorithm, e.g.
 `conn.key_exchange` and `conn.peer_key_algorithm` metrics count connections by
 the same two values (see [Metrics]({{< ref "metrics.md#metric-names" >}})),
 and in server mode the PROXY protocol header carries the cipher suite and
-group (see [PROXY Protocol]({{< ref "proxy-protocol.md#ssl-sub-tlvs" >}})).
-Together these show how much of the traffic is already post-quantum before
-either `--require-*` flag is turned on.
+group, and the signature and key algorithm of the certificate Ghostunnel
+presented, which shows which of several identities a client got (see
+[PROXY Protocol]({{< ref "proxy-protocol.md#ssl-sub-tlvs" >}})). Together these
+show how much of the traffic is already post-quantum before either
+`--require-*` flag is turned on. OPA policies see the same parameters as
+`input.connection` and can make decisions on them (see
+[Access Control Flags]({{< ref "access-flags.md#connection-input" >}})).
+{{% /since %}}
+
+{{% since "v1.12.1" %}}
+### Support Matrix and Known Limitations
+
+Post-quantum support depends on the certificate source and on the libraries
+and platforms behind it. The status as of this release:
+
+| Feature | Post-quantum support |
+|---------|----------------------|
+| Key exchange | Hybrid ML-KEM by default; pure `MLKEM1024` only with `--require-pq-kex` |
+| PEM `--cert`/`--key`, combined PEM `--keystore` | ML-DSA, seed-only or OpenSSL default encoding |
+| PKCS#12 `--keystore` | ML-DSA, seed-only encoding only (keystores from `openssl pkcs12 -export` are rejected) |
+| JCEKS `--keystore` | Not supported |
+| PKCS#11 (`--pkcs11-module`) | Not supported |
+| Keychain (`--keychain-identity`, macOS and Windows) | Not supported; ML-DSA identities are refused at startup |
+| SPIFFE Workload API (`--use-workload-api`) | ML-DSA X.509-SVIDs, if the SPIFFE issuer provides them |
+| ACME (`--auto-acme-cert`) | Not supported |
+| HTTPS proxy client certificate (`--proxy-cert`/`--proxy-keystore`) | ML-DSA, single identity (no ordered list) |
+| Peer verification, `--require-pq-auth` | ML-DSA chains, all sources |
+
+Known gaps, mostly outside Ghostunnel:
+
+* **PKCS#11.** The PKCS#11 signer Ghostunnel uses supports RSA and ECDSA keys
+  only, and ML-DSA needs PKCS#11 3.2 mechanisms that the Go PKCS#11 bindings and
+  common software tokens (such as SoftHSM) do not offer yet.
+* **Keychain.** The macOS and Windows keychain signers sign RSA and ECDSA
+  digests only. ML-DSA signs the whole message rather than a digest, which
+  needs platform support that is not wired up yet.
+* **ACME.** The ACME library only generates classical keys, and public ACME
+  CAs do not issue ML-DSA certificates.
+* **JCEKS.** ML-DSA keys in JCEKS keystores are not supported. Use PEM or
+  PKCS#12 instead.
+* **PKCS#12 encoding.** The PKCS#12 library decodes keys with Go's
+  `crypto/x509`, which only reads seed-only ML-DSA keys, so keystores written by
+  OpenSSL (whose default encoding also carries the expanded key) are rejected.
+  PEM files do not have this limitation.
+* **SPIFFE.** Ghostunnel accepts ML-DSA SVIDs, but the SPIFFE implementation
+  issuing them (e.g. SPIRE) must support ML-DSA too.
+* **Go's TLS stack.** Go does not support SLH-DSA, composite (hybrid
+  classical + ML-DSA) certificates or HashML-DSA. TLS 1.3 cipher suites cannot
+  be configured, so a profile that requires AES-256 only (such as CNSA 2.0)
+  cannot be enforced. The signature algorithms advertised in the handshake
+  cannot be restricted (see above). Binaries built against the FIPS 140-3 Go
+  Cryptographic Module v1.0.0 (`GOFIPS140=v1.0.0`) have no ML-DSA at all;
+  official Ghostunnel builds do not use that setting.
 {{% /since %}}
 
 ### ALPN

@@ -29,6 +29,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/ghostunnel/ghostunnel/auth"
 )
 
 var testCertificate = `
@@ -825,4 +827,16 @@ func TestTLSOptionsWithoutALPN(t *testing.T) {
 	assert.Nil(t, conf.NextProtos)
 	assert.Equal(t, postQuantumKeyExchanges, conf.CurvePreferences)
 	assert.Equal(t, uint16(tls.VersionTLS13), conf.MinVersion, "the implied TLS 1.3 floor is kept too")
+}
+
+// TestPostQuantumKeyExchangesMatchAuth keeps the --require-pq-kex group list
+// and the auth package's notion of a post-quantum key exchange (used for the
+// OPA connection input) in step.
+func TestPostQuantumKeyExchangesMatchAuth(t *testing.T) {
+	for _, c := range postQuantumKeyExchanges {
+		assert.True(t, auth.IsPostQuantumKeyExchange(c), c.String())
+	}
+	for _, c := range []tls.CurveID{tls.X25519, tls.CurveP256, tls.CurveP384, tls.CurveP521} {
+		assert.False(t, auth.IsPostQuantumKeyExchange(c), c.String())
+	}
 }

@@ -20,6 +20,8 @@ PP2_TYPE_SSL = 0x20
 PP2_SUBTYPE_SSL_VERSION = 0x21
 PP2_SUBTYPE_SSL_CN = 0x22
 PP2_SUBTYPE_SSL_CIPHER = 0x23
+PP2_SUBTYPE_SSL_SIG_ALG = 0x24
+PP2_SUBTYPE_SSL_KEY_ALG = 0x25
 PP2_SUBTYPE_SSL_GROUP = 0x26
 PP2_SUBTYPE_SSL_CLIENT_CERT = 0x28
 
@@ -159,6 +161,17 @@ try:
                          'MLKEM1024', 'X25519', 'CurveP256', 'CurveP384', 'CurveP521'):
         raise Exception("unexpected key exchange group: {0}".format(ssl_group))
     print_ok("SSL group: {0}".format(ssl_group))
+
+    # Should describe the certificate Ghostunnel presented (ECDSA P-256 leaf
+    # signed by the ECDSA root), in HAProxy's OpenSSL-style names
+    for subtype, expected in ((PP2_SUBTYPE_SSL_SIG_ALG, 'ecdsa-with-SHA256'),
+                              (PP2_SUBTYPE_SSL_KEY_ALG, 'EC256')):
+        if subtype not in ssl_sub_dict:
+            raise Exception("sub-TLV 0x{0:02x} not found".format(subtype))
+        value = ssl_sub_dict[subtype].decode('ascii')
+        if value != expected:
+            raise Exception("sub-TLV 0x{0:02x}: expected {1}, got {2}".format(subtype, expected, value))
+    print_ok("SSL sig alg and key alg of the served certificate present")
 
     # Should NOT have client cert details
     if PP2_SUBTYPE_SSL_CN in ssl_sub_dict:

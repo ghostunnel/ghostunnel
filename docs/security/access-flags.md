@@ -119,6 +119,12 @@ verifies: in client mode that includes an HTTPS proxy configured with
 `--proxy`, whose chain (verified against `--proxy-cacert`) must be
 post-quantum as well.
 
+Every peer is rejected if the trust store holds no ML-DSA root, so Ghostunnel
+logs a warning at startup when `--cacert` (or, for the HTTPS proxy,
+`--proxy-cacert`) contains no ML-DSA certificate, or when no CA bundle is given
+and the system trust store is used. The warning is not given for the SPIFFE
+Workload API, whose trust bundle is only known at runtime, or with SPKI pins.
+
 ```bash
 ghostunnel server [...] --cacert roots.pem --allow-ou backend --require-pq-auth
 ghostunnel client [...] --cacert roots.pem --require-pq-auth
@@ -341,6 +347,48 @@ allow if {
 ```
 
 The corresponding query for this policy is `data.policy.allow`.
+
+{{% since "v1.12.1" %}}
+### Connection Input
+
+Besides the certificate, a policy sees the negotiated TLS parameters of the
+connection as `input.connection`:
+
+| Field | Example | Description |
+|-------|---------|-------------|
+| `version` | `"TLS 1.3"` | Negotiated TLS version |
+| `cipher_suite` | `"TLS_AES_128_GCM_SHA256"` | Negotiated cipher suite (IANA name) |
+| `key_exchange` | `"X25519MLKEM768"` | Key exchange group, `"none"` for the TLS 1.2 RSA key exchange |
+| `post_quantum_key_exchange` | `true` | Whether the key exchange is post-quantum (an ML-KEM hybrid or pure ML-KEM) |
+| `alpn` | `"h2"` | Negotiated ALPN protocol, `""` if none |
+| `server_name` | `"backend.example.com"` | SNI server name, `""` if none (as sent by the client; in client mode the name Ghostunnel sent) |
+| `peer_key_algorithm` | `"ML-DSA"` | Public key algorithm of the peer certificate: `"RSA"`, `"ECDSA"`, `"Ed25519"` or `"ML-DSA"` |
+| `peer_signature_algorithm` | `"ML-DSA-65"` | Algorithm the peer certificate is signed with, e.g. `"ECDSA-SHA256"`, `"SHA256-RSA"`, `"ML-DSA-65"` |
+
+The algorithm fields are strings, whereas the corresponding fields of
+`input.certificate` (`PublicKeyAlgorithm`, `SignatureAlgorithm`) are the
+numeric values of Go's `x509` constants, so prefer `input.connection` for
+policies about algorithms. For example, to admit only post-quantum protected
+connections from ML-DSA clients in a given OU:
+
+```rego
+package policy
+
+default allow := false
+
+allow if {
+	input.connection.post_quantum_key_exchange
+	input.connection.peer_key_algorithm == "ML-DSA"
+	"backend" in input.certificate.Subject.OrganizationalUnit
+}
+```
+
+`peer_key_algorithm` only describes the leaf certificate; use
+`--require-pq-auth` to require ML-DSA for the whole chain. The policy is
+evaluated once the handshake parameters are known, after the certificate
+checks and the subject flags. On a resumed TLS session the decision of the
+original handshake applies, as for the other access control flags.
+{{% /since %}}
 
 See [x509.Certificate](https://pkg.go.dev/crypto/x509#Certificate) for all
 available fields, and the

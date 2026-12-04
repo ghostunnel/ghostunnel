@@ -17,7 +17,12 @@
 package proxy
 
 import (
+	"crypto/ecdsa"
+	"crypto/ed25519"
+	"crypto/mldsa"
+	"crypto/rsa"
 	"crypto/tls"
+	"crypto/x509"
 	"encoding/binary"
 	"fmt"
 	"net"
@@ -183,6 +188,22 @@ func buildSSLTLV(state *tls.ConnectionState, mode ProxyProtocolMode) (proxyproto
 		})
 	}
 
+	// Algorithms of the certificate Ghostunnel presented, which with several
+	// configured identities shows which one this client got (e.g. ML-DSA or
+	// a classical fallback). crypto/tls only reports it for full handshakes,
+	// so both are omitted on resumed connections.
+	if local := localCertificate(state); local != nil {
+		subTLVs = append(subTLVs,
+			proxyproto.TLV{
+				Type:  proxyproto.PP2_SUBTYPE_SSL_SIG_ALG,
+				Value: []byte(opensslSignatureAlgorithmName(local.SignatureAlgorithm)),
+			},
+			proxyproto.TLV{
+				Type:  proxyproto.PP2_SUBTYPE_SSL_KEY_ALG,
+				Value: []byte(keyAlgorithmName(local)),
+			})
+	}
+
 	// Client certificate fields (only in TLSFull mode and if a cert was presented)
 	if mode == ProxyProtocolTLSFull && len(state.PeerCertificates) > 0 {
 		cert := state.PeerCertificates[0]
@@ -224,4 +245,70 @@ func buildSSLTLV(state *tls.ConnectionState, mode ProxyProtocolMode) (proxyproto
 	copy(value[len(header):], subTLVBytes)
 
 	return proxyproto.TLV{Type: proxyproto.PP2_TYPE_SSL, Value: value}, nil
+}
+
+// localCertificate parses the leaf of the certificate chain Ghostunnel
+// presented on the connection, or returns nil if there was none (a resumed
+// connection) or it cannot be parsed.
+func localCertificate(state *tls.ConnectionState) *x509.Certificate {
+	if len(state.LocalCertificate) == 0 {
+		return nil
+	}
+	cert, err := x509.ParseCertificate(state.LocalCertificate[0])
+	if err != nil {
+		return nil
+	}
+	return cert
+}
+
+// opensslSignatureAlgorithmNames maps certificate signature algorithms to
+// their OpenSSL short names. PP2_SUBTYPE_SSL_SIG_ALG is "the US-ASCII string
+// name of the algorithm used to sign the certificate presented by the
+// frontend"; HAProxy fills it with the OpenSSL name, so that is the form
+// backends match on.
+var opensslSignatureAlgorithmNames = map[x509.SignatureAlgorithm]string{
+	x509.SHA1WithRSA:      "RSA-SHA1",
+	x509.SHA256WithRSA:    "RSA-SHA256",
+	x509.SHA384WithRSA:    "RSA-SHA384",
+	x509.SHA512WithRSA:    "RSA-SHA512",
+	x509.SHA256WithRSAPSS: "RSASSA-PSS",
+	x509.SHA384WithRSAPSS: "RSASSA-PSS",
+	x509.SHA512WithRSAPSS: "RSASSA-PSS",
+	x509.ECDSAWithSHA1:    "ecdsa-with-SHA1",
+	x509.ECDSAWithSHA256:  "ecdsa-with-SHA256",
+	x509.ECDSAWithSHA384:  "ecdsa-with-SHA384",
+	x509.ECDSAWithSHA512:  "ecdsa-with-SHA512",
+	x509.PureEd25519:      "ED25519",
+	x509.MLDSA44:          "ML-DSA-44",
+	x509.MLDSA65:          "ML-DSA-65",
+	x509.MLDSA87:          "ML-DSA-87",
+}
+
+// opensslSignatureAlgorithmName returns the OpenSSL name of a certificate
+// signature algorithm, falling back to crypto/x509's name.
+func opensslSignatureAlgorithmName(alg x509.SignatureAlgorithm) string {
+	if name, ok := opensslSignatureAlgorithmNames[alg]; ok {
+		return name
+	}
+	return alg.String()
+}
+
+// keyAlgorithmName names the key of a certificate for
+// PP2_SUBTYPE_SSL_KEY_ALG ("the algorithm used to generate the key of the
+// certificate presented by the frontend"), in HAProxy's form: the algorithm
+// and its size for RSA and ECDSA ("RSA2048", "EC256"), the OpenSSL name
+// otherwise ("ED25519", "ML-DSA-65").
+func keyAlgorithmName(cert *x509.Certificate) string {
+	switch pub := cert.PublicKey.(type) {
+	case *rsa.PublicKey:
+		return fmt.Sprintf("RSA%d", pub.N.BitLen())
+	case *ecdsa.PublicKey:
+		return fmt.Sprintf("EC%d", pub.Curve.Params().BitSize)
+	case ed25519.PublicKey:
+		return "ED25519"
+	case *mldsa.PublicKey:
+		return pub.Parameters().String()
+	default:
+		return cert.PublicKeyAlgorithm.String()
+	}
 }

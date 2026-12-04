@@ -19,6 +19,7 @@ package certloader
 import (
 	"crypto/tls"
 	"crypto/x509"
+	"errors"
 	"os"
 	"testing"
 
@@ -407,6 +408,9 @@ func TestACMETLSConfigRelaxesClientAuthForACMEChallenge(t *testing.T) {
 		MinVersion: tls.VersionTLS12,
 		ClientAuth: tls.RequireAndVerifyClientCert,
 		NextProtos: []string{"h2", "http/1.1"},
+		// Stands in for the OPA half of auth.ACL.ConfigureServer, which
+		// refuses connections without a client certificate.
+		VerifyConnection: func(tls.ConnectionState) error { return errors.New("no client certificate") },
 	}
 
 	serverConfig, err := source.GetServerConfig(base)
@@ -433,6 +437,8 @@ func TestACMETLSConfigRelaxesClientAuthForACMEChallenge(t *testing.T) {
 		"NextProtos must be restricted to acme-tls/1 on the relaxed config to prevent ALPN downgrade")
 	assert.True(t, relaxed.SessionTicketsDisabled,
 		"SessionTicketsDisabled must be true on the relaxed config to prevent ticket-based mTLS bypass")
+	assert.Nil(t, relaxed.VerifyConnection, "VerifyConnection must be cleared so the certificate-less probe is not refused")
+	assert.NotNil(t, tlsConfig.VerifyConnection, "the base config must keep VerifyConnection for real clients")
 
 	// Empty-SNI probe: RFC 8737 requires the validator to set SNI; certmagic
 	// refuses to serve a challenge cert without it. Mirror that gate.

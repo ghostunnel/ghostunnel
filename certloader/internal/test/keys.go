@@ -3,6 +3,7 @@ package spiffetest
 import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
+	"crypto/mldsa"
 	"crypto/rand"
 	"testing"
 
@@ -16,6 +17,14 @@ import (
 func NewEC256Key(tb testing.TB) *ecdsa.PrivateKey {
 	tb.Helper()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	require.NoError(tb, err)
+	return key
+}
+
+// NewMLDSA65Key returns an ML-DSA-65 key.
+func NewMLDSA65Key(tb testing.TB) *mldsa.PrivateKey {
+	tb.Helper()
+	key, err := mldsa.GenerateKey(mldsa.MLDSA65())
 	require.NoError(tb, err)
 	return key
 }

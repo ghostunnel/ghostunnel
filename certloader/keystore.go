@@ -86,6 +86,10 @@ func (c *keystoreCertificate) Reload() error {
 		}
 		pemBlocks = append(pemBlocks, blocks...)
 	}
+	pemBlocks, err := normalizeMLDSAPrivateKeys(pemBlocks)
+	if err != nil {
+		return fmt.Errorf("reading private key: %w", err)
+	}
 
 	var pemBytes []byte
 	for _, block := range pemBlocks {

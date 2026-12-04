@@ -65,11 +65,22 @@ PKCS#12 formats: `--cert`/`--key`, combined PEM and PKCS#12 keystores. They need
 TLS 1.3, which the Go TLS stack negotiates automatically with any peer that
 supports ML-DSA signatures.
 
-An ML-DSA private key must be PKCS#8 encoded in the **seed-only** form (the
-32-byte seed, from which the key is expanded). Go's `crypto/x509` rejects the
-other PKCS#8 encodings (`seed-priv`, which carries both, and `priv`, the
-expanded key alone). OpenSSL 3.5 defaults to `seed-priv`, so ask it for the
-seed-only form explicitly:
+An ML-DSA private key has three PKCS#8 encodings: **seed-only** (the 32-byte
+seed, from which the key is expanded), `seed-priv` (the seed and the expanded
+key together, OpenSSL 3.5's default) and `priv` (the expanded key alone). Go's
+`crypto/x509` reads only seed-only keys. In PEM files (`--key` and combined PEM
+`--keystore`), Ghostunnel also accepts `seed-priv` and converts it to the seed,
+after checking that the expanded key belongs to the same key pair, so a key
+straight from OpenSSL works:
+
+```bash
+openssl genpkey -algorithm ML-DSA-65 -out server-key.pem
+```
+
+The `priv` encoding cannot be converted (the seed cannot be recovered from the
+expanded key) and is rejected. Inside a PKCS#12 keystore the key must be
+seed-only, see [PKCS#12](#pkcs12). To write a seed-only key with OpenSSL, ask
+for it explicitly:
 
 ```bash
 openssl genpkey -algorithm ML-DSA-65 \
@@ -142,6 +153,18 @@ openssl pkcs12 -export \
 
 See the [openssl-pkcs12][openssl-pkcs12] man page for all options.
 
+{{% since "v1.12.1" %}}
+PKCS#12 keystores may hold ML-DSA keys, but only in the seed-only encoding
+(see [ML-DSA Keys](#ml-dsa-keys)): the PKCS#12 library Ghostunnel uses decodes
+keys with Go's `crypto/x509` before Ghostunnel sees them, so the conversion it
+applies to PEM files is not possible here. `openssl pkcs12 -export` writes
+ML-DSA keys in OpenSSL's default `seed-priv` encoding, so its output is
+rejected. Use the PEM formats for ML-DSA keys from OpenSSL, or build the
+keystore with a tool that writes seed-only keys (Go's `crypto/x509` and
+`software.sslmate.com/src/go-pkcs12` do, which is how
+`go tool mage test:keys` creates its ML-DSA keystores).
+{{% /since %}}
+
 [openssl-pkcs12]: https://docs.openssl.org/master/man1/openssl-pkcs12/
 
 ## JCEKS
@@ -157,6 +180,11 @@ ghostunnel server \
     --cacert cacert.pem \
     --allow-cn client
 ```
+
+{{% since "v1.12.1" %}}
+JCEKS keystores with post-quantum (ML-DSA) keys are not supported. Use PEM
+files or a PKCS#12 keystore for ML-DSA identities.
+{{% /since %}}
 
 If you have a JKS keystore, support is limited. You can convert it to PKCS#12  like this:
 

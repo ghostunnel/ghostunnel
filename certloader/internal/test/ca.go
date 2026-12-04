@@ -29,6 +29,18 @@ type CA struct {
 	parent *CA
 	cert   *x509.Certificate
 	key    crypto.Signer
+	// newKey generates the keys of this CA's certificates.
+	newKey func(testing.TB) crypto.Signer
+}
+
+func ecdsaKey(tb testing.TB) crypto.Signer {
+	tb.Helper()
+	return NewEC256Key(tb)
+}
+
+func mldsaKey(tb testing.TB) crypto.Signer {
+	tb.Helper()
+	return NewMLDSA65Key(tb)
 }
 
 type CertificateOption interface {
@@ -43,17 +55,29 @@ func (co certificateOption) apply(c *x509.Certificate) {
 
 func NewCA(tb testing.TB, td spiffeid.TrustDomain) *CA {
 	tb.Helper()
-	cert, key := CreateCACertificate(tb, nil, nil)
+	return newCA(tb, td, ecdsaKey)
+}
+
+// NewMLDSACA is NewCA with ML-DSA-65 keys for the CA and every SVID it issues.
+func NewMLDSACA(tb testing.TB, td spiffeid.TrustDomain) *CA {
+	tb.Helper()
+	return newCA(tb, td, mldsaKey)
+}
+
+func newCA(tb testing.TB, td spiffeid.TrustDomain, newKey func(testing.TB) crypto.Signer) *CA {
+	tb.Helper()
+	cert, key := createCACertificate(tb, nil, nil, newKey(tb))
 	return &CA{
-		tb:   tb,
-		td:   td,
-		cert: cert,
-		key:  key,
+		tb:     tb,
+		td:     td,
+		cert:   cert,
+		key:    key,
+		newKey: newKey,
 	}
 }
 
 func (ca *CA) CreateX509SVID(id spiffeid.ID, options ...CertificateOption) *x509svid.SVID {
-	cert, key := CreateX509SVID(ca.tb, ca.cert, ca.key, id, options...)
+	cert, key := createX509SVID(ca.tb, ca.cert, ca.key, ca.newKey(ca.tb), id, options...)
 	return &x509svid.SVID{
 		ID:           id,
 		Certificates: append([]*x509.Certificate{cert}, ca.chain(false)...),
@@ -75,9 +99,13 @@ func (ca *CA) X509Bundle() *x509bundle.Bundle {
 
 func CreateCACertificate(tb testing.TB, parent *x509.Certificate, parentKey crypto.Signer, options ...CertificateOption) (*x509.Certificate, crypto.Signer) {
 	tb.Helper()
+	return createCACertificate(tb, parent, parentKey, NewEC256Key(tb), options...)
+}
+
+func createCACertificate(tb testing.TB, parent *x509.Certificate, parentKey, key crypto.Signer, options ...CertificateOption) (*x509.Certificate, crypto.Signer) {
+	tb.Helper()
 	now := time.Now()
 	serial := NewSerial(tb)
-	key := NewEC256Key(tb)
 	tmpl := &x509.Certificate{
 		SerialNumber: serial,
 		Subject: pkix.Name{
@@ -100,9 +128,13 @@ func CreateCACertificate(tb testing.TB, parent *x509.Certificate, parentKey cryp
 
 func CreateX509Certificate(tb testing.TB, parent *x509.Certificate, parentKey crypto.Signer, options ...CertificateOption) (*x509.Certificate, crypto.Signer) {
 	tb.Helper()
+	return createX509Certificate(tb, parent, parentKey, NewEC256Key(tb), options...)
+}
+
+func createX509Certificate(tb testing.TB, parent *x509.Certificate, parentKey, key crypto.Signer, options ...CertificateOption) (*x509.Certificate, crypto.Signer) {
+	tb.Helper()
 	now := time.Now()
 	serial := NewSerial(tb)
-	key := NewEC256Key(tb)
 	tmpl := &x509.Certificate{
 		SerialNumber: serial,
 		Subject: pkix.Name{
@@ -120,6 +152,11 @@ func CreateX509Certificate(tb testing.TB, parent *x509.Certificate, parentKey cr
 
 func CreateX509SVID(tb testing.TB, parent *x509.Certificate, parentKey crypto.Signer, id spiffeid.ID, options ...CertificateOption) (*x509.Certificate, crypto.Signer) {
 	tb.Helper()
+	return createX509SVID(tb, parent, parentKey, NewEC256Key(tb), id, options...)
+}
+
+func createX509SVID(tb testing.TB, parent *x509.Certificate, parentKey, key crypto.Signer, id spiffeid.ID, options ...CertificateOption) (*x509.Certificate, crypto.Signer) {
+	tb.Helper()
 	serial := NewSerial(tb)
 	options = append(options,
 		WithSerial(serial),
@@ -129,7 +166,7 @@ func CreateX509SVID(tb testing.TB, parent *x509.Certificate, parentKey crypto.Si
 		}),
 		WithURIs(id.URL()))
 
-	return CreateX509Certificate(tb, parent, parentKey, options...)
+	return createX509Certificate(tb, parent, parentKey, key, options...)
 }
 
 func CreateCertificate(tb testing.TB, tmpl, parent *x509.Certificate, pub, priv any) *x509.Certificate {
