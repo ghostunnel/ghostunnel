@@ -35,4 +35,3 @@ public/
 *.cdx.json
 *.spdx.json
 tools/bin/
-!certloader/testdata/*.p12
