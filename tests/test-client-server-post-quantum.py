@@ -8,7 +8,7 @@ the client and the connection log on the server.
 Requires an ML-DSA capable certificate issuer and OpenSSL 3.5+ in Python.
 """
 
-from common import LOCALHOST, RootCert, STATUS_PORT, SocketPair, TcpClient, TcpServer, check_mldsa_support, get_free_port, print_ok, run_ghostunnel, terminate, wait_for_metric, LISTEN_PORT, TARGET_PORT
+from common import LOCALHOST, RootCert, STATUS_PORT, SocketPair, TcpClient, TcpServer, check_mldsa_support, get_free_port, print_ok, run_ghostunnel, terminate, wait_for_metric, wait_for_status, LISTEN_PORT, TARGET_PORT
 from tempfile import mkstemp
 import os
 
@@ -59,8 +59,21 @@ try:
     # client-side metrics (status port of the client instance)
     wait_for_metric('ghostunnel.conn.key_exchange.X25519MLKEM768', lambda v: v >= 1)
     print_ok("client recorded conn.key_exchange.X25519MLKEM768")
-    wait_for_metric('ghostunnel.conn.peer_key_algorithm.ML-DSA', lambda v: v >= 1)
-    print_ok("client recorded conn.peer_key_algorithm.ML-DSA")
+    wait_for_metric('ghostunnel.conn.peer_key_algorithm.ML-DSA-65', lambda v: v >= 1)
+    print_ok("client recorded conn.peer_key_algorithm.ML-DSA-65")
+    wait_for_metric('ghostunnel.conn.local_key_algorithm.ML-DSA-65', lambda v: v >= 1)
+    print_ok("client recorded conn.local_key_algorithm.ML-DSA-65")
+
+    # the client's status endpoint reports its post-quantum posture
+    tls_info = wait_for_status(lambda info: 'tls' in info)['tls']
+    if not (tls_info['require_pq_kex'] and tls_info['require_pq_auth']):
+        raise Exception("status does not report the --require-* flags: {0}".format(tls_info))
+    if tls_info['key_exchanges'] != ['X25519MLKEM768', 'SecP256r1MLKEM768', 'SecP384r1MLKEM1024', 'MLKEM1024']:
+        raise Exception("unexpected key exchanges in status: {0}".format(tls_info))
+    identities = tls_info.get('identities', [])
+    if len(identities) != 1 or identities[0]['key_algorithm'] != 'ML-DSA-65':
+        raise Exception("unexpected identities in status: {0}".format(tls_info))
+    print_ok("status reports the post-quantum settings and the ML-DSA-65 identity")
 
     # server-side connection log carries the negotiated parameters
     terminate(server)
@@ -69,10 +82,10 @@ try:
     log_fd = None
     with open(log_path, 'r', errors='replace') as f:
         log = f.read()
-    for needle in ['opening pipe', 'TLS 1.3', 'key exchange X25519MLKEM768', 'peer key ML-DSA']:
+    for needle in ['opening pipe', 'TLS 1.3', 'key exchange X25519MLKEM768', 'peer key ML-DSA-65', 'local key ML-DSA-65']:
         if needle not in log:
             raise Exception("server log is missing {0!r}:\n{1}".format(needle, log))
-    print_ok("server logged TLS 1.3, X25519MLKEM768 and an ML-DSA peer on 'opening pipe'")
+    print_ok("server logged TLS 1.3, X25519MLKEM768 and ML-DSA-65 keys on 'opening pipe'")
 
     print_ok("OK")
 finally:

@@ -251,6 +251,78 @@ var postQuantumKeyExchanges = []tls.CurveID{
 	tls.MLKEM1024,
 }
 
+// classicalKeyExchanges lists the classical (elliptic curve Diffie-Hellman)
+// key exchange groups crypto/tls supports.
+var classicalKeyExchanges = []tls.CurveID{
+	tls.X25519,
+	tls.CurveP256,
+	tls.CurveP384,
+	tls.CurveP521,
+}
+
+// keyExchangeNames maps the names accepted by --key-exchanges, in lower case,
+// to their groups. The names are crypto/tls's, which are also the ones
+// Ghostunnel logs and reports in the conn.key_exchange metric.
+var keyExchangeNames = func() map[string]tls.CurveID {
+	names := map[string]tls.CurveID{}
+	for _, id := range slices.Concat(postQuantumKeyExchanges, classicalKeyExchanges) {
+		names[strings.ToLower(id.String())] = id
+	}
+	return names
+}()
+
+// resolveKeyExchanges parses the --key-exchanges spec, a comma-separated list
+// of group names (case-insensitive), and combines it with --require-pq-kex.
+// It returns the groups to set as tls.Config.CurvePreferences (nil for the
+// crypto/tls defaults) and whether only post-quantum groups can be negotiated,
+// in which case TLS 1.2 must be disabled (see resolveTLSVersions).
+//
+// With --require-pq-kex and no list, the groups are postQuantumKeyExchanges.
+// With both, the list must only name post-quantum groups: silently dropping
+// the classical ones would hide a contradiction in the configuration.
+func resolveKeyExchanges(spec string, requirePQ bool) ([]tls.CurveID, bool, error) {
+	if spec == "" {
+		if requirePQ {
+			return slices.Clone(postQuantumKeyExchanges), true, nil
+		}
+		return nil, false, nil
+	}
+
+	var groups []tls.CurveID
+	pqOnly := true
+	for entry := range strings.SplitSeq(spec, ",") {
+		name := strings.TrimSpace(entry)
+		if name == "" {
+			return nil, false, errors.New("--key-exchanges must not contain empty names")
+		}
+		id, ok := keyExchangeNames[strings.ToLower(name)]
+		if !ok {
+			return nil, false, fmt.Errorf("unknown key exchange %q in --key-exchanges (supported: %s)", name, supportedKeyExchanges())
+		}
+		if slices.Contains(groups, id) {
+			return nil, false, fmt.Errorf("key exchange %q listed twice in --key-exchanges", name)
+		}
+		if !slices.Contains(postQuantumKeyExchanges, id) {
+			if requirePQ {
+				return nil, false, fmt.Errorf("--key-exchanges lists %s, which is not post-quantum, but --require-pq-kex is set", id)
+			}
+			pqOnly = false
+		}
+		groups = append(groups, id)
+	}
+	return groups, pqOnly, nil
+}
+
+// supportedKeyExchanges lists the names --key-exchanges accepts, post-quantum
+// groups first.
+func supportedKeyExchanges() string {
+	names := make([]string, 0, len(postQuantumKeyExchanges)+len(classicalKeyExchanges))
+	for _, id := range slices.Concat(postQuantumKeyExchanges, classicalKeyExchanges) {
+		names = append(names, id.String())
+	}
+	return strings.Join(names, ", ")
+}
+
 // tlsOptions collects the TLS protocol settings that are shared by every
 // tls.Config Ghostunnel builds (tunnel listener, tunnel dialer, proxy dialer,
 // status port). It is filled from flags by tlsOptionsFromFlags.
@@ -267,6 +339,9 @@ type tlsOptions struct {
 	// and, since none of those exist in TLS 1.2, raises the minimum version to
 	// TLS 1.3.
 	requirePQKeyExchange bool
+	// keyExchanges is the --key-exchanges spec; empty leaves the crypto/tls
+	// defaults (see resolveKeyExchanges).
+	keyExchanges string
 	// alpn is the --alpn spec; empty disables ALPN.
 	alpn string
 }
@@ -281,6 +356,7 @@ func tlsOptionsFromFlags() tlsOptions {
 		minVersion:              *minTLSVersion,
 		maxVersion:              *maxTLSVersion,
 		requirePQKeyExchange:    *requirePQKeyExchange,
+		keyExchanges:            *keyExchanges,
 		alpn:                    *alpn,
 	}
 }
@@ -301,13 +377,14 @@ func (o tlsOptions) withoutALPN() tlsOptions {
 // resolveTLSVersions turns the --min-tls-version/--max-tls-version flags into
 // crypto/tls version constants. An empty minimum means TLS 1.2 and an empty
 // maximum means "no explicit maximum" (returned as zero, which crypto/tls
-// treats as its own default). --require-pq-kex raises the minimum to
-// TLS 1.3, because TLS 1.2 has no post-quantum key exchange at all: leaving
-// TLS 1.2 negotiable would make the restriction trivially bypassable by any
-// peer that simply does not offer TLS 1.3. A maximum below the resulting
-// minimum is rejected so the misconfiguration fails at startup rather than on
-// every handshake.
-func resolveTLSVersions(minVersion, maxVersion string, requirePQKeyExchange bool) (uint16, uint16, error) {
+// treats as its own default). Post-quantum-only key exchange (pqOnly, from
+// --require-pq-kex or a --key-exchanges list of post-quantum groups) raises
+// the minimum to TLS 1.3, because TLS 1.2 has no post-quantum key exchange at
+// all: leaving TLS 1.2 negotiable would make the restriction trivially
+// bypassable by any peer that simply does not offer TLS 1.3. A maximum below
+// the resulting minimum is rejected so the misconfiguration fails at startup
+// rather than on every handshake.
+func resolveTLSVersions(minVersion, maxVersion string, pqOnly bool) (uint16, uint16, error) {
 	minVer := uint16(tls.VersionTLS12)
 	if minVersion != "" {
 		v, err := parseTLSVersion(minVersion)
@@ -316,7 +393,7 @@ func resolveTLSVersions(minVersion, maxVersion string, requirePQKeyExchange bool
 		}
 		minVer = v
 	}
-	if requirePQKeyExchange {
+	if pqOnly {
 		minVer = max(minVer, tls.VersionTLS13)
 	}
 
@@ -330,8 +407,8 @@ func resolveTLSVersions(minVersion, maxVersion string, requirePQKeyExchange bool
 	}
 
 	if maxVer != 0 && maxVer < minVer {
-		if requirePQKeyExchange && maxVer < tls.VersionTLS13 {
-			return 0, 0, fmt.Errorf("--max-tls-version %s is incompatible with --require-pq-kex, which needs TLS 1.3", tls.VersionName(maxVer))
+		if pqOnly && maxVer < tls.VersionTLS13 {
+			return 0, 0, fmt.Errorf("--max-tls-version %s is incompatible with post-quantum-only key exchange (--require-pq-kex or --key-exchanges), which needs TLS 1.3", tls.VersionName(maxVer))
 		}
 		return 0, 0, fmt.Errorf("--max-tls-version %s is lower than --min-tls-version %s", tls.VersionName(maxVer), tls.VersionName(minVer))
 	}
@@ -349,7 +426,12 @@ func buildConfig(opts tlsOptions) (*tls.Config, error) {
 		return nil, err
 	}
 
-	minVer, maxVer, err := resolveTLSVersions(opts.minVersion, opts.maxVersion, opts.requirePQKeyExchange)
+	groups, pqOnly, err := resolveKeyExchanges(opts.keyExchanges, opts.requirePQKeyExchange)
+	if err != nil {
+		return nil, err
+	}
+
+	minVer, maxVer, err := resolveTLSVersions(opts.minVersion, opts.maxVersion, pqOnly)
 	if err != nil {
 		return nil, err
 	}
@@ -358,12 +440,10 @@ func buildConfig(opts tlsOptions) (*tls.Config, error) {
 		MinVersion:   minVer,
 		MaxVersion:   maxVer,
 		CipherSuites: suites,
-	}
-
-	if opts.requirePQKeyExchange {
-		// crypto/tls ignores the order of this list and applies its own
-		// preference order, which puts the hybrids first.
-		config.CurvePreferences = slices.Clone(postQuantumKeyExchanges)
+		// nil keeps the crypto/tls defaults. crypto/tls ignores the order of
+		// this list and applies its own preference order, which puts the
+		// hybrids first.
+		CurvePreferences: groups,
 	}
 
 	protos, err := parseALPN(opts.alpn)

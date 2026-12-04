@@ -38,6 +38,7 @@ import (
 	_ "crypto/sha256"
 	_ "crypto/sha512"
 
+	"github.com/ghostunnel/ghostunnel/internal/tlsinfo"
 	"github.com/ghostunnel/ghostunnel/policy"
 	"github.com/ghostunnel/ghostunnel/wildcard"
 	"github.com/open-policy-agent/opa/v1/rego"
@@ -479,24 +480,18 @@ func (a ACL) evalOPA(cert *x509.Certificate, cs *tls.ConnectionState) error {
 // logs and metrics, so that a policy can, for instance, require a
 // post-quantum key exchange or an ML-DSA peer certificate.
 func ConnectionInput(cs tls.ConnectionState) map[string]any {
-	keyExchange := "none"
-	if cs.CurveID != 0 {
-		keyExchange = cs.CurveID.String()
-	}
-	peerKey, peerSignature := "none", "none"
+	peerSignature := "none"
 	if len(cs.PeerCertificates) > 0 {
-		leaf := cs.PeerCertificates[0]
-		peerKey = leaf.PublicKeyAlgorithm.String()
-		peerSignature = leaf.SignatureAlgorithm.String()
+		peerSignature = cs.PeerCertificates[0].SignatureAlgorithm.String()
 	}
 	return map[string]any{
 		"version":                   tls.VersionName(cs.Version),
 		"cipher_suite":              tls.CipherSuiteName(cs.CipherSuite),
-		"key_exchange":              keyExchange,
+		"key_exchange":              tlsinfo.KeyExchangeName(cs.CurveID),
 		"post_quantum_key_exchange": IsPostQuantumKeyExchange(cs.CurveID),
 		"alpn":                      cs.NegotiatedProtocol,
 		"server_name":               cs.ServerName,
-		"peer_key_algorithm":        peerKey,
+		"peer_key_algorithm":        tlsinfo.PeerKeyAlgorithmName(&cs),
 		"peer_signature_algorithm":  peerSignature,
 	}
 }

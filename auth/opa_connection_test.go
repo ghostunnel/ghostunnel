@@ -18,6 +18,7 @@ package auth
 
 import (
 	"context"
+	"crypto/mldsa"
 	"crypto/tls"
 	"crypto/x509"
 	"testing"
@@ -128,7 +129,9 @@ func TestConfigureWithoutOPA(t *testing.T) {
 }
 
 func TestConnectionInput(t *testing.T) {
-	cert := &x509.Certificate{PublicKeyAlgorithm: x509.MLDSA, SignatureAlgorithm: x509.MLDSA65}
+	key, err := mldsa.GenerateKey(mldsa.MLDSA65())
+	require.NoError(t, err)
+	cert := &x509.Certificate{PublicKeyAlgorithm: x509.MLDSA, PublicKey: key.PublicKey(), SignatureAlgorithm: x509.MLDSA65}
 	in := ConnectionInput(tls.ConnectionState{
 		Version:            tls.VersionTLS13,
 		CipherSuite:        tls.TLS_AES_256_GCM_SHA384,
@@ -144,7 +147,7 @@ func TestConnectionInput(t *testing.T) {
 		"post_quantum_key_exchange": true,
 		"alpn":                      "h2",
 		"server_name":               "example.com",
-		"peer_key_algorithm":        "ML-DSA",
+		"peer_key_algorithm":        "ML-DSA-65",
 		"peer_signature_algorithm":  "ML-DSA-65",
 	}, in)
 

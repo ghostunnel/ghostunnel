@@ -27,6 +27,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/ghostunnel/ghostunnel/internal/tlsinfo"
 	"github.com/ghostunnel/ghostunnel/metrics"
 	sem "golang.org/x/sync/semaphore"
 )
@@ -496,17 +497,18 @@ func (p *Proxy) copyData(dst net.Conn, src net.Conn, w *pairWatchdog) (written i
 	return written
 }
 
-// recordHandshake counts the connection under the key exchange group and peer
-// key algorithm negotiated on its TLS end (see metrics.Metrics). It runs once
-// per connection that was established end to end, so the two counters add up
-// to accept.success in server mode.
+// recordHandshake counts the connection under the key exchange group, peer key
+// algorithm and local key algorithm negotiated on its TLS end (see
+// metrics.Metrics). It runs once per connection that was established end to
+// end, so each counter adds up to accept.success in server mode.
 func (p *Proxy) recordHandshake(client, backend net.Conn) {
 	state, ok := tlsConnectionState(client, backend)
 	if !ok {
 		return
 	}
-	p.metrics.KeyExchangeCounter.Inc(keyExchangeName(state))
-	p.metrics.PeerKeyAlgorithmCounter.Inc(peerKeyAlgorithmName(state))
+	p.metrics.KeyExchangeCounter.Inc(tlsinfo.KeyExchangeName(state.CurveID))
+	p.metrics.PeerKeyAlgorithmCounter.Inc(tlsinfo.PeerKeyAlgorithmName(&state))
+	p.metrics.LocalKeyAlgorithmCounter.Inc(tlsinfo.LocalKeyAlgorithmName(&state))
 }
 
 // Log information message about connection. The trailing field carries the

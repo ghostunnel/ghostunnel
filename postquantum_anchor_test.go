@@ -18,6 +18,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"crypto"
 	"crypto/ecdsa"
 	"crypto/elliptic"
@@ -25,6 +26,7 @@ import (
 	"crypto/rand"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/json"
 	"encoding/pem"
 	"log"
 	"math/big"
@@ -96,4 +98,91 @@ func TestWarnIfNoPostQuantumAnchor(t *testing.T) {
 			assert.Contains(t, buf.String(), tc.expect)
 		})
 	}
+}
+
+func TestWarnIfClassicalIdentities(t *testing.T) {
+	ecKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	require.NoError(t, err)
+	mlKey, err := mldsa.GenerateKey(mldsa.MLDSA65())
+	require.NoError(t, err)
+	parse := func(key crypto.Signer) *x509.Certificate {
+		block, _ := pem.Decode(selfSignedCAPEM(t, key))
+		cert, err := x509.ParseCertificate(block.Bytes)
+		require.NoError(t, err)
+		return cert
+	}
+	classical, pq := parse(ecKey), parse(mlKey)
+
+	originalLogger := logger
+	origAuth, origKex, origGroups := *requirePQAuth, *requirePQKeyExchange, *keyExchanges
+	defer func() {
+		logger = originalLogger
+		*requirePQAuth, *requirePQKeyExchange, *keyExchanges = origAuth, origKex, origGroups
+	}()
+	var buf bytes.Buffer
+	logger = log.New(&buf, "", 0)
+
+	for _, tc := range []struct {
+		name       string
+		auth, kex  bool
+		groups     string
+		identities []*x509.Certificate
+		want       string
+	}{
+		{name: "nothing required", identities: []*x509.Certificate{classical}},
+		{name: "auth required, classical", auth: true, identities: []*x509.Certificate{classical}, want: "--require-pq-auth is set, but none of Ghostunnel's own certificates"},
+		{name: "kex required, classical", kex: true, identities: []*x509.Certificate{classical}, want: "authentication remains classical"},
+		{name: "pq-only groups, classical", groups: "MLKEM1024", identities: []*x509.Certificate{classical}, want: "authentication remains classical"},
+		{name: "mixed groups, classical", groups: "MLKEM1024,X25519", identities: []*x509.Certificate{classical}},
+		{name: "auth required, ML-DSA second", auth: true, identities: []*x509.Certificate{classical, pq}},
+		{name: "auth required, no identity", auth: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			buf.Reset()
+			*requirePQAuth, *requirePQKeyExchange, *keyExchanges = tc.auth, tc.kex, tc.groups
+			warnIfClassicalIdentities(tc.identities)
+			if tc.want == "" {
+				assert.Empty(t, buf.String())
+			} else {
+				assert.Contains(t, buf.String(), tc.want)
+			}
+		})
+	}
+}
+
+func TestStatusReportsPostQuantumSettings(t *testing.T) {
+	origAuth, origKex, origGroups := *requirePQAuth, *requirePQKeyExchange, *keyExchanges
+	defer func() {
+		*requirePQAuth, *requirePQKeyExchange, *keyExchanges = origAuth, origKex, origGroups
+	}()
+
+	// Defaults: nothing required, Go's default groups, no identities.
+	*requirePQAuth, *requirePQKeyExchange, *keyExchanges = false, false, ""
+	resp := newStatusHandler(dummyDial, "", "", "", "").status(context.Background())
+	assert.Equal(t, statusTLS{}, resp.TLS)
+
+	*requirePQAuth, *requirePQKeyExchange, *keyExchanges = true, true, "SecP384r1MLKEM1024,MLKEM1024"
+	mlKey, err := mldsa.GenerateKey(mldsa.MLDSA87())
+	require.NoError(t, err)
+	block, _ := pem.Decode(selfSignedCAPEM(t, mlKey))
+	cert, err := x509.ParseCertificate(block.Bytes)
+	require.NoError(t, err)
+
+	handler := newStatusHandler(dummyDial, "", "", "", "")
+	handler.SetIdentities(func() []*x509.Certificate { return []*x509.Certificate{cert} })
+	resp = handler.status(context.Background())
+	assert.True(t, resp.TLS.RequirePQKeyExchange)
+	assert.True(t, resp.TLS.RequirePQAuth)
+	assert.Equal(t, []string{"SecP384r1MLKEM1024", "MLKEM1024"}, resp.TLS.KeyExchanges)
+	require.Len(t, resp.TLS.Identities, 1)
+	assert.Equal(t, statusIdentity{
+		Subject:            "CN=root",
+		KeyAlgorithm:       "ML-DSA-87",
+		SignatureAlgorithm: "ML-DSA-87",
+		NotAfter:           cert.NotAfter,
+	}, resp.TLS.Identities[0])
+
+	out, err := json.Marshal(resp)
+	require.NoError(t, err)
+	assert.Contains(t, string(out), `"tls":{"require_pq_kex":true,"require_pq_auth":true,"key_exchanges":["SecP384r1MLKEM1024","MLKEM1024"],"identities":[{"subject":"CN=root","key_algorithm":"ML-DSA-87"`)
 }

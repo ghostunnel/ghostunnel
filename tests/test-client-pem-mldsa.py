@@ -37,8 +37,10 @@ try:
     print_ok("client certificate is ML-DSA")
     pair.validate_closing_client_closes_server("client close -> server close")
 
-    wait_for_metric('ghostunnel.conn.peer_key_algorithm.ML-DSA', lambda v: v >= 1)
-    print_ok("conn.peer_key_algorithm.ML-DSA recorded")
+    wait_for_metric('ghostunnel.conn.peer_key_algorithm.ML-DSA-65', lambda v: v >= 1)
+    print_ok("conn.peer_key_algorithm.ML-DSA-65 recorded")
+    wait_for_metric('ghostunnel.conn.local_key_algorithm.ML-DSA-65', lambda v: v >= 1)
+    print_ok("conn.local_key_algorithm.ML-DSA-65 recorded")
 
     print_ok("OK")
 finally:

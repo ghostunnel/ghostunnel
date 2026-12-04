@@ -137,6 +137,7 @@ var (
 
 	minTLSVersion        = app.Flag("min-tls-version", "Minimum TLS version to negotiate (TLS1.2, TLS1.3). Defaults to TLS1.2.").PlaceHolder("VERSION").String()
 	requirePQKeyExchange = app.Flag("require-pq-kex", "Only negotiate post-quantum (ML-KEM hybrid or pure ML-KEM) key exchange, on every TLS connection including the status port and HTTPS proxy. Implies a minimum TLS version of TLS1.3.").Default("false").Bool()
+	keyExchanges         = app.Flag("key-exchanges", "Key exchange groups to enable, comma-separated (X25519MLKEM768, SecP256r1MLKEM768, SecP384r1MLKEM1024, MLKEM1024, X25519, CurveP256, CurveP384, CurveP521). Defaults to the Go defaults. A list of post-quantum groups only implies a minimum TLS version of TLS1.3.").PlaceHolder("GROUPS").String()
 	requirePQAuth        = app.Flag("require-pq-auth", "Require the peer's certificate chain to use post-quantum (ML-DSA) keys and signatures only, for every verified peer including an HTTPS proxy. Applies in addition to the access control flags.").Default("false").Bool()
 
 	// Deprecated cipher suite flags
@@ -338,11 +339,24 @@ func validateIdentityFlags() error {
 }
 
 // validateTLSVersions rejects malformed or contradictory --min-tls-version,
-// --max-tls-version and --require-pq-kex combinations at flag-parse
-// time. See resolveTLSVersions for the rules.
+// --max-tls-version, --key-exchanges and --require-pq-kex combinations at
+// flag-parse time. See resolveKeyExchanges and resolveTLSVersions for the
+// rules.
 func validateTLSVersions() error {
-	_, _, err := resolveTLSVersions(*minTLSVersion, *maxTLSVersion, *requirePQKeyExchange)
+	_, pqOnly, err := resolveKeyExchanges(*keyExchanges, *requirePQKeyExchange)
+	if err != nil {
+		return err
+	}
+	_, _, err = resolveTLSVersions(*minTLSVersion, *maxTLSVersion, pqOnly)
 	return err
+}
+
+// postQuantumOnlyKeyExchange reports whether only post-quantum key exchange
+// can be negotiated, from --require-pq-kex or a --key-exchanges list of
+// post-quantum groups. The flags were validated at startup.
+func postQuantumOnlyKeyExchange() bool {
+	_, pqOnly, err := resolveKeyExchanges(*keyExchanges, *requirePQKeyExchange)
+	return err == nil && pqOnly
 }
 
 // validateStatusAddress enforces the supported shapes of --status: TLS may
@@ -455,6 +469,32 @@ func warnIfNoPostQuantumAnchor(caBundlePath, peer string) {
 		return
 	}
 	logger.Printf("warning: --require-pq-auth is set, but the CA bundle %q contains no ML-DSA certificate; every %s will be rejected until an ML-DSA root is added", caBundlePath, peer)
+}
+
+// warnIfClassicalIdentities logs a warning when post-quantum cryptography is
+// required but none of the certificates Ghostunnel serves (identities, from
+// certloader.Identities) has an ML-DSA key. With --require-pq-auth, peers that
+// require post-quantum authentication as well will reject Ghostunnel; with
+// post-quantum-only key exchange alone, the traffic is protected against
+// future decryption but authentication remains classical, which is easily
+// overlooked. Nothing is logged without identities: Ghostunnel then serves no
+// certificate (a client without one) or cannot tell (ACME, whose keys are
+// always classical, which the support matrix documents).
+func warnIfClassicalIdentities(identities []*x509.Certificate) {
+	if len(identities) == 0 {
+		return
+	}
+	for _, cert := range identities {
+		if cert.PublicKeyAlgorithm == x509.MLDSA {
+			return
+		}
+	}
+	switch {
+	case *requirePQAuth:
+		logger.Printf("warning: --require-pq-auth is set, but none of Ghostunnel's own certificates has an ML-DSA key; peers that also require post-quantum authentication will reject it")
+	case postQuantumOnlyKeyExchange():
+		logger.Printf("warning: post-quantum key exchange is required, but none of Ghostunnel's own certificates has an ML-DSA key, so authentication remains classical")
+	}
 }
 
 func validateServerAccessControl(hasAccessFlags, hasPinFlag, hasOPAFlags bool) error {
@@ -959,6 +999,7 @@ func run(args []string) error {
 		}
 
 		status := newStatusHandler(dial, command, *serverListenAddress, *serverForwardAddress, *serverStatusTargetAddress)
+		status.SetIdentities(func() []*x509.Certificate { return certloader.Identities(tlsConfigSource) })
 		env := &Environment{
 			status:          status,
 			shutdownChannel: make(chan bool, 1),
@@ -1007,6 +1048,7 @@ func run(args []string) error {
 		// server mode, and thus this should be a (default) connect check via the
 		// backend dialer (which handles both tcp and unix targets).
 		status := newStatusHandler(dial, command, *clientListenAddress, *clientForwardAddress, "")
+		status.SetIdentities(func() []*x509.Certificate { return certloader.Identities(tlsConfigSource) })
 		env := &Environment{
 			status:               status,
 			shutdownChannel:      make(chan bool, 1),
@@ -1094,6 +1136,7 @@ func serverListen(env *Environment, regoPolicy policy.Policy) error {
 		listener.Close()
 		return fmt.Errorf("unable to get server TLS config: %w", err)
 	}
+	warnIfClassicalIdentities(certloader.Identities(env.tlsConfigSource))
 
 	// crypto/tls skips VerifyPeerCertificate, and with it the ACL above, on a
 	// resumed connection. Bind sessions to the reload generation so that a
@@ -1377,6 +1420,7 @@ func clientBackendDialer(
 	if err != nil {
 		return nil, nil, nil, fmt.Errorf("unable to get client TLS config: %w", err)
 	}
+	warnIfClassicalIdentities(certloader.Identities(tlsConfigSource))
 	d := certloader.DialerWithCertificate(clientConfig, *connectTimeout, dialer)
 	return func(ctx context.Context) (net.Conn, error) {
 			return d.DialContext(ctx, network, address)
@@ -1483,10 +1527,10 @@ func getTLSConfigSource(disableAuth bool) (certloader.TLSConfigSource, error) {
 
 	if *serverAutoACMEFQDN != "" {
 		logger.Printf("using ACME server as certificate source")
-		if *requirePQKeyExchange {
+		if postQuantumOnlyKeyExchange() {
 			// The TLS-ALPN-01 challenge is answered on the tunnel listener's TLS
 			// config, so the CA's validators must be able to do ML-KEM.
-			logger.Printf("warning: --require-pq-kex also applies to ACME TLS-ALPN-01 challenges; validation fails unless the CA's validators support ML-KEM key exchange")
+			logger.Printf("warning: post-quantum-only key exchange also applies to ACME TLS-ALPN-01 challenges; validation fails unless the CA's validators support ML-KEM key exchange")
 		}
 		acmeConfig := certloader.ACMEConfig{
 			FQDN:               *serverAutoACMEFQDN,

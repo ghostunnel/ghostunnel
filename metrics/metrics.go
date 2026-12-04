@@ -84,13 +84,16 @@ type Metrics struct {
 	ConnTimer               Timer   // conn.lifetime
 
 	// KeyExchangeCounter counts proxied connections by the TLS key exchange
-	// negotiated on the TLS side (conn.key_exchange.<group>), and
+	// negotiated on the TLS side (conn.key_exchange.<group>),
 	// PeerKeyAlgorithmCounter by the public key algorithm of the peer's
-	// certificate (conn.peer_key_algorithm.<algorithm>). Together they show
-	// how much traffic is post-quantum protected (e.g. X25519MLKEM768 and
-	// ML-DSA) versus classical.
-	KeyExchangeCounter      LabeledCounter
-	PeerKeyAlgorithmCounter LabeledCounter
+	// certificate (conn.peer_key_algorithm.<algorithm>), and
+	// LocalKeyAlgorithmCounter by that of the certificate Ghostunnel presented
+	// (conn.local_key_algorithm.<algorithm>). Together they show how much
+	// traffic is post-quantum protected (e.g. X25519MLKEM768 and ML-DSA-65)
+	// versus classical.
+	KeyExchangeCounter       LabeledCounter
+	PeerKeyAlgorithmCounter  LabeledCounter
+	LocalKeyAlgorithmCounter LabeledCounter
 }
 
 // Duration histogram bucket boundaries, in nanoseconds. Two presets cover the
@@ -203,17 +206,18 @@ func (r *Registry) PrometheusHandler() http.Handler {
 // most once per registry.
 func LiveMetrics(r *Registry) *Metrics {
 	return &Metrics{
-		OpenCounter:             r.registerOpenGauge("conn.open"),
-		ConnTimeoutCounter:      r.registerCounter("conn.timeout"),
-		ConnErrorCounter:        r.registerCounter("conn.error"),
-		TotalCounter:            r.registerCounter("accept.total"),
-		SuccessCounter:          r.registerCounter("accept.success"),
-		ErrorCounter:            r.registerCounter("accept.error"),
-		HandshakeTimeoutCounter: r.registerCounter("accept.timeout"),
-		HandshakeTimer:          r.registerTimer("conn.handshake", shortDurationBuckets),
-		ConnTimer:               r.registerTimer("conn.lifetime", longDurationBuckets),
-		KeyExchangeCounter:      r.registerLabeledCounter("conn.key_exchange", "group"),
-		PeerKeyAlgorithmCounter: r.registerLabeledCounter("conn.peer_key_algorithm", "algorithm"),
+		OpenCounter:              r.registerOpenGauge("conn.open"),
+		ConnTimeoutCounter:       r.registerCounter("conn.timeout"),
+		ConnErrorCounter:         r.registerCounter("conn.error"),
+		TotalCounter:             r.registerCounter("accept.total"),
+		SuccessCounter:           r.registerCounter("accept.success"),
+		ErrorCounter:             r.registerCounter("accept.error"),
+		HandshakeTimeoutCounter:  r.registerCounter("accept.timeout"),
+		HandshakeTimer:           r.registerTimer("conn.handshake", shortDurationBuckets),
+		ConnTimer:                r.registerTimer("conn.lifetime", longDurationBuckets),
+		KeyExchangeCounter:       r.registerLabeledCounter("conn.key_exchange", "group"),
+		PeerKeyAlgorithmCounter:  r.registerLabeledCounter("conn.peer_key_algorithm", "algorithm"),
+		LocalKeyAlgorithmCounter: r.registerLabeledCounter("conn.local_key_algorithm", "algorithm"),
 	}
 }
 
@@ -222,17 +226,18 @@ func LiveMetrics(r *Registry) *Metrics {
 // instruments that nothing will ever observe.
 func NilMetrics() *Metrics {
 	return &Metrics{
-		OpenCounter:             nopCounter{},
-		ConnTimeoutCounter:      nopCounter{},
-		ConnErrorCounter:        nopCounter{},
-		TotalCounter:            nopCounter{},
-		SuccessCounter:          nopCounter{},
-		ErrorCounter:            nopCounter{},
-		HandshakeTimeoutCounter: nopCounter{},
-		HandshakeTimer:          nopTimer{},
-		ConnTimer:               nopTimer{},
-		KeyExchangeCounter:      nopLabeledCounter{},
-		PeerKeyAlgorithmCounter: nopLabeledCounter{},
+		OpenCounter:              nopCounter{},
+		ConnTimeoutCounter:       nopCounter{},
+		ConnErrorCounter:         nopCounter{},
+		TotalCounter:             nopCounter{},
+		SuccessCounter:           nopCounter{},
+		ErrorCounter:             nopCounter{},
+		HandshakeTimeoutCounter:  nopCounter{},
+		HandshakeTimer:           nopTimer{},
+		ConnTimer:                nopTimer{},
+		KeyExchangeCounter:       nopLabeledCounter{},
+		PeerKeyAlgorithmCounter:  nopLabeledCounter{},
+		LocalKeyAlgorithmCounter: nopLabeledCounter{},
 	}
 }
 

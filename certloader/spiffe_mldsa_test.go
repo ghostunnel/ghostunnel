@@ -68,6 +68,9 @@ func TestWorkloadAPIMLDSASVID(t *testing.T) {
 	require.NoError(t, err)
 	clientConfig, err := source.GetClientConfig(&tls.Config{VerifyPeerCertificate: allMLDSA})
 	require.NoError(t, err)
+	ids := Identities(source)
+	require.Len(t, ids, 1, "the served SVID is reported once a configuration was built")
+	assert.Equal(t, x509.MLDSA, ids[0].PublicKeyAlgorithm)
 
 	listener, err := tls.Listen("tcp", "localhost:0", serverConfig.GetServerConfig())
 	require.NoError(t, err)

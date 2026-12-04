@@ -27,6 +27,7 @@ import (
 	"fmt"
 	"net"
 
+	"github.com/ghostunnel/ghostunnel/internal/tlsinfo"
 	proxyproto "github.com/pires/go-proxyproto"
 )
 
@@ -192,7 +193,7 @@ func buildSSLTLV(state *tls.ConnectionState, mode ProxyProtocolMode) (proxyproto
 	// configured identities shows which one this client got (e.g. ML-DSA or
 	// a classical fallback). crypto/tls only reports it for full handshakes,
 	// so both are omitted on resumed connections.
-	if local := localCertificate(state); local != nil {
+	if local := tlsinfo.LocalCertificate(state); local != nil {
 		subTLVs = append(subTLVs,
 			proxyproto.TLV{
 				Type:  proxyproto.PP2_SUBTYPE_SSL_SIG_ALG,
@@ -245,20 +246,6 @@ func buildSSLTLV(state *tls.ConnectionState, mode ProxyProtocolMode) (proxyproto
 	copy(value[len(header):], subTLVBytes)
 
 	return proxyproto.TLV{Type: proxyproto.PP2_TYPE_SSL, Value: value}, nil
-}
-
-// localCertificate parses the leaf of the certificate chain Ghostunnel
-// presented on the connection, or returns nil if there was none (a resumed
-// connection) or it cannot be parsed.
-func localCertificate(state *tls.ConnectionState) *x509.Certificate {
-	if len(state.LocalCertificate) == 0 {
-		return nil
-	}
-	cert, err := x509.ParseCertificate(state.LocalCertificate[0])
-	if err != nil {
-		return nil
-	}
-	return cert
 }
 
 // opensslSignatureAlgorithmNames maps certificate signature algorithms to

@@ -111,6 +111,7 @@ func TestFlagValidation(t *testing.T) {
 		*minTLSVersion = ""
 		*maxTLSVersion = ""
 		*requirePQKeyExchange = false
+		*keyExchanges = ""
 	}
 	defer reset()
 
@@ -175,6 +176,21 @@ func TestFlagValidation(t *testing.T) {
 	*requirePQKeyExchange = true
 	*maxTLSVersion = "TLS1.2"
 	assert.Error(t, validateFlags(nil), "--require-pq-kex with --max-tls-version TLS1.2 should be rejected")
+
+	// Key exchange rules are covered in tls_test.go; these cases prove that
+	// validateFlags wires in resolveKeyExchanges.
+	reset()
+	*keyExchanges = "SecP384r1MLKEM1024,MLKEM1024"
+	assert.NoError(t, validateFlags(nil), "valid --key-exchanges should be accepted")
+
+	reset()
+	*keyExchanges = "X448"
+	assert.Error(t, validateFlags(nil), "unknown --key-exchanges entry should be rejected")
+
+	reset()
+	*keyExchanges = "MLKEM1024"
+	*maxTLSVersion = "TLS1.2"
+	assert.Error(t, validateFlags(nil), "post-quantum-only --key-exchanges with --max-tls-version TLS1.2 should be rejected")
 }
 
 func TestServerFlagValidation(t *testing.T) {

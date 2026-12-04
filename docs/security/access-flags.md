@@ -362,7 +362,7 @@ connection as `input.connection`:
 | `post_quantum_key_exchange` | `true` | Whether the key exchange is post-quantum (an ML-KEM hybrid or pure ML-KEM) |
 | `alpn` | `"h2"` | Negotiated ALPN protocol, `""` if none |
 | `server_name` | `"backend.example.com"` | SNI server name, `""` if none (as sent by the client; in client mode the name Ghostunnel sent) |
-| `peer_key_algorithm` | `"ML-DSA"` | Public key algorithm of the peer certificate: `"RSA"`, `"ECDSA"`, `"Ed25519"` or `"ML-DSA"` |
+| `peer_key_algorithm` | `"ML-DSA-65"` | Public key algorithm of the peer certificate: `"RSA"`, `"ECDSA"`, `"Ed25519"`, or the ML-DSA parameter set (`"ML-DSA-44"`, `"ML-DSA-65"`, `"ML-DSA-87"`); `"none"` without a peer certificate |
 | `peer_signature_algorithm` | `"ML-DSA-65"` | Algorithm the peer certificate is signed with, e.g. `"ECDSA-SHA256"`, `"SHA256-RSA"`, `"ML-DSA-65"` |
 
 The algorithm fields are strings, whereas the corresponding fields of
@@ -378,7 +378,7 @@ default allow := false
 
 allow if {
 	input.connection.post_quantum_key_exchange
-	input.connection.peer_key_algorithm == "ML-DSA"
+	startswith(input.connection.peer_key_algorithm, "ML-DSA-")
 	"backend" in input.certificate.Subject.OrganizationalUnit
 }
 ```

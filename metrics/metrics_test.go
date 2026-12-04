@@ -475,7 +475,7 @@ func TestLabeledCounter(t *testing.T) {
 	m.KeyExchangeCounter.Inc("X25519MLKEM768")
 	m.KeyExchangeCounter.Inc("X25519MLKEM768")
 	m.KeyExchangeCounter.Inc("X25519")
-	m.PeerKeyAlgorithmCounter.Inc("ML-DSA")
+	m.PeerKeyAlgorithmCounter.Inc("ML-DSA-65")
 
 	v, ok := r.SingleValue("conn.key_exchange.X25519MLKEM768")
 	assert.True(t, ok)
@@ -483,7 +483,7 @@ func TestLabeledCounter(t *testing.T) {
 	v, ok = r.SingleValue("conn.key_exchange.X25519")
 	assert.True(t, ok)
 	assert.EqualValues(t, 1, v)
-	v, ok = r.SingleValue("conn.peer_key_algorithm.ML-DSA")
+	v, ok = r.SingleValue("conn.peer_key_algorithm.ML-DSA-65")
 	assert.True(t, ok)
 	assert.EqualValues(t, 1, v)
 	_, ok = r.SingleValue("conn.key_exchange.CurveP256")
@@ -494,30 +494,31 @@ func TestLabeledCounter(t *testing.T) {
 	require.NoError(t, err)
 	byName := jsonByMetric(t, raw)
 	assert.EqualValues(t, 2, byName["ghostunnel.conn.key_exchange.X25519MLKEM768"])
-	assert.EqualValues(t, 1, byName["ghostunnel.conn.peer_key_algorithm.ML-DSA"])
+	assert.EqualValues(t, 1, byName["ghostunnel.conn.peer_key_algorithm.ML-DSA-65"])
 
 	// Graphite: rendered as a counter (".count").
 	var buf bytes.Buffer
 	require.NoError(t, r.writeGraphite(&buf, 1700000000))
 	assert.Contains(t, buf.String(), "ghostunnel.conn.key_exchange.X25519MLKEM768.count 2 1700000000\n")
-	assert.Contains(t, buf.String(), "ghostunnel.conn.peer_key_algorithm.ML-DSA.count 1 1700000000\n")
+	assert.Contains(t, buf.String(), "ghostunnel.conn.peer_key_algorithm.ML-DSA-65.count 1 1700000000\n")
 	assert.NotContains(t, buf.String(), "conn.key_exchange.value")
 
 	// Prometheus: one family, one series per label value.
 	body := renderProm(t, r)
 	assert.Contains(t, body, `ghostunnel_conn_key_exchange{group="X25519MLKEM768"} 2`)
 	assert.Contains(t, body, `ghostunnel_conn_key_exchange{group="X25519"} 1`)
-	assert.Contains(t, body, `ghostunnel_conn_peer_key_algorithm{algorithm="ML-DSA"} 1`)
+	assert.Contains(t, body, `ghostunnel_conn_peer_key_algorithm{algorithm="ML-DSA-65"} 1`)
 }
 
 func TestLegacyLabelValue(t *testing.T) {
 	assert.Equal(t, "X25519MLKEM768", legacyLabelValue("X25519MLKEM768"))
-	assert.Equal(t, "ML-DSA", legacyLabelValue("ML-DSA"))
+	assert.Equal(t, "ML-DSA-65", legacyLabelValue("ML-DSA-65"))
 	assert.Equal(t, "a_b_c_d", legacyLabelValue("a.b c/d"), "dotted-name separators must be neutralized")
 }
 
 func TestNilLabeledCountersAreNoOps(t *testing.T) {
 	m := NilMetrics()
 	m.KeyExchangeCounter.Inc("X25519MLKEM768")
-	m.PeerKeyAlgorithmCounter.Inc("ML-DSA")
+	m.PeerKeyAlgorithmCounter.Inc("ML-DSA-65")
+	m.LocalKeyAlgorithmCounter.Inc("ML-DSA-65")
 }

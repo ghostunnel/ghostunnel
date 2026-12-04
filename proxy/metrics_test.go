@@ -83,12 +83,16 @@ func TestLiveMetricsRegisterCanonicalNames(t *testing.T) {
 
 	// Labeled counters render under <metric>.<label value>.
 	m.KeyExchangeCounter.Inc("X25519MLKEM768")
-	m.PeerKeyAlgorithmCounter.Inc("ML-DSA")
+	m.PeerKeyAlgorithmCounter.Inc("ML-DSA-65")
 	v, ok = registry.SingleValue("conn.key_exchange.X25519MLKEM768")
 	assert.True(t, ok, "conn.key_exchange must be registered")
 	assert.Equal(t, int64(1), v)
-	v, ok = registry.SingleValue("conn.peer_key_algorithm.ML-DSA")
+	v, ok = registry.SingleValue("conn.peer_key_algorithm.ML-DSA-65")
 	assert.True(t, ok, "conn.peer_key_algorithm must be registered")
+	assert.Equal(t, int64(1), v)
+	m.LocalKeyAlgorithmCounter.Inc("ML-DSA-87")
+	v, ok = registry.SingleValue("conn.local_key_algorithm.ML-DSA-87")
+	assert.True(t, ok, "conn.local_key_algorithm must be registered")
 	assert.Equal(t, int64(1), v)
 }
 
@@ -142,6 +146,9 @@ func TestHandshakeMetricsRecorded(t *testing.T) {
 		v, ok = registry.SingleValue("conn.peer_key_algorithm.ECDSA")
 		assert.True(t, ok, "the client certificate is ECDSA")
 		assert.Equal(t, int64(1), v)
+		v, ok = registry.SingleValue("conn.local_key_algorithm.ECDSA")
+		assert.True(t, ok, "the server certificate is ECDSA")
+		assert.Equal(t, int64(1), v)
 
 		src.Close()
 		dst.Close()
@@ -185,6 +192,9 @@ func TestHandshakeMetricsRecorded(t *testing.T) {
 		assert.Equal(t, int64(1), v)
 		v, ok = registry.SingleValue("conn.peer_key_algorithm.ECDSA")
 		assert.True(t, ok, "the server certificate is ECDSA")
+		assert.Equal(t, int64(1), v)
+		v, ok = registry.SingleValue("conn.local_key_algorithm.none")
+		assert.True(t, ok, "the client presents no certificate")
 		assert.Equal(t, int64(1), v)
 
 		src.Close()

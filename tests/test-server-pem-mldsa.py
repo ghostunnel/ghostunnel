@@ -40,8 +40,10 @@ try:
 
     # the handshake metrics record the peer's key algorithm and the key
     # exchange group (OpenSSL 3.5 negotiates the hybrid ML-KEM group by default)
-    wait_for_metric('ghostunnel.conn.peer_key_algorithm.ML-DSA', lambda v: v >= 1)
-    print_ok("conn.peer_key_algorithm.ML-DSA recorded")
+    wait_for_metric('ghostunnel.conn.peer_key_algorithm.ML-DSA-65', lambda v: v >= 1)
+    print_ok("conn.peer_key_algorithm.ML-DSA-65 recorded")
+    wait_for_metric('ghostunnel.conn.local_key_algorithm.ML-DSA-65', lambda v: v >= 1)
+    print_ok("conn.local_key_algorithm.ML-DSA-65 recorded")
     wait_for_metric('ghostunnel.conn.key_exchange.X25519MLKEM768', lambda v: v >= 1)
     print_ok("conn.key_exchange.X25519MLKEM768 recorded")
 

@@ -18,6 +18,7 @@ package main
 
 import (
 	"context"
+	"crypto/x509"
 	"encoding/json"
 	"fmt"
 	"net"
@@ -27,6 +28,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/ghostunnel/ghostunnel/internal/tlsinfo"
 	"github.com/ghostunnel/ghostunnel/proxy"
 )
 
@@ -56,6 +58,35 @@ type statusHandler struct {
 	stopping  bool
 	// Last time we reloaded
 	lastReload time.Time
+	// tls describes the post-quantum settings; identities, if set, lists the
+	// certificates Ghostunnel currently serves (see SetIdentities).
+	tls        statusTLS
+	identities func() []*x509.Certificate
+}
+
+// statusTLS reports the TLS settings that decide how much of the traffic is
+// post-quantum protected, so that a fleet can be audited from its status
+// endpoints.
+type statusTLS struct {
+	// RequirePQKeyExchange and RequirePQAuth mirror --require-pq-kex and
+	// --require-pq-auth.
+	RequirePQKeyExchange bool `json:"require_pq_kex"`
+	RequirePQAuth        bool `json:"require_pq_auth"`
+	// KeyExchanges lists the enabled key exchange groups, or is omitted when
+	// the crypto/tls defaults apply.
+	KeyExchanges []string `json:"key_exchanges,omitempty"`
+	// Identities describes the certificates Ghostunnel serves, in order of
+	// preference. Omitted when there are none or the source cannot tell
+	// (ACME).
+	Identities []statusIdentity `json:"identities,omitempty"`
+}
+
+// statusIdentity describes one certificate Ghostunnel serves.
+type statusIdentity struct {
+	Subject            string    `json:"subject"`
+	KeyAlgorithm       string    `json:"key_algorithm"`
+	SignatureAlgorithm string    `json:"signature_algorithm"`
+	NotAfter           time.Time `json:"not_after"`
 }
 
 type statusResponse struct {
@@ -72,6 +103,31 @@ type statusResponse struct {
 	Message        string    `json:"message"`
 	Revision       string    `json:"revision"`
 	Compiler       string    `json:"compiler"`
+	TLS            statusTLS `json:"tls"`
+}
+
+// newStatusTLS describes the post-quantum settings from the flags, which were
+// validated at startup.
+func newStatusTLS() statusTLS {
+	out := statusTLS{
+		RequirePQKeyExchange: *requirePQKeyExchange,
+		RequirePQAuth:        *requirePQAuth,
+	}
+	groups, _, err := resolveKeyExchanges(*keyExchanges, *requirePQKeyExchange)
+	if err == nil {
+		for _, group := range groups {
+			out.KeyExchanges = append(out.KeyExchanges, group.String())
+		}
+	}
+	return out
+}
+
+// SetIdentities sets the function the status endpoint calls to list the
+// certificates Ghostunnel currently serves (see certloader.Identities).
+func (s *statusHandler) SetIdentities(identities func() []*x509.Certificate) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.identities = identities
 }
 
 func newStatusHandler(dial proxy.DialFunc, command, listenAddress, forwardAddress, statusTargetAddress string) *statusHandler {
@@ -92,6 +148,7 @@ func newStatusHandler(dial proxy.DialFunc, command, listenAddress, forwardAddres
 		reloading:           false,
 		stopping:            false,
 		lastReload:          time.Time{},
+		tls:                 newStatusTLS(),
 	}
 	return status
 }
@@ -178,6 +235,8 @@ func (s *statusHandler) status(ctx context.Context) statusResponse {
 
 	s.mu.Lock()
 	resp.LastReload = s.lastReload
+	resp.TLS = s.tls
+	identities := s.identities
 	resp.Ok = s.listening && resp.BackendOk
 	if s.stopping {
 		resp.Message = "stopping"
@@ -194,6 +253,17 @@ func (s *statusHandler) status(ctx context.Context) statusResponse {
 		resp.Status = "ok"
 	} else {
 		resp.Status = "critical"
+	}
+
+	if identities != nil {
+		for _, cert := range identities() {
+			resp.TLS.Identities = append(resp.TLS.Identities, statusIdentity{
+				Subject:            cert.Subject.String(),
+				KeyAlgorithm:       tlsinfo.KeyAlgorithmName(cert),
+				SignatureAlgorithm: cert.SignatureAlgorithm.String(),
+				NotAfter:           cert.NotAfter,
+			})
+		}
 	}
 
 	hostname, err := os.Hostname()
