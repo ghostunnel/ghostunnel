@@ -31,6 +31,9 @@ enableGitInfo = true
     weight = 1
     [menu.main.params]
       icon = "icon-docs"
+      # Stays within the documentation version being viewed. Other entries
+      # always link to the main site.
+      versioned = true
   [[menu.main]]
     name = "Releases"
     url = "/releases/"

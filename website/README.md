@@ -59,12 +59,41 @@ To add or edit documentation, modify the files in `docs/` directly. To add a
 new release, add a Markdown file to `releases/` with the appropriate YAML
 frontmatter (see existing files for the format).
 
+## Documentation Versions
+
+The site carries the documentation of every minor release since the website
+launched (v1.10), plus the upcoming release while it is being prepared. A
+version picker in the docs sidebar switches between them, staying on the same
+page where the other version has it.
+
+| Version | Built from | Served at |
+|---------|------------|-----------|
+| Latest stable release | `docs/` in the working tree, unreleased content hidden | `/docs/`, and `/vX.Y/docs/` through redirects |
+| Older minor releases | `docs/` as of the tag of their newest patch release | `/vX.Y/docs/` |
+| Upcoming release | `docs/` in the working tree, unreleased content included | `/vX.Y/docs/` |
+
+So `/docs/...` always shows the latest stable release, while `/vX.Y/docs/...`
+is a permanent link to a specific version. Release notes, release candidates
+in particular, should link to their own version, e.g.
+`https://ghostunnel.dev/v1.12/docs/networking/timeouts/`.
+
+The versions are worked out from `releases/`: the newest non-prerelease is the
+latest release, and the upcoming release is the newest release candidate or
+`since` version (see below) that is newer than it. Older releases are read from
+their git tags, so the build needs the tags fetched (the website workflow
+checks out the full history).
+
+Only the latest documentation is in the search index and open to search
+engines; the other versions carry a `noindex` robots tag and a notice linking
+to the latest version. A page that exists only in the upcoming release
+redirects from its `/docs/` URL to the upcoming version.
+
 ## Unreleased Documentation
 
-Documentation for a feature that has not shipped yet is kept out of the
-site's navigation until the release that ships it, so that master can carry the
-docs alongside the code without the website advertising features nobody can
-use in a stable release.
+Documentation for a feature that has not shipped yet is kept out of the latest
+documentation until the release that ships it, so that master can carry the
+docs alongside the code. It appears in the upcoming release's documentation
+instead.
 
 Pages declare the release they belong to with a `since` field in their front
 matter:
@@ -88,28 +117,28 @@ Every published image carries an SBOM attestation.
 
 Both are compared against the newest non-prerelease version in `releases/`, so
 nothing has to be flipped by hand: adding `releases/v1.12.0.md` for the release
-makes the pages and paragraphs gated on `v1.12.0` appear on the next build.
+makes the pages and paragraphs gated on `v1.12.0` part of the latest
+documentation on the next build.
 
-An unreleased page is still built and served at its usual URL, so that release
-candidate notes can link to it, but it is never listed: it stays out of the
-sidebar, the section listings, the previous/next links, the sitemap and the
-search index, carries a `noindex` robots tag, and shows a banner saying which
-release it belongs to. Links to it, including `ref` shortcodes, work as usual.
+An unreleased page is dropped from the latest documentation entirely, so
+anything there that links to it has to be gated too, otherwise the link check
+in the website workflow fails on the dangling link. Such a link also has to be
+a plain relative link rather than the usual `ref` shortcode, because `ref`
+resolves at build time and fails on a page that is not in the build.
 
-An unreleased paragraph, on the other hand, is not rendered at all, so a link
-to a heading inside a `since` block fails the link check in the website
-workflow until that release is out. Gate such links as well.
-
-To review unreleased documentation locally, build with the pages included:
+To review unreleased documentation locally, either open the upcoming version
+in a full build, or serve the latest version with it included:
 
 ```bash
 GHOSTUNNEL_DOCS_PREVIEW=1 go tool mage website:serve
 ```
 
-`website:build` prints the pages it hides on every run, and generates
-`website/hugo.generated.toml` (not checked in) to pass the release information
-to Hugo. Build the site through mage rather than calling `hugo` directly, or
-that file will be stale or missing.
+`website:build` prints the pages it hides on every run, and generates the Hugo
+config overlays `website/hugo.generated*.json` (not checked in) that pass the
+version information to Hugo. Build the site through mage rather than calling
+`hugo` directly, or those files will be stale or missing. `website:serve` only
+serves the latest version; the other versions are in `website/public/` after a
+build.
 
 ## Deployment
 

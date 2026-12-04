@@ -1,0 +1,14 @@
+{{- /* Tells the reader when they are not looking at the latest documentation. */ -}}
+{{- $current := site.Params.docsVersion -}}
+{{- if and $current (ne $current.kind "latest") -}}
+{{- $latest := index (where site.Params.docsVersions "kind" "latest") 0 -}}
+<p class="version-notice">
+  {{- if eq $current.kind "next" -}}
+  This is the documentation for Ghostunnel {{ $current.release }}, which is not released yet
+  {{- if $current.candidate }} and is available for testing as a <a href="{{ "/releases/" | relURL }}">release candidate</a>{{ end }}.
+  {{- else -}}
+  This is the documentation for Ghostunnel {{ $current.slug }}, an older release.
+  {{- end }}
+  See the <a href="{{ partial "docs-version-url.html" (dict "page" . "version" $latest) }}">documentation for the latest release, {{ $latest.release }}</a>.
+</p>
+{{- end -}}
