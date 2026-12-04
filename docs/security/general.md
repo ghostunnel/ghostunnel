@@ -297,7 +297,7 @@ and platforms behind it. The status as of this release:
 | Key exchange | Hybrid ML-KEM by default. Pure `MLKEM1024` with `--require-pq-kex` or `--key-exchanges`. |
 | PEM `--cert`/`--key`, combined PEM `--keystore` | ML-DSA, seed-only or OpenSSL default encoding |
 | PKCS#12 `--keystore` | ML-DSA, seed-only encoding only. Keystores from `openssl pkcs12 -export` are rejected. |
-| JCEKS `--keystore` | Not supported |
+| JCEKS `--keystore` | ML-DSA, keytool default (`seed`) or `both` encoding. `expandedkey` is rejected. |
 | PKCS#11 (`--pkcs11-module`) | Not supported |
 | Keychain (`--keychain-identity`, macOS and Windows) | Not supported. ML-DSA identities are refused at startup. |
 | SPIFFE Workload API (`--use-workload-api`) | ML-DSA X.509-SVIDs, if the SPIFFE server issues them |
@@ -315,8 +315,6 @@ Known gaps, mostly outside Ghostunnel:
   platform support that Ghostunnel does not use yet.
 * **ACME.** The ACME library only creates classical keys. Public ACME CAs do
   not issue ML-DSA certificates.
-* **JCEKS.** ML-DSA keys in JCEKS keystores are not supported. Use PEM or
-  PKCS#12 instead.
 * **PKCS#12 encoding.** The PKCS#12 library decodes keys with Go's
   `crypto/x509`, which only reads seed-only ML-DSA keys. OpenSSL writes
   keystores with its default encoding, which also contains the expanded key,

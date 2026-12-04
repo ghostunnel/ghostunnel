@@ -61,19 +61,21 @@ Ed25519{{% since "v1.13.0" %}} or ML-DSA{{% /since %}}).
 ### ML-DSA Keys
 
 Ghostunnel accepts ML-DSA (FIPS 204) keys and certificates in these formats:
-`--cert`/`--key`, combined PEM and PKCS#12 keystores. ML-DSA needs TLS 1.3. Go
-negotiates it automatically with any peer that supports ML-DSA signatures.
+`--cert`/`--key`, combined PEM, PKCS#12 and JCEKS keystores. ML-DSA needs
+TLS 1.3. Go negotiates it automatically with any peer that supports ML-DSA
+signatures.
 
 An ML-DSA private key can be stored in three PKCS#8 encodings:
 
 | Encoding | Content | Accepted |
 |----------|---------|----------|
-| seed-only | The 32-byte seed. The full key is computed from it. | Everywhere |
-| `seed-priv` | The seed and the expanded key. This is the default in OpenSSL 3.5. | PEM files only |
+| seed-only | The 32-byte seed. The full key is computed from it. This is the default in Java's keytool. | Everywhere |
+| `seed-priv` | The seed and the expanded key. This is the default in OpenSSL 3.5. | PEM files and JCEKS |
 | `priv` | The expanded key alone. | No |
 
 Go's `crypto/x509` only reads seed-only keys. In PEM files (`--key` and a
-combined PEM `--keystore`), Ghostunnel also accepts `seed-priv`. It checks that
+combined PEM `--keystore`) and in JCEKS keystores, Ghostunnel also accepts
+`seed-priv`. It checks that
 both halves belong to the same key, then keeps only the seed. So a key created
 by OpenSSL works as is:
 
@@ -193,8 +195,22 @@ ghostunnel server \
 ```
 
 {{% since "v1.13.0" %}}
-JCEKS keystores with post-quantum (ML-DSA) keys are not supported. Use PEM
-files or a PKCS#12 keystore for ML-DSA identities.
+JCEKS keystores may hold ML-DSA keys. Java's keytool (JDK 24 or later) creates
+them directly:
+
+```bash
+keytool -genkeypair -alias server -keyalg ML-DSA-65 -dname CN=server \
+    -validity 365 -storetype JCEKS -keystore server.jceks \
+    -storepass <password> -keypass <password>
+```
+
+The key and store password must be the same, because `--storepass` is used
+for both.
+
+keytool writes the seed-only encoding by default. The Java system property
+`jdk.mldsa.pkcs8.encoding` changes this. Ghostunnel accepts the values `seed`
+and `both`. It rejects `expandedkey`, because that key has no seed. Ghostunnel
+reports this at startup and asks you to create the key again with the seed.
 {{% /since %}}
 
 If you have a JKS keystore, support is limited. You can convert it to PKCS#12  like this:

@@ -21,159 +21,34 @@ import (
 	"crypto/elliptic"
 	"crypto/mldsa"
 	"crypto/rand"
+	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
-	"encoding/asn1"
 	"encoding/pem"
 	"math/big"
+	"net"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
 
+	"github.com/ghostunnel/ghostunnel/internal/mldsakey"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
-// readSeedPrivFixture returns the PKCS#8 DER of an OpenSSL-written ML-DSA key
-// in the default seed-and-expanded ("seed-priv") encoding.
-func readSeedPrivFixture(t *testing.T, name string) []byte {
-	t.Helper()
-	data, err := os.ReadFile(filepath.Join("testdata", name+"-seed-priv.pem"))
-	require.NoError(t, err)
-	block, _ := pem.Decode(data)
-	require.NotNil(t, block)
-	return block.Bytes
-}
-
-// splitSeedPriv decodes a seed-priv PKCS#8 key into its two halves.
-func splitSeedPriv(t *testing.T, der []byte) (pkcs8PrivateKey, mldsaSeedAndExpandedKey) {
-	t.Helper()
-	var info pkcs8PrivateKey
-	_, err := asn1.Unmarshal(der, &info)
-	require.NoError(t, err)
-	var both mldsaSeedAndExpandedKey
-	_, err = asn1.Unmarshal(info.PrivateKey, &both)
-	require.NoError(t, err)
-	return info, both
-}
-
-// joinSeedPriv re-encodes a seed-priv PKCS#8 key from its halves.
-func joinSeedPriv(t *testing.T, info pkcs8PrivateKey, both mldsaSeedAndExpandedKey) []byte {
-	t.Helper()
-	inner, err := asn1.Marshal(both)
-	require.NoError(t, err)
-	info.PrivateKey = inner
-	der, err := asn1.Marshal(info)
-	require.NoError(t, err)
-	return der
-}
-
-func TestNormalizeMLDSASeedPriv(t *testing.T) {
-	for _, tc := range []struct {
-		name   string
-		params mldsa.Parameters
-	}{
-		{"ml-dsa-44", mldsa.MLDSA44()},
-		{"ml-dsa-65", mldsa.MLDSA65()},
-		{"ml-dsa-87", mldsa.MLDSA87()},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			der := readSeedPrivFixture(t, tc.name)
-			_, err := x509.ParsePKCS8PrivateKey(der)
-			require.Error(t, err, "test precondition: crypto/x509 rejects seed-priv")
-
-			out, err := normalizeMLDSAPKCS8(der)
-			require.NoError(t, err)
-			key, err := x509.ParsePKCS8PrivateKey(out)
-			require.NoError(t, err)
-			mk, ok := key.(*mldsa.PrivateKey)
-			require.True(t, ok)
-			assert.Equal(t, tc.params, mk.PublicKey().Parameters())
-
-			_, both := splitSeedPriv(t, der)
-			assert.Equal(t, both.Seed, mk.Bytes(), "the seed must be carried over")
-		})
-	}
-}
-
-func TestNormalizeMLDSAMismatchedHalves(t *testing.T) {
-	der := readSeedPrivFixture(t, "ml-dsa-65")
-	info, both := splitSeedPriv(t, der)
-
-	// Expanded key of a different key: rho and tr no longer match the seed.
-	other := readSeedPrivFixture(t, "ml-dsa-44")
-	_, otherBoth := splitSeedPriv(t, other)
-	wrongTr := both
-	wrongTr.ExpandedKey = append([]byte(nil), both.ExpandedKey...)
-	wrongTr.ExpandedKey[64] ^= 0xff
-	wrongRho := both
-	wrongRho.ExpandedKey = append([]byte(nil), both.ExpandedKey...)
-	wrongRho.ExpandedKey[0] ^= 0xff
-	wrongSeed := both
-	wrongSeed.Seed = append([]byte(nil), otherBoth.Seed...)
-
-	for name, b := range map[string]mldsaSeedAndExpandedKey{
-		"tr":   wrongTr,
-		"rho":  wrongRho,
-		"seed": wrongSeed,
-	} {
-		t.Run(name, func(t *testing.T) {
-			_, err := normalizeMLDSAPKCS8(joinSeedPriv(t, info, b))
-			assert.ErrorContains(t, err, "seed and expanded key do not match")
-		})
-	}
-
-	short := both
-	short.ExpandedKey = both.ExpandedKey[:100]
-	_, err := normalizeMLDSAPKCS8(joinSeedPriv(t, info, short))
-	assert.ErrorContains(t, err, "expanded key is 100 bytes")
-
-	shortSeed := both
-	shortSeed.Seed = both.Seed[:16]
-	_, err = normalizeMLDSAPKCS8(joinSeedPriv(t, info, shortSeed))
-	assert.ErrorContains(t, err, "seed is 16 bytes")
-
-	info.PrivateKey = []byte{0x30, 0x03, 0x02, 0x01, 0x00}
-	der, err = asn1.Marshal(info)
-	require.NoError(t, err)
-	_, err = normalizeMLDSAPKCS8(der)
-	assert.ErrorContains(t, err, "malformed seed and expanded key")
-}
-
-func TestNormalizeMLDSALeavesOtherKeysAlone(t *testing.T) {
-	seedOnlyKey, err := mldsa.GenerateKey(mldsa.MLDSA65())
-	require.NoError(t, err)
-	seedOnly, err := x509.MarshalPKCS8PrivateKey(seedOnlyKey)
-	require.NoError(t, err)
-
-	// Expanded-only: cannot be converted, crypto/x509 reports it.
-	info, both := splitSeedPriv(t, readSeedPrivFixture(t, "ml-dsa-65"))
-	expandedOnly, err := asn1.Marshal(both.ExpandedKey)
-	require.NoError(t, err)
-	info.PrivateKey = expandedOnly
-	expandedOnlyDER, err := asn1.Marshal(info)
-	require.NoError(t, err)
-
-	for name, der := range map[string][]byte{
-		"seed-only":     seedOnly,
-		"expanded-only": expandedOnlyDER,
-		"garbage":       []byte("not asn.1"),
-		"ECDSA":         ecdsaPKCS8(t),
-	} {
-		t.Run(name, func(t *testing.T) {
-			out, err := normalizeMLDSAPKCS8(der)
-			require.NoError(t, err)
-			assert.Equal(t, der, out)
-		})
-	}
-}
+// seedPrivFixture is an OpenSSL-written ML-DSA-65 key in the default
+// seed-and-expanded ("seed-priv") encoding.
+var seedPrivFixture = filepath.Join("..", "internal", "mldsakey", "testdata", "ml-dsa-65-seed-priv.pem")
 
 // TestLoadMLDSASeedPrivPEM loads an OpenSSL default-encoded ML-DSA key from
 // disk, both as --cert/--key and as a combined PEM keystore.
 func TestLoadMLDSASeedPrivPEM(t *testing.T) {
-	der := readSeedPrivFixture(t, "ml-dsa-65")
-	out, err := normalizeMLDSAPKCS8(der)
+	keyPEM, err := os.ReadFile(seedPrivFixture)
+	require.NoError(t, err)
+	block, _ := pem.Decode(keyPEM)
+	require.NotNil(t, block)
+	out, err := mldsakey.Normalize(block.Bytes)
 	require.NoError(t, err)
 	parsed, err := x509.ParsePKCS8PrivateKey(out)
 	require.NoError(t, err)
@@ -191,8 +66,6 @@ func TestLoadMLDSASeedPrivPEM(t *testing.T) {
 
 	dir := t.TempDir()
 	certPEM := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: certDER})
-	keyPEM, err := os.ReadFile(filepath.Join("testdata", "ml-dsa-65-seed-priv.pem"))
-	require.NoError(t, err)
 	certPath := filepath.Join(dir, "cert.pem")
 	keyPath := filepath.Join(dir, "key.pem")
 	combinedPath := filepath.Join(dir, "combined.pem")
@@ -249,4 +122,39 @@ func TestCountPostQuantumAnchors(t *testing.T) {
 
 	_, err = CountPostQuantumAnchors(filepath.Join(t.TempDir(), "missing.pem"))
 	assert.Error(t, err)
+}
+
+// TestLoadMLDSAJCEKS loads ML-DSA-65 keystores written by Java's keytool and
+// serves a TLS 1.3 handshake with each one that Go can use.
+func TestLoadMLDSAJCEKS(t *testing.T) {
+	dir := filepath.Join("jceks", "testdata")
+	for _, name := range []string{"ml-dsa-65-default.jceks", "ml-dsa-65-both.jceks"} {
+		t.Run(name, func(t *testing.T) {
+			c, err := IdentityFromKeystore(filepath.Join(dir, name), "changeit")
+			require.NoError(t, err)
+			cert, err := c.GetCertificate(nil)
+			require.NoError(t, err)
+			require.IsType(t, &mldsa.PrivateKey{}, cert.PrivateKey)
+
+			client, server := net.Pipe()
+			defer client.Close()
+			defer server.Close()
+			errs := make(chan error, 1)
+			go func() {
+				errs <- tls.Server(server, &tls.Config{
+					Certificates: []tls.Certificate{*cert},
+					MinVersion:   tls.VersionTLS13,
+				}).Handshake()
+			}()
+			// The keytool certificate has no SAN, so skip name checks; TLS
+			// 1.3 still verifies the server's ML-DSA CertificateVerify.
+			conn := tls.Client(client, &tls.Config{InsecureSkipVerify: true, MinVersion: tls.VersionTLS13}) // #nosec G402 -- test only
+			require.NoError(t, conn.Handshake())
+			require.NoError(t, <-errs)
+			assert.Equal(t, cert.Leaf.Raw, conn.ConnectionState().PeerCertificates[0].Raw)
+		})
+	}
+
+	_, err := IdentityFromKeystore(filepath.Join(dir, "ml-dsa-65-expandedkey.jceks"), "changeit")
+	require.ErrorIs(t, err, mldsakey.ErrExpandedOnly)
 }

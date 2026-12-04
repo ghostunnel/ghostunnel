@@ -33,6 +33,8 @@ import (
 	"maps"
 	"slices"
 	"time"
+
+	"github.com/ghostunnel/ghostunnel/internal/mldsakey"
 )
 
 var (
@@ -42,6 +44,7 @@ var (
 	errUnsupportedJCEKSData         = errors.New("unsupported JCEKS data")
 	errIntegrityProtectionViolation = errors.New("integrity protection violation")
 	errDecryptionFailed             = errors.New("unable to decrypt with the given password")
+	errUnsupportedPrivateKey        = errors.New("unsupported private key")
 )
 
 const (
@@ -344,14 +347,22 @@ func (e *privateKeyEntry) Recover(password []byte) (crypto.PrivateKey, error) {
 		return x509.ParseECPrivateKey(raw)
 	}
 
-	// RSA, ED25519, and anything else PKCS#8 supports: marshal as PKCS#8 and parse
+	// RSA, Ed25519, ML-DSA, and anything else PKCS#8 supports: marshal as
+	// PKCS#8 and parse. The key decrypted cleanly at this point, so a parse
+	// failure means an unsupported key, not a wrong password.
 	pkcs8, err := asn1.Marshal(privKey)
 	if err != nil {
 		return nil, errDecryptionFailed
 	}
+	// keytool writes ML-DSA keys with the seed and expanded key together
+	// when jdk.mldsa.pkcs8.encoding=both; Go only reads the seed.
+	pkcs8, err = mldsakey.Normalize(pkcs8)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", errUnsupportedPrivateKey, err)
+	}
 	sk, err := x509.ParsePKCS8PrivateKey(pkcs8)
 	if err != nil {
-		return nil, errDecryptionFailed
+		return nil, fmt.Errorf("%w (%v): %w", errUnsupportedPrivateKey, privKey.Algo.Algorithm, err)
 	}
 	return sk, nil
 }
