@@ -60,27 +60,30 @@ Ed25519{{% since "v1.13.0" %}} or ML-DSA{{% /since %}}).
 {{% since "v1.13.0" %}}
 ### ML-DSA Keys
 
-Ghostunnel accepts ML-DSA (FIPS 204) keys and certificates in the PEM and
-PKCS#12 formats: `--cert`/`--key`, combined PEM and PKCS#12 keystores. They need
-TLS 1.3, which the Go TLS stack negotiates automatically with any peer that
-supports ML-DSA signatures.
+Ghostunnel accepts ML-DSA (FIPS 204) keys and certificates in these formats:
+`--cert`/`--key`, combined PEM and PKCS#12 keystores. ML-DSA needs TLS 1.3. Go
+negotiates it automatically with any peer that supports ML-DSA signatures.
 
-An ML-DSA private key has three PKCS#8 encodings: **seed-only** (the 32-byte
-seed, from which the key is expanded), `seed-priv` (the seed and the expanded
-key together, OpenSSL 3.5's default) and `priv` (the expanded key alone). Go's
-`crypto/x509` reads only seed-only keys. In PEM files (`--key` and combined PEM
-`--keystore`), Ghostunnel also accepts `seed-priv` and converts it to the seed,
-after checking that the expanded key belongs to the same key pair, so a key
-straight from OpenSSL works:
+An ML-DSA private key can be stored in three PKCS#8 encodings:
+
+| Encoding | Content | Accepted |
+|----------|---------|----------|
+| seed-only | The 32-byte seed. The full key is computed from it. | Everywhere |
+| `seed-priv` | The seed and the expanded key. This is the default in OpenSSL 3.5. | PEM files only |
+| `priv` | The expanded key alone. | No |
+
+Go's `crypto/x509` only reads seed-only keys. In PEM files (`--key` and a
+combined PEM `--keystore`), Ghostunnel also accepts `seed-priv`. It checks that
+both halves belong to the same key, then keeps only the seed. So a key created
+by OpenSSL works as is:
 
 ```bash
 openssl genpkey -algorithm ML-DSA-65 -out server-key.pem
 ```
 
-The `priv` encoding cannot be converted (the seed cannot be recovered from the
-expanded key) and is rejected. Inside a PKCS#12 keystore the key must be
-seed-only, see [PKCS#12](#pkcs12). To write a seed-only key with OpenSSL, ask
-for it explicitly:
+The `priv` encoding is rejected, because the seed cannot be recovered from the
+expanded key. Inside a PKCS#12 keystore, the key must be seed-only (see
+[PKCS#12](#pkcs12)). To create a seed-only key with OpenSSL, ask for it:
 
 ```bash
 openssl genpkey -algorithm ML-DSA-65 \
@@ -88,7 +91,7 @@ openssl genpkey -algorithm ML-DSA-65 \
     -out server-key.pem
 ```
 
-To convert an existing key, re-export it with the same provider parameter:
+To convert an existing key, export it again with the same option:
 
 ```bash
 openssl pkey -in server-key.pem \
@@ -96,10 +99,17 @@ openssl pkey -in server-key.pem \
     -out server-key-seed.pem
 ```
 
-Certificates and CSRs for the key are created with the usual `openssl req` and
-`openssl x509` commands; OpenSSL picks the ML-DSA signature algorithm from the
-key. Ghostunnel's own test keys (`go tool mage test:keys`) include an ML-DSA-65
-hierarchy under `test-keys/*-mldsa-*` for experimentation.
+Create certificates and CSRs for the key with the usual `openssl req` and
+`openssl x509` commands. OpenSSL picks the ML-DSA signature algorithm from the
+key. For example, a self-signed certificate:
+
+```bash
+openssl req -new -x509 -key server-key.pem -subj "/CN=server" \
+    -days 365 -out server-cert.pem
+```
+
+For testing, `go tool mage test:keys` creates an ML-DSA-65 root, server and
+client in `test-keys/` (files named `*-mldsa-*`).
 {{% /since %}}
 
 ## PEM Keystore (Combined File)
@@ -155,14 +165,15 @@ See the [openssl-pkcs12][openssl-pkcs12] man page for all options.
 
 {{% since "v1.13.0" %}}
 PKCS#12 keystores may hold ML-DSA keys, but only in the seed-only encoding
-(see [ML-DSA Keys](#ml-dsa-keys)): the PKCS#12 library Ghostunnel uses decodes
-keys with Go's `crypto/x509` before Ghostunnel sees them, so the conversion it
-applies to PEM files is not possible here. `openssl pkcs12 -export` writes
-ML-DSA keys in OpenSSL's default `seed-priv` encoding, so its output is
-rejected. Use the PEM formats for ML-DSA keys from OpenSSL, or build the
-keystore with a tool that writes seed-only keys (Go's `crypto/x509` and
-`software.sslmate.com/src/go-pkcs12` do, which is how
-`go tool mage test:keys` creates its ML-DSA keystores).
+(see [ML-DSA Keys](#ml-dsa-keys)). The PKCS#12 library that Ghostunnel uses
+decodes the key with Go's `crypto/x509` before Ghostunnel sees it. So the
+conversion that works for PEM files is not possible here.
+
+`openssl pkcs12 -export` writes ML-DSA keys in OpenSSL's default `seed-priv`
+encoding, so its output is rejected. Use PEM files for ML-DSA keys from
+OpenSSL. Or build the keystore with a tool that writes seed-only keys, such as
+Go's `crypto/x509` with `software.sslmate.com/src/go-pkcs12`. This is how
+`go tool mage test:keys` creates its ML-DSA keystores.
 {{% /since %}}
 
 [openssl-pkcs12]: https://docs.openssl.org/master/man1/openssl-pkcs12/
@@ -197,30 +208,36 @@ keytool -importkeystore \
 {{% since "v1.13.0" %}}
 ## Multiple Certificates
 
-The identity flags may be repeated to serve several certificates, in order of
-preference: `--keystore` more than once, or `--cert`/`--key` more than once
-(the n-th `--key` belongs to the n-th `--cert`, and the n-th `--storepass` to
-the n-th `--keystore`, so trailing keystores without a password need no
-`--storepass` at all). Ghostunnel offers each peer the first certificate the
-peer can use, deciding per handshake from what the peer advertises, exactly as
-Go's `crypto/tls` picks from a list of certificates:
+You can serve several certificates, in order of preference. Repeat
+`--keystore`, or repeat `--cert` and `--key`. The flags are matched by
+position:
 
-* the peer's signature algorithms and TLS versions (an ML-DSA certificate
-  needs a TLS 1.3 peer that lists an ML-DSA signature scheme);
-* for a server certificate, also the client's cipher suites and curves, and
-  the server name the client asked for (SNI): the certificate must be valid
-  for that name, so an ML-DSA certificate whose SANs do not cover it is
-  skipped even if the client supports ML-DSA;
-* for a client certificate, also the CAs the server lists in its certificate
-  request (`certificate_authorities`): one of them must have issued the
-  certificate, so during a migration the server's trust bundle must contain
-  the ML-DSA root for the ML-DSA client certificate to be chosen.
+* the first `--key` belongs to the first `--cert`, the second to the second,
+  and so on;
+* the first `--storepass` belongs to the first `--keystore`, and so on.
+  Keystores at the end of the list that have no password need no
+  `--storepass`.
 
-The intended use is a post-quantum migration: an ML-DSA certificate first, a
-classical (ECDSA or RSA) one after it, so that peers that understand ML-DSA get
-the post-quantum identity while older peers keep working. The same mechanism
-also serves an ECDSA certificate ahead of an RSA one for very old TLS 1.2
-clients.
+For each handshake, Ghostunnel offers the first certificate the peer can use.
+It decides from what the peer announces in the handshake, the same way Go's
+`crypto/tls` picks from a list of certificates:
+
+* **For all certificates:** the peer's signature algorithms and TLS versions.
+  An ML-DSA certificate needs a TLS 1.3 peer that lists an ML-DSA signature
+  scheme.
+* **For a server certificate:** also the client's cipher suites and curves,
+  and the server name the client asked for (SNI). The certificate must be valid
+  for that name. An ML-DSA certificate whose SANs do not cover the name is
+  skipped, even if the client supports ML-DSA.
+* **For a client certificate:** also the CAs the server lists in its
+  certificate request. One of them must have issued the certificate. So the
+  server's trust bundle must contain the ML-DSA root, or the ML-DSA client
+  certificate is not chosen.
+
+The main use is a post-quantum migration. List an ML-DSA certificate first and
+a classical one (ECDSA or RSA) after it. Peers that support ML-DSA get the
+post-quantum certificate, and older peers keep working. The same works for an
+ECDSA certificate with an RSA fallback for old TLS 1.2 clients.
 
 ```bash
 ghostunnel server \
@@ -232,15 +249,27 @@ ghostunnel server \
     --allow-cn client
 ```
 
-All certificates share the one trust store from `--cacert`, are reloaded
-together (see [Reloading]({{< ref "reloading.md" >}})) and are covered by the
-Landlock sandbox. The selection works in client mode too, picking the client
-certificate from the server's certificate request. Only file-based identities
-can be listed: a PKCS#11 token or keychain identity is always a single
-certificate, and `--use-workload-api` and `--auto-acme-cert` manage their own.
+With keystores, the second keystore here has no password:
 
-If a peer can use none of the certificates, the first is sent and the
-handshake fails with the TLS stack's own diagnostic.
+```bash
+ghostunnel server \
+    --keystore server-mldsa.p12 --storepass secret \
+    --keystore server-ecdsa.pem \
+    ...
+```
+
+Other behavior:
+
+* All certificates share the trust store from `--cacert`.
+* They are reloaded together (see [Reloading]({{< ref "reloading.md" >}})) and
+  are covered by the Landlock sandbox.
+* Client mode works the same way. The client certificate is picked from the
+  server's certificate request.
+* Only file-based identities can be listed. A PKCS#11 token or a keychain
+  identity is always a single certificate. `--use-workload-api` and
+  `--auto-acme-cert` manage their own certificates.
+* If the peer can use none of the certificates, Ghostunnel sends the first one.
+  The handshake then fails with the TLS stack's own error message.
 {{% /since %}}
 
 ## CA Bundle

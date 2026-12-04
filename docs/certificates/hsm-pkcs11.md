@@ -54,9 +54,9 @@ Formats]({{< ref "formats.md" >}})). Ghostunnel cannot read the certificate
 chain from the module directly.
 
 The key in the module must be an RSA or ECDSA key. Post-quantum (ML-DSA) keys
-are not supported with PKCS#11 yet, as the PKCS#11 signer Ghostunnel uses
-handles neither them nor the PKCS#11 3.2 ML-DSA mechanisms; a PKCS#11 identity
-also cannot be combined with file-based identities in a
+are not supported with PKCS#11 yet. The PKCS#11 signer that Ghostunnel uses
+does not handle them, nor the PKCS#11 3.2 ML-DSA mechanisms. A PKCS#11
+identity also cannot be combined with file-based identities in a
 [certificate list]({{< ref "formats.md#multiple-certificates" >}}). Use PEM or
 PKCS#12 files for ML-DSA identities. See
 [Post-Quantum Cryptography]({{< ref "general.md#support-matrix-and-known-limitations" >}}).

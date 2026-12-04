@@ -42,10 +42,10 @@ ghostunnel server `
 ```
 
 {{% since "v1.13.0" %}}
-X.509-SVIDs with post-quantum (ML-DSA) keys are supported, both as Ghostunnel's
-own identity and for peers, provided the SPIFFE implementation issuing them
-(e.g. SPIRE) supports ML-DSA. `--require-pq-auth` applies to SVIDs as to any
-other certificate; see
+X.509-SVIDs with post-quantum (ML-DSA) keys are supported, both as
+Ghostunnel's own identity and for peers. The SPIFFE server that issues them,
+such as SPIRE, must support ML-DSA too. `--require-pq-auth` applies to SVIDs
+like to any other certificate. See
 [Post-Quantum Cryptography]({{< ref "general.md#support-matrix-and-known-limitations" >}}).
 {{% /since %}}
 

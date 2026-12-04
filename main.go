@@ -137,7 +137,7 @@ var (
 
 	minTLSVersion        = app.Flag("min-tls-version", "Minimum TLS version to negotiate (TLS1.2, TLS1.3). Defaults to TLS1.2.").PlaceHolder("VERSION").String()
 	requirePQKeyExchange = app.Flag("require-pq-kex", "Only negotiate post-quantum (ML-KEM hybrid or pure ML-KEM) key exchange, on every TLS connection including the status port and HTTPS proxy. Implies a minimum TLS version of TLS1.3.").Default("false").Bool()
-	keyExchanges         = app.Flag("key-exchanges", "Key exchange groups to enable, comma-separated (X25519MLKEM768, SecP256r1MLKEM768, SecP384r1MLKEM1024, MLKEM1024, X25519, CurveP256, CurveP384, CurveP521). Defaults to the Go defaults. A list of post-quantum groups only implies a minimum TLS version of TLS1.3.").PlaceHolder("GROUPS").String()
+	keyExchanges         = app.Flag("key-exchanges", "Key exchange groups to enable, comma-separated (X25519MLKEM768, SecP256r1MLKEM768, SecP384r1MLKEM1024, MLKEM1024, X25519, CurveP256, CurveP384, CurveP521). Defaults to the Go defaults. If the list only has post-quantum groups, TLS 1.2 is disabled.").PlaceHolder("GROUPS").String()
 	requirePQAuth        = app.Flag("require-pq-auth", "Require the peer's certificate chain to use post-quantum (ML-DSA) keys and signatures only, for every verified peer including an HTTPS proxy. Applies in addition to the access control flags.").Default("false").Bool()
 
 	// Deprecated cipher suite flags

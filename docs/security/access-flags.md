@@ -93,46 +93,57 @@ Anyone can connect. Mutually exclusive with other access control flags.
 {{% since "v1.13.0" %}}
 ## Post-Quantum Authentication
 
-The `--require-pq-auth` flag, available in both modes, adds a
-requirement on top of the access control flags above: the peer's certificate
-chain must be post-quantum throughout. Every certificate in the verified chain
-must carry an ML-DSA public key, and every signature in it (other than the
-root's self-signature, which is never checked) must be an ML-DSA signature. A
-peer whose chain contains a classical (RSA, ECDSA or Ed25519) key or signature
-is rejected with an `unauthorized` error, even if its certificate is valid and
-matches an `--allow-*` or `--verify-*` flag. Where several chains to the trust
-bundle exist, one fully post-quantum chain is enough.
+The `--require-pq-auth` flag requires the peer's certificate chain to be
+post-quantum throughout. It works in both modes and applies on top of the
+access control flags above. The verified chain must meet two conditions:
 
-This matters during a migration, when the `--cacert` bundle contains both a
-classical and an ML-DSA root: without the flag, a classical certificate under
-the classical root is still accepted. With the flag, the bundle can keep the
-classical root for as long as other software needs it while Ghostunnel only
-admits post-quantum peers.
+* every certificate in it has an ML-DSA public key;
+* every signature in it is an ML-DSA signature. The root's signature on itself
+  is not checked, as in normal chain verification.
 
-The flag also applies to `--allow-spki-pin` and `--verify-spki-pin`, where no
-chain is built: the pinned leaf certificate itself must have an ML-DSA key. In
-server mode it requires client authentication and cannot be combined with
-`--disable-authentication`; in client mode it checks the server's chain, so it
-works with `--disable-authentication` (which only suppresses the client
-certificate). Like `--require-pq-kex`, it applies to every TLS peer Ghostunnel
-verifies: in client mode that includes an HTTPS proxy configured with
-`--proxy`, whose chain (verified against `--proxy-cacert`) must be
-post-quantum as well.
-
-Every peer is rejected if the trust store holds no ML-DSA root, so Ghostunnel
-logs a warning at startup when `--cacert` (or, for the HTTPS proxy,
-`--proxy-cacert`) contains no ML-DSA certificate, or when no CA bundle is given
-and the system trust store is used. The warning is not given for the SPIFFE
-Workload API, whose trust bundle is only known at runtime, or with SPKI pins.
+A peer whose chain has a classical (RSA, ECDSA or Ed25519) key or signature is
+rejected with an `unauthorized` error. This happens even if its certificate is
+valid and matches an `--allow-*` or `--verify-*` flag. If the peer's
+certificate leads to more than one chain, one fully post-quantum chain is
+enough.
 
 ```bash
 ghostunnel server [...] --cacert roots.pem --allow-ou backend --require-pq-auth
 ghostunnel client [...] --cacert roots.pem --require-pq-auth
 ```
 
+The flag is most useful during a migration. The `--cacert` bundle then
+usually holds both a classical and an ML-DSA root. Without the flag, a
+classical certificate under the classical root is still accepted. With the
+flag, you can keep the classical root in the bundle for other software, while
+Ghostunnel only accepts post-quantum peers.
+
+Details:
+
+* **SPKI pins.** With `--allow-spki-pin` or `--verify-spki-pin`, no chain is
+  built. The pinned leaf certificate itself must have an ML-DSA key.
+* **Server mode** requires client certificates for this flag, so it cannot be
+  combined with `--disable-authentication`.
+* **Client mode** checks the server's chain. It works with
+  `--disable-authentication`, which only means Ghostunnel sends no client
+  certificate.
+* **HTTPS proxy.** Like `--require-pq-kex`, the flag applies to every peer
+  Ghostunnel verifies. In client mode, this includes an HTTPS proxy set with
+  `--proxy`. Its chain is checked against `--proxy-cacert`.
+
+Every peer is rejected if the trust store has no ML-DSA root. Ghostunnel
+therefore logs a warning at startup in these cases:
+
+* `--cacert` (or `--proxy-cacert` for the HTTPS proxy) has no ML-DSA
+  certificate;
+* no CA bundle is given, so the system trust store is used.
+
+There is no warning with the SPIFFE Workload API, whose trust bundle is only
+known at runtime, or with SPKI pins.
+
 See [Post-Quantum Cryptography]({{< ref "general.md#post-quantum-cryptography" >}})
-for the wider picture, including the key exchange side and how to serve both
-an ML-DSA and a classical certificate during the transition.
+for the full picture. It covers key exchange and how to serve an ML-DSA and a
+classical certificate side by side during a migration.
 {{% /since %}}
 
 ### Passing Client Identity to Backends
@@ -358,18 +369,19 @@ connection as `input.connection`:
 |-------|---------|-------------|
 | `version` | `"TLS 1.3"` | Negotiated TLS version |
 | `cipher_suite` | `"TLS_AES_128_GCM_SHA256"` | Negotiated cipher suite (IANA name) |
-| `key_exchange` | `"X25519MLKEM768"` | Key exchange group, `"none"` for the TLS 1.2 RSA key exchange |
-| `post_quantum_key_exchange` | `true` | Whether the key exchange is post-quantum (an ML-KEM hybrid or pure ML-KEM) |
-| `alpn` | `"h2"` | Negotiated ALPN protocol, `""` if none |
-| `server_name` | `"backend.example.com"` | SNI server name, `""` if none (as sent by the client; in client mode the name Ghostunnel sent) |
-| `peer_key_algorithm` | `"ML-DSA-65"` | Public key algorithm of the peer certificate: `"RSA"`, `"ECDSA"`, `"Ed25519"`, or the ML-DSA parameter set (`"ML-DSA-44"`, `"ML-DSA-65"`, `"ML-DSA-87"`); `"none"` without a peer certificate |
-| `peer_signature_algorithm` | `"ML-DSA-65"` | Algorithm the peer certificate is signed with, e.g. `"ECDSA-SHA256"`, `"SHA256-RSA"`, `"ML-DSA-65"` |
+| `key_exchange` | `"X25519MLKEM768"` | Key exchange group, or `"none"` if there was none (not expected with Ghostunnel's cipher suites) |
+| `post_quantum_key_exchange` | `true` | Whether the key exchange is post-quantum: an ML-KEM hybrid or pure ML-KEM |
+| `alpn` | `"h2"` | Negotiated ALPN protocol, or `""` if none |
+| `server_name` | `"backend.example.com"` | Server name (SNI) sent by the client, or `""` if none. In client mode, this is the name Ghostunnel sent. |
+| `peer_key_algorithm` | `"ML-DSA-65"` | Key algorithm of the peer's certificate: `"RSA"`, `"ECDSA"`, `"Ed25519"`, `"ML-DSA-44"`, `"ML-DSA-65"` or `"ML-DSA-87"`. `"none"` if the peer sent no certificate. |
+| `peer_signature_algorithm` | `"ML-DSA-65"` | Algorithm the peer's certificate is signed with, for example `"ECDSA-SHA256"`, `"SHA256-RSA"` or `"ML-DSA-65"` |
 
-The algorithm fields are strings, whereas the corresponding fields of
-`input.certificate` (`PublicKeyAlgorithm`, `SignatureAlgorithm`) are the
-numeric values of Go's `x509` constants, so prefer `input.connection` for
-policies about algorithms. For example, to admit only post-quantum protected
-connections from ML-DSA clients in a given OU:
+The algorithm fields are strings. The matching fields of `input.certificate`
+(`PublicKeyAlgorithm` and `SignatureAlgorithm`) are numbers, the values of
+Go's `x509` constants. Use `input.connection` for policies about algorithms.
+
+For example, this policy only accepts clients in the `backend` OU that use a
+post-quantum key exchange and an ML-DSA certificate:
 
 ```rego
 package policy
@@ -383,11 +395,14 @@ allow if {
 }
 ```
 
-`peer_key_algorithm` only describes the leaf certificate; use
-`--require-pq-auth` to require ML-DSA for the whole chain. The policy is
-evaluated once the handshake parameters are known, after the certificate
-checks and the subject flags. On a resumed TLS session the decision of the
-original handshake applies, as for the other access control flags.
+Notes:
+
+* `peer_key_algorithm` only describes the leaf certificate. Use
+  `--require-pq-auth` to require ML-DSA for the whole chain.
+* The policy runs once the handshake parameters are known. This is after the
+  certificate checks and the subject flags.
+* On a resumed TLS session, the decision from the original handshake applies,
+  as for the other access control flags.
 {{% /since %}}
 
 See [x509.Certificate](https://pkg.go.dev/crypto/x509#Certificate) for all

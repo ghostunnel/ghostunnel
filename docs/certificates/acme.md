@@ -46,9 +46,9 @@ Ghostunnel uses the [TLS-ALPN-01][tls-alpn-01] challenge type (HTTP-01 is
 disabled), so port 443 must be reachable.
 
 ACME certificates use classical (ECDSA) keys. Post-quantum (ML-DSA)
-certificates are not available through ACME: the ACME library does not generate
-ML-DSA keys and public ACME CAs do not issue such certificates. The key
-exchange of connections to the tunnel is post-quantum regardless; see
+certificates are not available through ACME. The ACME library does not create
+ML-DSA keys, and public ACME CAs do not issue ML-DSA certificates. The key
+exchange is still post-quantum when the client supports it. See
 [Post-Quantum Cryptography]({{< ref "general.md#support-matrix-and-known-limitations" >}}).
 
 ## Certificate Storage and Renewal

@@ -26,11 +26,10 @@ connections are not affected.
 A reload re-reads from disk:
 
 * The certificate and private key (`--keystore` or `--cert`/`--key`).
-  {{% since "v1.13.0" %}}With several identities configured, the trust store
-  is reloaded first and then every identity; a failure to reload one identity
-  does not prevent the others from being reloaded, and is reported for that
-  identity alone, while a CA bundle that fails to load stops the reload before
-  any identity changes. See
+  {{% since "v1.13.0" %}}With several identities, the CA bundle is reloaded
+  first, then each identity. If the CA bundle fails to load, the reload stops
+  and no identity changes. If one identity fails to load, the others are still
+  reloaded, and the error says which one failed (by position). See
   [Multiple Certificates]({{< ref "formats.md#multiple-certificates" >}}).{{% /since %}}
 * The CA bundle (`--cacert`).
 * OPA policy bundles (`--allow-policy` / `--verify-policy`), if configured.

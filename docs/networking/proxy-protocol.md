@@ -108,17 +108,17 @@ verification.
 | Sub-TLV | Type | Example value |
 |---------|------|---------------|
 | `PP2_SUBTYPE_SSL_VERSION` | `0x21` | `TLS 1.3` |
-{{% since "v1.13.0" %}}| `PP2_SUBTYPE_SSL_CIPHER` | `0x23` | `TLS_AES_128_GCM_SHA256` (cipher suite, in the OpenSSL naming that HAProxy emits, e.g. `ECDHE-ECDSA-AES128-GCM-SHA256` for a TLS 1.2 suite) |
-| `PP2_SUBTYPE_SSL_GROUP` | `0x26` | `X25519MLKEM768` (key exchange group; omitted for TLS 1.2 RSA key exchange, which has none) |
-| `PP2_SUBTYPE_SSL_SIG_ALG` | `0x24` | `ML-DSA-65` (algorithm Ghostunnel's own certificate is signed with, in OpenSSL naming, e.g. `ecdsa-with-SHA256`, `RSA-SHA256`) |
-| `PP2_SUBTYPE_SSL_KEY_ALG` | `0x25` | `ML-DSA-65` (key of Ghostunnel's own certificate, in HAProxy's form, e.g. `EC256`, `RSA2048`, `ED25519`) |{{% /since %}}
+{{% since "v1.13.0" %}}| `PP2_SUBTYPE_SSL_CIPHER` | `0x23` | `TLS_AES_128_GCM_SHA256` (cipher suite, with OpenSSL names as HAProxy uses them, for example `ECDHE-ECDSA-AES128-GCM-SHA256` for TLS 1.2) |
+| `PP2_SUBTYPE_SSL_GROUP` | `0x26` | `X25519MLKEM768` (key exchange group) |
+| `PP2_SUBTYPE_SSL_SIG_ALG` | `0x24` | `ML-DSA-65` (signature algorithm of Ghostunnel's own certificate, with OpenSSL names, for example `ecdsa-with-SHA256` or `RSA-SHA256`) |
+| `PP2_SUBTYPE_SSL_KEY_ALG` | `0x25` | `ML-DSA-65` (key of Ghostunnel's own certificate, in HAProxy's format, for example `EC256`, `RSA2048` or `ED25519`) |{{% /since %}}
 
 As in HAProxy, `PP2_SUBTYPE_SSL_SIG_ALG` and `PP2_SUBTYPE_SSL_KEY_ALG`
-describe the certificate the frontend (Ghostunnel) presented, not the client's.
-With [multiple certificates]({{< ref "formats.md#multiple-certificates" >}}) they
-show which identity the client got, e.g. an ML-DSA one or a classical fallback.
-Go only reports the presented certificate for full handshakes, so both are
-omitted on resumed TLS sessions.
+describe the certificate that Ghostunnel sent, not the client's. With
+[multiple certificates]({{< ref "formats.md#multiple-certificates" >}}), they
+show which certificate the client got, for example the ML-DSA one or the
+classical fallback. Go only records the sent certificate for full handshakes.
+On resumed TLS sessions, both sub-TLVs are left out.
 
 **Nested sub-TLVs (`tls-full` mode only, when a client certificate was provided):**
 
