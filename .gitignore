@@ -25,7 +25,8 @@ coverage/
 test-keys/
 tests/tmp_*
 website/content/contributors.md
-website/hugo.generated.toml
+website/hugo.generated*.json
+website/.versions/
 website/public/
 website/static/pagefind/
 public/

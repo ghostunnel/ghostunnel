@@ -2,8 +2,10 @@
 {{ if eq .Section "docs" }}
 <div class="with-sidebar">
   {{ partial "sidebar.html" . }}
-  <article class="content" data-pagefind-body>
+  {{- /* Only the latest documentation is indexed for search. */}}
+  <article class="content"{{ if eq (site.Params.docsVersion.kind | default "latest") "latest" }} data-pagefind-body{{ end }}>
     <h1>{{ .Title }}</h1>
+    {{ partial "docs-version-notice.html" . }}
     {{ .Content }}
     {{ if .Sections }}
     {{ range .Sections.ByWeight }}

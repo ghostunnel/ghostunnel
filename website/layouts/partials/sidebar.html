@@ -1,10 +1,13 @@
 <aside class="sidebar">
-  <link rel="stylesheet" href="{{ "pagefind/pagefind-ui.css" | relURL }}" onerror="this.remove()">
+  {{- /* Search always uses the index of the main site, which covers the
+         documentation of the latest release only. */}}
+  <link rel="stylesheet" href="{{ "/pagefind/pagefind-ui.css" | relURL }}" onerror="this.remove()">
   <div id="search"></div>
-  <script src="{{ "pagefind/pagefind-ui.js" | relURL }}"
+  <script src="{{ "/pagefind/pagefind-ui.js" | relURL }}"
     onload='if (typeof PagefindUI !== "undefined") { new PagefindUI({ element: "#search", showSubResults: true, showImages: false }); }'
     onerror="/* pagefind assets absent in local dev; search disabled */"></script>
   <h3><a href="{{ "docs/" | relURL }}">Documentation</a></h3>
+  {{ partial "docs-version-picker.html" . }}
   {{ $current := . }}
   {{ $docs := .Site.GetPage "/docs" }}
   {{ range $docs.Sections.ByWeight }}

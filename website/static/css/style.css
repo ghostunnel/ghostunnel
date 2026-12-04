@@ -1900,3 +1900,52 @@ h4:hover .heading-anchor,
     color: #666;
   }
 }
+
+/* === Documentation versions === */
+.version-picker {
+  margin: 0 0 1.25rem;
+  font-size: 0.85rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-card);
+}
+
+.version-picker summary {
+  cursor: pointer;
+  padding: 0.4rem 0.75rem;
+  color: var(--text-muted);
+}
+
+.version-picker summary strong {
+  color: var(--text);
+  font-weight: 600;
+  margin-left: 0.25rem;
+}
+
+.version-picker ul {
+  list-style: none;
+  margin: 0;
+  padding: 0 0 0.4rem;
+  border-top: 1px solid var(--border);
+}
+
+.version-picker li a {
+  display: block;
+  padding: 0.3rem 0.75rem;
+  color: var(--text);
+  text-decoration: none;
+}
+
+.version-picker li a:hover,
+.version-picker li.active a {
+  color: var(--link);
+  background: var(--accent-faint);
+}
+
+.content .version-notice {
+  border-left: 3px solid var(--accent);
+  background: var(--accent-faint);
+  border-radius: 0 6px 6px 0;
+  padding: 0.75rem 1rem;
+  margin-bottom: 1.5rem;
+}

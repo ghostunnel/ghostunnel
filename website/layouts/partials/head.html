@@ -3,6 +3,10 @@
 <title>{{ if not .IsHome }}{{ with .Title }}{{ . }} - {{ end }}{{ end }}{{ .Site.Title }}</title>
 <meta name="description" content="{{ with .Description }}{{ . }}{{ else }}{{ .Site.Params.description }}{{ end }}">
 <meta name="theme-color" content="#0b1d2a">
+{{- if ne (site.Params.docsVersion.kind | default "latest") "latest" }}
+{{- /* Search engines should send people to the latest documentation. */}}
+<meta name="robots" content="noindex">
+{{- end }}
 <meta property="og:title" content="{{ if not .IsHome }}{{ with .Title }}{{ . }} - {{ end }}{{ end }}{{ .Site.Title }}">
 <meta property="og:description" content="{{ with .Description }}{{ . }}{{ else }}{{ .Site.Params.description }}{{ end }}">
 <meta property="og:type" content="website">

@@ -1,0 +1,15 @@
+{{- /*
+  Lets the reader switch between the versions of the documentation, staying
+  on the same page where the other version has it.
+*/ -}}
+{{- with site.Params.docsVersions -}}
+{{- $current := site.Params.docsVersion -}}
+<details class="version-picker">
+  <summary>Version <strong>{{ $current.label }}</strong></summary>
+  <ul>
+    {{- range . }}
+    <li{{ if eq .slug $current.slug }} class="active"{{ end }}><a href="{{ partial "docs-version-url.html" (dict "page" $ "version" .) }}"{{ if eq .slug $current.slug }} aria-current="true"{{ end }}>{{ .label }}</a></li>
+    {{- end }}
+  </ul>
+</details>
+{{- end -}}

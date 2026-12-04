@@ -31,6 +31,9 @@ enableGitInfo = true
     weight = 1
     [menu.main.params]
       icon = "icon-docs"
+      # Stays within the documentation version being viewed. Other entries
+      # always link to the main site.
+      versioned = true
   [[menu.main]]
     name = "Releases"
     url = "/releases/"
@@ -78,10 +81,6 @@ enableGitInfo = true
   noClasses = true
   guessSyntax = true
 
-[cascade]
-  [cascade.target]
-    path = "/releases/**"
-    kind = "page"
-  [cascade.build]
-    render = "never"
-    list = "always"
+# Cascades are generated into hugo.generated.toml by 'go tool mage
+# website:build' (see writeHugoConfig in magefile.go), since Hugo does not merge
+# cascade lists across config files.
