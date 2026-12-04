@@ -437,11 +437,6 @@ func Decode(pfxData []byte, password string) (privateKey interface{}, certificat
 // and only one private key in the pfxData.  The first certificate is assumed to
 // be the leaf certificate, and subsequent certificates, if any, are assumed to
 // comprise the CA certificate chain.
-//
-// The private key is parsed like [x509.ParsePKCS8PrivateKey] does.  In addition,
-// when built with Go 1.27 or later, ML-DSA private keys that contain both the
-// seed and the expanded key (the format OpenSSL writes by default) are
-// accepted; the key is reconstructed from the seed.
 func DecodeChain(pfxData []byte, password string) (privateKey interface{}, certificate *x509.Certificate, caCerts []*x509.Certificate, err error) {
 	encodedPassword, err := bmpStringZeroTerminated(password)
 	if err != nil {
@@ -480,7 +475,7 @@ func DecodeChain(pfxData []byte, password string) (privateKey interface{}, certi
 				return nil, nil, nil, err
 			}
 
-			if privateKey, err = parsePKCS8PrivateKey(bag.Value.Bytes); err != nil {
+			if privateKey, err = x509.ParsePKCS8PrivateKey(bag.Value.Bytes); err != nil {
 				return nil, nil, nil, err
 			}
 		case bag.Id.Equal(oidPKCS8ShroundedKeyBag):
@@ -657,19 +652,6 @@ func Encode(rand io.Reader, privateKey interface{}, certificate *x509.Certificat
 // the end-entity certificate bag have the LocalKeyId attribute set to the SHA-1
 // fingerprint of the end-entity certificate.
 func (enc *Encoder) Encode(privateKey interface{}, certificate *x509.Certificate, caCerts []*x509.Certificate, password string) (pfxData []byte, err error) {
-	pkData, err := x509.MarshalPKCS8PrivateKey(privateKey)
-	if err != nil {
-		if enc.keyAlgorithm != nil {
-			err = errors.New("pkcs12: error encoding PKCS#8 private key: " + err.Error())
-		}
-		return nil, err
-	}
-	return enc.encode(pkData, certificate, caCerts, password)
-}
-
-// encode is like Encode, but takes the private key as an unencrypted
-// DER-encoded PKCS#8 PrivateKeyInfo.
-func (enc *Encoder) encode(pkData []byte, certificate *x509.Certificate, caCerts []*x509.Certificate, password string) (pfxData []byte, err error) {
 	if enc.macAlgorithm == nil && enc.certAlgorithm == nil && enc.keyAlgorithm == nil && password != "" {
 		return nil, errors.New("pkcs12: password must be empty")
 	}
@@ -713,13 +695,15 @@ func (enc *Encoder) encode(pkData []byte, certificate *x509.Certificate, caCerts
 		keyBag.Value.Class = 2
 		keyBag.Value.Tag = 0
 		keyBag.Value.IsCompound = true
-		keyBag.Value.Bytes = pkData
+		if keyBag.Value.Bytes, err = x509.MarshalPKCS8PrivateKey(privateKey); err != nil {
+			return nil, err
+		}
 	} else {
 		keyBag.Id = oidPKCS8ShroundedKeyBag
 		keyBag.Value.Class = 2
 		keyBag.Value.Tag = 0
 		keyBag.Value.IsCompound = true
-		if keyBag.Value.Bytes, err = encodePkcs8ShroudedKeyBag(enc.rand, pkData, enc.keyAlgorithm, encodedPassword, enc.encryptionIterations, enc.saltLen); err != nil {
+		if keyBag.Value.Bytes, err = encodePkcs8ShroudedKeyBag(enc.rand, privateKey, enc.keyAlgorithm, encodedPassword, enc.encryptionIterations, enc.saltLen); err != nil {
 			return nil, err
 		}
 	}
