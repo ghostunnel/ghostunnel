@@ -77,3 +77,5 @@ require (
 go 1.27.3
 
 tool github.com/magefile/mage
+
+replace software.sslmate.com/src/go-pkcs12 => github.com/csstaub/go-pkcs12 v0.0.0-20261204131018-4d81e23ea7cc

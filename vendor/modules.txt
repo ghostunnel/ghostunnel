@@ -532,7 +532,8 @@ google.golang.org/protobuf/types/known/timestamppb
 # kernel.org/pub/linux/libs/security/libcap/psx v1.2.78
 ## explicit; go 1.11
 kernel.org/pub/linux/libs/security/libcap/psx
-# software.sslmate.com/src/go-pkcs12 v0.7.4
+# software.sslmate.com/src/go-pkcs12 v0.7.4 => github.com/csstaub/go-pkcs12 v0.0.0-20261204131018-4d81e23ea7cc
 ## explicit; go 1.19
 software.sslmate.com/src/go-pkcs12
 software.sslmate.com/src/go-pkcs12/internal/rc2
+# software.sslmate.com/src/go-pkcs12 => github.com/csstaub/go-pkcs12 v0.0.0-20261204131018-4d81e23ea7cc

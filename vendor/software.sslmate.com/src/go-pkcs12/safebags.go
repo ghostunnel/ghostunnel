@@ -6,7 +6,6 @@
 package pkcs12
 
 import (
-	"crypto/x509"
 	"encoding/asn1"
 	"errors"
 	"io"
@@ -41,19 +40,14 @@ func decodePkcs8ShroudedKeyBag(asn1Data, password []byte) (privateKey interface{
 		return nil, errors.New("pkcs12: error unmarshaling decrypted private key: " + err.Error())
 	}
 
-	if privateKey, err = x509.ParsePKCS8PrivateKey(pkData); err != nil {
+	if privateKey, err = parsePKCS8PrivateKey(pkData); err != nil {
 		return nil, errors.New("pkcs12: error parsing PKCS#8 private key: " + err.Error())
 	}
 
 	return privateKey, nil
 }
 
-func encodePkcs8ShroudedKeyBag(rand io.Reader, privateKey interface{}, algoID asn1.ObjectIdentifier, password []byte, iterations int, saltLen int) (asn1Data []byte, err error) {
-	var pkData []byte
-	if pkData, err = x509.MarshalPKCS8PrivateKey(privateKey); err != nil {
-		return nil, errors.New("pkcs12: error encoding PKCS#8 private key: " + err.Error())
-	}
-
+func encodePkcs8ShroudedKeyBag(rand io.Reader, pkData []byte, algoID asn1.ObjectIdentifier, password []byte, iterations int, saltLen int) (asn1Data []byte, err error) {
 	randomSalt := make([]byte, saltLen)
 	if _, err = rand.Read(randomSalt); err != nil {
 		return nil, errors.New("pkcs12: error reading random salt: " + err.Error())
