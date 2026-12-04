@@ -115,12 +115,12 @@ Ghostunnel exports the following base metrics:
 | `conn.handshake` | Timer | TLS handshake duration (server mode only) |
 | `conn.lifetime` | Timer | Total connection lifetime |
 {{% since "v1.12.0" %}}| `conn.error` | Counter | I/O errors during data transfer (counted per direction, so one connection can add up to two) |{{% /since %}}
-{{% since "v1.12.1" %}}| `conn.key_exchange` | Counter, by `group` | Established connections by negotiated key exchange group, e.g. `X25519MLKEM768`, `X25519`, `CurveP256`; `none` for TLS 1.2 RSA key exchange |
+{{% since "v1.13.0" %}}| `conn.key_exchange` | Counter, by `group` | Established connections by negotiated key exchange group, e.g. `X25519MLKEM768`, `X25519`, `CurveP256`; `none` for TLS 1.2 RSA key exchange |
 | `conn.peer_key_algorithm` | Counter, by `algorithm` | Established connections by the peer certificate's public key algorithm, e.g. `ML-DSA`, `ECDSA`, `RSA`, `Ed25519`; `none` when the peer presented no certificate |{{% /since %}}
 
 All durations are in nanoseconds.
 
-{{% since "v1.12.1" %}}
+{{% since "v1.13.0" %}}
 `conn.key_exchange` and `conn.peer_key_algorithm` are counted once per
 proxied connection, in both modes, for the TLS side of the connection (the
 accepted connection in server mode, the connection to the target in client

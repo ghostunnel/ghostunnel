@@ -55,9 +55,9 @@ itself is not included — the client must already have it.
 ```
 
 The key file must contain a single PEM-encoded private key (RSA, ECDSA,
-Ed25519{{% since "v1.12.1" %}} or ML-DSA{{% /since %}}).
+Ed25519{{% since "v1.13.0" %}} or ML-DSA{{% /since %}}).
 
-{{% since "v1.12.1" %}}
+{{% since "v1.13.0" %}}
 ### ML-DSA Keys
 
 Ghostunnel accepts ML-DSA (FIPS 204) keys and certificates in the PEM and
@@ -153,7 +153,7 @@ openssl pkcs12 -export \
 
 See the [openssl-pkcs12][openssl-pkcs12] man page for all options.
 
-{{% since "v1.12.1" %}}
+{{% since "v1.13.0" %}}
 PKCS#12 keystores may hold ML-DSA keys, but only in the seed-only encoding
 (see [ML-DSA Keys](#ml-dsa-keys)): the PKCS#12 library Ghostunnel uses decodes
 keys with Go's `crypto/x509` before Ghostunnel sees them, so the conversion it
@@ -181,7 +181,7 @@ ghostunnel server \
     --allow-cn client
 ```
 
-{{% since "v1.12.1" %}}
+{{% since "v1.13.0" %}}
 JCEKS keystores with post-quantum (ML-DSA) keys are not supported. Use PEM
 files or a PKCS#12 keystore for ML-DSA identities.
 {{% /since %}}
@@ -194,7 +194,7 @@ keytool -importkeystore \
     -destkeystore server.p12 -deststoretype PKCS12
 ```
 
-{{% since "v1.12.1" %}}
+{{% since "v1.13.0" %}}
 ## Multiple Certificates
 
 The identity flags may be repeated to serve several certificates, in order of

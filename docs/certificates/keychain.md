@@ -152,7 +152,7 @@ When both flags are specified, Ghostunnel selects certificates where both
 attributes match (logical AND). If multiple certificates match, the one with
 the latest expiration date (NotAfter) is used.
 
-{{% since "v1.12.1" %}}
+{{% since "v1.13.0" %}}
 The selected identity must have an RSA or ECDSA key, the key types the macOS
 and Windows signers support. An identity with a post-quantum (ML-DSA) or
 Ed25519 key is refused when it is loaded, at startup or on reload, instead of
