@@ -103,7 +103,11 @@ go tool cover -html coverage/all.profile
 Ghostunnel relies heavily on integration tests written in Python that
 run checks on a live instance. If you are adding new features or changing
 existing behavior, please add/update the integration tests in the `tests/`
-directory accordingly. The tests use the `tests/common.py` helper module.
+directory accordingly. The tests use the `tests/common.py` helper module
+(certificate issuing and inspection helpers live in `tests/crypto.py` and are
+re-exported by `common`). ML-DSA certificates, keys and keystores are checked
+in under `tests/testdata/mldsa/`; `copy_mldsa_fixtures()` copies them into a
+test's working directory.
 
 ### Prerequisites
 

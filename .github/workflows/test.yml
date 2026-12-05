@@ -33,7 +33,7 @@ jobs:
     name: Tests
     strategy:
       matrix:
-        os: [ubuntu-22.04, ubuntu-24.04, macos-latest, windows-latest]
+        os: [ubuntu-22.04, ubuntu-24.04, ubuntu-26.04, macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - name: Checkout
@@ -47,10 +47,16 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@v7
         with:
-          python-version: '3.11.x'
+          python-version: '3.14.x'
       - name: Install test dependencies (Linux)
         if: contains(matrix.os, 'ubuntu')
         run: sudo apt-get update && sudo apt-get install -y default-jre-headless
+      - name: Show Python OpenSSL version
+        # The ML-DSA tests need Python's ssl module linked against OpenSSL
+        # 3.5+, which Python 3.14 bundles on macOS and Windows and ubuntu-26.04
+        # provides as the system library; on older Ubuntu images those tests
+        # skip themselves (test-docker covers them on Linux too).
+        run: python -c "import ssl; print('Python ssl module:', ssl.OPENSSL_VERSION)"
       - name: Run tests
         run: go tool mage -v test:all
       - name: Codecov upload
