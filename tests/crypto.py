@@ -1,7 +1,7 @@
 """Certificate and key helpers for the ghostunnel integration tests.
 
-RootCert issues a throwaway CA and leaf certificates (ECDSA, RSA or Ed25519)
-in the current directory; the other helpers inspect certificates
+RootCert issues a throwaway CA and leaf certificates (ECDSA, RSA, Ed25519 or
+ML-DSA-65) in the current directory; the other helpers inspect certificates
 and keystores. Everything here is re-exported by common, so tests keep doing
 ``from common import RootCert, ...``.
 """
@@ -13,6 +13,7 @@ import hashlib
 import os
 import platform
 import shutil
+import ssl
 import sys
 
 _IS_WINDOWS = platform.system() == 'Windows'
@@ -22,10 +23,58 @@ def print_ok(msg):
     print("\033[92m{0}\033[0m".format(msg))
 
 
+_MLDSA_FIXTURES = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'testdata', 'mldsa')
+
+
+def check_mldsa_support():
+    """Skip the test (exit 2) unless the Python ssl module can use ML-DSA
+    certificates (OpenSSL 3.5+)."""
+    if ssl.OPENSSL_VERSION_INFO[:2] < (3, 5):
+        print("Python ssl module is linked against {0}, ML-DSA needs OpenSSL 3.5+".format(
+            ssl.OPENSSL_VERSION), file=sys.stderr)
+        sys.exit(2)
+
+
+def copy_mldsa_fixtures():
+    """Copy the checked-in ML-DSA-65 certificates and keys into the current
+    directory: the root pqroot.crt, and the identities pqserver and pqclient as
+    .crt, .key, .p12 and .jceks, plus -seed-priv.{key,p12,jceks} with the key
+    in OpenSSL's default encoding. The keystore password is 'changeit'. See
+    tests/testdata/mldsa/README.md."""
+    for name in os.listdir(_MLDSA_FIXTURES):
+        if name != 'README.md':
+            shutil.copyfile(os.path.join(_MLDSA_FIXTURES, name), name)
+
+
+def cert_public_key_algorithm(der):
+    """Return 'ML-DSA', 'ECDSA', 'RSA' or 'Ed25519' for a DER certificate.
+
+    Used to check which certificate a peer served (e.g. with several
+    certificates configured)."""
+    text = check_output(['openssl', 'x509', '-inform', 'DER', '-noout', '-text'],
+                        input=der, stderr=DEVNULL).decode('utf-8', 'replace')
+    for line in text.splitlines():
+        line = line.strip()
+        if line.startswith('Public Key Algorithm:'):
+            alg = line.split(':', 1)[1].strip()
+            # An openssl CLI older than 3.5 prints the ML-DSA OIDs.
+            if alg.startswith('ML-DSA') or alg.startswith('2.16.840.1.101.3.4.3.'):
+                return 'ML-DSA'
+            if alg == 'id-ecPublicKey':
+                return 'ECDSA'
+            if alg == 'rsaEncryption':
+                return 'RSA'
+            if alg == 'ED25519':
+                return 'Ed25519'
+            return alg
+    raise ValueError("unable to determine public key algorithm")
+
+
 class RootCert:
     """Helper class to create root + signed certs.
 
-    algorithm is one of 'ecdsa' (default), 'rsa' or 'ed25519'."""
+    algorithm is one of 'ecdsa' (default), 'rsa' or 'ed25519'. For ML-DSA,
+    use copy_mldsa_fixtures()."""
     _KEYGEN = {
         'ecdsa':   'openssl ecparam -name prime256v1 -genkey -noout -out {0}.key',
         'rsa':     'openssl genrsa -out {0}.key 2048',

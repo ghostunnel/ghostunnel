@@ -25,7 +25,8 @@ IS_WINDOWS = platform.system() == 'Windows'
 # Certificate issuing and inspection live in crypto.py; re-exported here so
 # tests keep importing everything from common.
 from crypto import (  # noqa: E402,F401
-    RootCert, check_ed25519_support, check_keytool, convert_p12_to_jceks,
+    RootCert, cert_public_key_algorithm, check_ed25519_support, check_keytool,
+    check_mldsa_support, convert_p12_to_jceks, copy_mldsa_fixtures,
     get_spki_pin, print_ok,
 )
 TIMEOUT = int(os.environ.get('GHOSTUNNEL_TEST_TIMEOUT', '10'))
