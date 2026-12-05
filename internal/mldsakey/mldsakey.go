@@ -27,9 +27,7 @@
 package mldsakey
 
 import (
-	"bytes"
 	"crypto/mldsa"
-	"crypto/sha3"
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/asn1"
@@ -64,9 +62,8 @@ type mldsaSeedAndExpandedKey struct {
 
 // Normalize returns der unchanged unless it is an ML-DSA PKCS#8 private key
 // in the seed-and-expanded encoding, which it converts to the seed-only
-// encoding. The seed is authoritative; the expanded key must belong to the
-// same public key, so that a key whose two halves disagree is rejected instead
-// of silently trusted. An ML-DSA key that holds only the expanded key returns
+// encoding. The seed is used and the expanded key is ignored, as go-pkcs12
+// does for PKCS#12 keystores. An ML-DSA key that holds only the expanded key returns
 // an error wrapping ErrExpandedOnly. Anything else, including input that is
 // not PKCS#8, is returned unchanged for crypto/x509 to accept or reject.
 func Normalize(der []byte) ([]byte, error) {
@@ -104,19 +101,5 @@ func Normalize(der []byte) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("invalid %s private key: %w", params, err)
 	}
-	if !expandedKeyMatches(both.ExpandedKey, key.PublicKey().Bytes()) {
-		return nil, fmt.Errorf("invalid %s private key: seed and expanded key do not match", params)
-	}
 	return x509.MarshalPKCS8PrivateKey(key)
-}
-
-// expandedKeyMatches reports whether an expanded ML-DSA private key belongs to
-// the public key pub. FIPS 204 encodes the expanded key as
-// rho (32) || K (32) || tr (64) || s1 || s2 || t0, where rho is also the first
-// 32 bytes of the public key and tr = SHAKE256(pub, 64). Checking both binds
-// the expanded key to pub without re-implementing key expansion.
-func expandedKeyMatches(expanded, pub []byte) bool {
-	return len(expanded) >= 128 &&
-		bytes.Equal(expanded[:32], pub[:32]) &&
-		bytes.Equal(expanded[64:128], sha3.SumSHAKE256(pub, 64))
 }

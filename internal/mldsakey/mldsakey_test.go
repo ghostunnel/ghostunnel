@@ -70,27 +70,6 @@ func TestNormalizeSeedPriv(t *testing.T) {
 	assert.Equal(t, both.Seed, key.(*mldsa.PrivateKey).Bytes(), "the seed must be carried over")
 }
 
-func TestNormalizeMismatchedHalves(t *testing.T) {
-	_, info, both := seedPriv(t)
-
-	wrongRho := both
-	wrongRho.ExpandedKey = append([]byte(nil), both.ExpandedKey...)
-	wrongRho.ExpandedKey[0] ^= 0xff
-	_, err := Normalize(withPrivateKey(t, info, wrongRho))
-	assert.ErrorContains(t, err, "seed and expanded key do not match")
-
-	wrongTr := both
-	wrongTr.ExpandedKey = append([]byte(nil), both.ExpandedKey...)
-	wrongTr.ExpandedKey[64] ^= 0xff
-	_, err = Normalize(withPrivateKey(t, info, wrongTr))
-	assert.ErrorContains(t, err, "seed and expanded key do not match")
-
-	shortSeed := both
-	shortSeed.Seed = both.Seed[:16]
-	_, err = Normalize(withPrivateKey(t, info, shortSeed))
-	assert.Error(t, err)
-}
-
 func TestNormalizeExpandedOnly(t *testing.T) {
 	_, info, both := seedPriv(t)
 	_, err := Normalize(withPrivateKey(t, info, both.ExpandedKey))

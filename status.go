@@ -56,18 +56,6 @@ type statusHandler struct {
 	stopping  bool
 	// Last time we reloaded
 	lastReload time.Time
-	// tls describes the post-quantum settings.
-	tls statusTLS
-}
-
-// statusTLS reports the TLS settings that decide how much of the traffic is
-// post-quantum protected, so that a fleet can be audited from its status
-// endpoints.
-type statusTLS struct {
-	// RequirePQKeyExchange and RequirePQAuth mirror --require-pq-kex and
-	// --require-pq-auth.
-	RequirePQKeyExchange bool `json:"require_pq_kex"`
-	RequirePQAuth        bool `json:"require_pq_auth"`
 }
 
 type statusResponse struct {
@@ -84,16 +72,6 @@ type statusResponse struct {
 	Message        string    `json:"message"`
 	Revision       string    `json:"revision"`
 	Compiler       string    `json:"compiler"`
-	TLS            statusTLS `json:"tls"`
-}
-
-// newStatusTLS describes the post-quantum settings from the flags, which were
-// validated at startup.
-func newStatusTLS() statusTLS {
-	return statusTLS{
-		RequirePQKeyExchange: *requirePQKeyExchange,
-		RequirePQAuth:        *requirePQAuth,
-	}
 }
 
 func newStatusHandler(dial proxy.DialFunc, command, listenAddress, forwardAddress, statusTargetAddress string) *statusHandler {
@@ -114,7 +92,6 @@ func newStatusHandler(dial proxy.DialFunc, command, listenAddress, forwardAddres
 		reloading:           false,
 		stopping:            false,
 		lastReload:          time.Time{},
-		tls:                 newStatusTLS(),
 	}
 	return status
 }
@@ -201,7 +178,6 @@ func (s *statusHandler) status(ctx context.Context) statusResponse {
 
 	s.mu.Lock()
 	resp.LastReload = s.lastReload
-	resp.TLS = s.tls
 	resp.Ok = s.listening && resp.BackendOk
 	if s.stopping {
 		resp.Message = "stopping"

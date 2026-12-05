@@ -426,14 +426,3 @@ func TestReloadingNoOpAfterStopping(t *testing.T) {
 		t.Errorf("expected message %q after Reloading() during stop, got %q", "stopping", resp.Message)
 	}
 }
-
-func TestStatusReportsPostQuantumSettings(t *testing.T) {
-	origAuth, origKex := *requirePQAuth, *requirePQKeyExchange
-	defer func() { *requirePQAuth, *requirePQKeyExchange = origAuth, origKex }()
-
-	*requirePQAuth, *requirePQKeyExchange = true, false
-	resp := newStatusHandler(dummyDial, "", "", "", "").status(context.Background())
-	if want := (statusTLS{RequirePQAuth: true}); resp.TLS != want {
-		t.Errorf("TLS status = %+v, want %+v", resp.TLS, want)
-	}
-}

@@ -100,18 +100,6 @@ The `/_status` JSON response includes:
 
 If the backend check fails, the `/_status` endpoint returns HTTP 503.
 
-{{% since "v1.13.0" %}}
-### Post-Quantum Settings
-
-The `/_status` JSON response also has a `tls` object with the post-quantum
-settings:
-
-| Field | Description |
-|-------|-------------|
-| `require_pq_kex` | Whether `--require-pq-kex` is set |
-| `require_pq_auth` | Whether `--require-pq-auth` is set |
-{{% /since %}}
-
 ## Metric Names
 
 Ghostunnel exports the following base metrics:
