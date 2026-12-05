@@ -296,8 +296,8 @@ github.com/smallstep/pkcs7
 github.com/smallstep/pkcs7/internal/cryptobyte
 github.com/smallstep/pkcs7/internal/cryptobyte/asn1
 github.com/smallstep/pkcs7/internal/legacy/x509
-# github.com/spiffe/go-spiffe/v2 v2.9.0
-## explicit; go 1.24.0
+# github.com/spiffe/go-spiffe/v2 v2.10.0
+## explicit; go 1.26.0
 github.com/spiffe/go-spiffe/v2/bundle/jwtbundle
 github.com/spiffe/go-spiffe/v2/bundle/spiffebundle
 github.com/spiffe/go-spiffe/v2/bundle/x509bundle
@@ -306,6 +306,7 @@ github.com/spiffe/go-spiffe/v2/exp/svid/witsvid
 github.com/spiffe/go-spiffe/v2/internal/cryptoutil
 github.com/spiffe/go-spiffe/v2/internal/jwtutil
 github.com/spiffe/go-spiffe/v2/internal/pemutil
+github.com/spiffe/go-spiffe/v2/internal/slogutil
 github.com/spiffe/go-spiffe/v2/internal/x509util
 github.com/spiffe/go-spiffe/v2/logger
 github.com/spiffe/go-spiffe/v2/proto/spiffe/workload
@@ -532,7 +533,7 @@ google.golang.org/protobuf/types/known/timestamppb
 # kernel.org/pub/linux/libs/security/libcap/psx v1.2.78
 ## explicit; go 1.11
 kernel.org/pub/linux/libs/security/libcap/psx
-# software.sslmate.com/src/go-pkcs12 v0.7.4
-## explicit; go 1.19
+# software.sslmate.com/src/go-pkcs12 v0.8.0
+## explicit; go 1.26.0
 software.sslmate.com/src/go-pkcs12
 software.sslmate.com/src/go-pkcs12/internal/rc2
