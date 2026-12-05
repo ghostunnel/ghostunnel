@@ -509,16 +509,3 @@ func TestLabeledCounter(t *testing.T) {
 	assert.Contains(t, body, `ghostunnel_conn_key_exchange{group="X25519"} 1`)
 	assert.Contains(t, body, `ghostunnel_conn_peer_key_algorithm{algorithm="ML-DSA-65"} 1`)
 }
-
-func TestLegacyLabelValue(t *testing.T) {
-	assert.Equal(t, "X25519MLKEM768", legacyLabelValue("X25519MLKEM768"))
-	assert.Equal(t, "ML-DSA-65", legacyLabelValue("ML-DSA-65"))
-	assert.Equal(t, "a_b_c_d", legacyLabelValue("a.b c/d"), "dotted-name separators must be neutralized")
-}
-
-func TestNilLabeledCountersAreNoOps(t *testing.T) {
-	m := NilMetrics()
-	m.KeyExchangeCounter.Inc("X25519MLKEM768")
-	m.PeerKeyAlgorithmCounter.Inc("ML-DSA-65")
-	m.LocalKeyAlgorithmCounter.Inc("ML-DSA-65")
-}

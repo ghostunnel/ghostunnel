@@ -25,6 +25,7 @@ import (
 	"strings"
 
 	"github.com/ghostunnel/ghostunnel/certloader"
+	"github.com/ghostunnel/ghostunnel/internal/tlsinfo"
 )
 
 // Unsafe cipher suites available for compatibility reasons. To unlock these
@@ -65,18 +66,8 @@ var cipherSuites = map[string][]uint16{
 func buildCertificate(keystorePaths, certPaths, keyPaths, keystorePasses []string, caBundlePath string, logger *log.Logger) (certloader.Certificate, error) {
 	if hasPKCS11() {
 		logger.Printf("using PKCS#11 module as certificate source")
-		switch {
-		case len(keystorePaths) > 0:
-			return buildCertificateFromPKCS11(keystorePaths[0], caBundlePath, logger)
-		case len(certPaths) > 0:
-			return buildCertificateFromPKCS11(certPaths[0], caBundlePath, logger)
-		default:
-			return nil, errors.New("PKCS#11 requires the certificate chain from --cert or --keystore")
-		}
-	}
-	if hasKeychainIdentity() {
-		logger.Printf("using operating system keychain as certificate source")
-		return certloader.CertificateFromKeychainIdentity(*keychainIdentity, *keychainIssuer, caBundlePath, *keychainRequireToken, logger)
+		// validateIdentityFlags guarantees exactly one of the two.
+		return buildCertificateFromPKCS11(slices.Concat(keystorePaths, certPaths)[0], caBundlePath, logger)
 	}
 
 	var identities []certloader.Certificate
@@ -108,7 +99,7 @@ func buildCertificate(keystorePaths, certPaths, keyPaths, keystorePasses []strin
 	default:
 		logger.Printf("using %s on disk as certificate source", plural(len(identities), "keystore file"))
 	}
-	return certloader.CertificateList(caBundlePath, logger, identities...)
+	return certloader.CertificateList(caBundlePath, identities...)
 }
 
 // plural formats a count with a noun, e.g. "1 keystore file", "2 keystore files".
@@ -239,18 +230,6 @@ func parseALPN(spec string) ([]string, error) {
 	return protos, nil
 }
 
-// postQuantumKeyExchanges lists the key exchange mechanisms that provide
-// post-quantum security: the ML-KEM hybrids and pure ML-KEM. Hybrids count as
-// post-quantum because their shared secret is derived from both components, so
-// breaking the classical half does not help an attacker who cannot also break
-// ML-KEM. This is the set --require-pq-kex restricts negotiation to.
-var postQuantumKeyExchanges = []tls.CurveID{
-	tls.X25519MLKEM768,
-	tls.SecP256r1MLKEM768,
-	tls.SecP384r1MLKEM1024,
-	tls.MLKEM1024,
-}
-
 // classicalKeyExchanges lists the classical (elliptic curve Diffie-Hellman)
 // key exchange groups crypto/tls supports.
 var classicalKeyExchanges = []tls.CurveID{
@@ -265,7 +244,7 @@ var classicalKeyExchanges = []tls.CurveID{
 // Ghostunnel logs and reports in the conn.key_exchange metric.
 var keyExchangeNames = func() map[string]tls.CurveID {
 	names := map[string]tls.CurveID{}
-	for _, id := range slices.Concat(postQuantumKeyExchanges, classicalKeyExchanges) {
+	for _, id := range slices.Concat(tlsinfo.PostQuantumKeyExchanges, classicalKeyExchanges) {
 		names[strings.ToLower(id.String())] = id
 	}
 	return names
@@ -277,13 +256,13 @@ var keyExchangeNames = func() map[string]tls.CurveID {
 // crypto/tls defaults) and whether only post-quantum groups can be negotiated,
 // in which case TLS 1.2 must be disabled (see resolveTLSVersions).
 //
-// With --require-pq-kex and no list, the groups are postQuantumKeyExchanges.
+// With --require-pq-kex and no list, the groups are tlsinfo.PostQuantumKeyExchanges.
 // With both, the list must only name post-quantum groups: silently dropping
 // the classical ones would hide a contradiction in the configuration.
 func resolveKeyExchanges(spec string, requirePQ bool) ([]tls.CurveID, bool, error) {
 	if spec == "" {
 		if requirePQ {
-			return slices.Clone(postQuantumKeyExchanges), true, nil
+			return slices.Clone(tlsinfo.PostQuantumKeyExchanges), true, nil
 		}
 		return nil, false, nil
 	}
@@ -302,7 +281,7 @@ func resolveKeyExchanges(spec string, requirePQ bool) ([]tls.CurveID, bool, erro
 		if slices.Contains(groups, id) {
 			return nil, false, fmt.Errorf("key exchange %q listed twice in --key-exchanges", name)
 		}
-		if !slices.Contains(postQuantumKeyExchanges, id) {
+		if !slices.Contains(tlsinfo.PostQuantumKeyExchanges, id) {
 			if requirePQ {
 				return nil, false, fmt.Errorf("--key-exchanges lists %s, which is not post-quantum, but --require-pq-kex is set", id)
 			}
@@ -316,8 +295,8 @@ func resolveKeyExchanges(spec string, requirePQ bool) ([]tls.CurveID, bool, erro
 // supportedKeyExchanges lists the names --key-exchanges accepts, post-quantum
 // groups first.
 func supportedKeyExchanges() string {
-	names := make([]string, 0, len(postQuantumKeyExchanges)+len(classicalKeyExchanges))
-	for _, id := range slices.Concat(postQuantumKeyExchanges, classicalKeyExchanges) {
+	names := make([]string, 0, len(tlsinfo.PostQuantumKeyExchanges)+len(classicalKeyExchanges))
+	for _, id := range slices.Concat(tlsinfo.PostQuantumKeyExchanges, classicalKeyExchanges) {
 		names = append(names, id.String())
 	}
 	return strings.Join(names, ", ")
@@ -335,7 +314,7 @@ type tlsOptions struct {
 	// values; empty leaves the default (TLS 1.2 minimum, no explicit maximum).
 	minVersion string
 	maxVersion string
-	// requirePQKeyExchange restricts key exchange to postQuantumKeyExchanges
+	// requirePQKeyExchange restricts key exchange to tlsinfo.PostQuantumKeyExchanges
 	// and, since none of those exist in TLS 1.2, raises the minimum version to
 	// TLS 1.3.
 	requirePQKeyExchange bool

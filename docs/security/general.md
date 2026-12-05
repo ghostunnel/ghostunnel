@@ -99,8 +99,7 @@ The requirement holds for every TLS connection Ghostunnel accepts or makes:
 
 With `--auto-acme-cert`, the ACME TLS-ALPN-01 challenge is answered on the
 tunnel listener, so it is covered too. The validators of the ACME CA must then
-support ML-KEM, or the certificate is never issued. Ghostunnel logs a warning
-at startup for this combination.
+support ML-KEM, or the certificate is never issued.
 
 The flag does not apply to connections that libraries make on their own:
 
@@ -213,11 +212,9 @@ Before you turn it on, check two things:
   peer that has a classical certificate may send it, and Ghostunnel then
   rejects it with an `unauthorized` error.
 
-Ghostunnel also warns at startup if none of its own certificates has an ML-DSA
-key. With `--require-pq-auth`, this means peers that require post-quantum
-authentication will reject Ghostunnel. With `--require-pq-kex` or a
-post-quantum-only `--key-exchanges`, the warning points out that
-authentication is still classical.
+The flag only checks the peer. Ghostunnel's own certificate may still be
+classical; the status endpoint shows the key algorithm of each certificate it
+serves.
 
 To migrate one peer at a time, serve an ML-DSA certificate to peers that
 support it and a classical one to the rest. List both identities with

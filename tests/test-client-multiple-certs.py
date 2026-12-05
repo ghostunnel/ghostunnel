@@ -4,10 +4,10 @@
 Tests repeated --cert/--key in client mode: two client identities are listed,
 an ML-DSA one first and an ECDSA one second. A TLS 1.3 backend receives the
 first certificate; a backend limited to TLS 1.2 receives the second.
-Requires an ML-DSA capable certificate issuer and OpenSSL 3.5+ in Python.
+Requires OpenSSL 3.5+ in Python.
 """
 
-from common import LOCALHOST, RootCert, STATUS_PORT, SocketPair, TcpClient, TlsServer, check_mldsa_support, print_ok, run_ghostunnel, terminate, LISTEN_PORT, TARGET_PORT
+from common import LOCALHOST, RootCert, STATUS_PORT, SocketPair, TcpClient, TlsServer, check_mldsa_support, copy_mldsa_fixtures, print_ok, run_ghostunnel, terminate, LISTEN_PORT, TARGET_PORT
 import os
 import ssl
 
@@ -15,8 +15,7 @@ ghostunnel = None
 try:
     check_mldsa_support()
 
-    pq_root = RootCert('pqroot', algorithm='mldsa65')
-    pq_root.create_signed_cert('pqclient', p12_password=None)
+    copy_mldsa_fixtures()
     classical_root = RootCert('root')
     classical_root.create_signed_cert('server', p12_password=None)
     classical_root.create_signed_cert('client', p12_password=None)

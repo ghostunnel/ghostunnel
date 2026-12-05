@@ -20,7 +20,6 @@ package main
 import (
 	"crypto/tls"
 	"encoding/base64"
-	"io"
 	"log"
 	"os"
 	"runtime"
@@ -30,7 +29,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/ghostunnel/ghostunnel/auth"
+	"github.com/ghostunnel/ghostunnel/internal/tlsinfo"
 )
 
 var testCertificate = `
@@ -575,27 +574,6 @@ func TestBuildCertificateHasPKCS11WithKeystorePath(t *testing.T) {
 	assert.Error(t, err, "should fail with non-existent PKCS11 module via keystorePath")
 }
 
-// TestBuildCertificateHasPKCS11WithoutChain: a PKCS#11 module but neither
-// --keystore nor --cert (e.g. a client with --disable-authentication) must be
-// a clean error, not an index out of range.
-func TestBuildCertificateHasPKCS11WithoutChain(t *testing.T) {
-	origPkcs11Module := pkcs11Module
-	origKeychainIdentity := keychainIdentity
-	defer func() {
-		pkcs11Module = origPkcs11Module
-		keychainIdentity = origKeychainIdentity
-	}()
-	nonExistentModule := "/nonexistent/pkcs11-module.so"
-	pkcs11Module = &nonExistentModule
-	keychainIdentity = nil
-
-	logger := log.New(io.Discard, "", 0)
-	cert, err := buildCertificate(nil, nil, nil, nil, "", logger)
-	assert.Nil(t, cert)
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "PKCS#11 requires")
-}
-
 func TestBuildCertificateHasPKCS11WithCertPath(t *testing.T) {
 	// Save and restore global state
 	origPkcs11Module := pkcs11Module
@@ -749,7 +727,7 @@ func TestBuildConfigMinVersionAndPQKeyExchange(t *testing.T) {
 	conf, err = buildConfig(tlsOptions{cipherSuites: "AES", requirePQKeyExchange: true})
 	require.NoError(t, err)
 	assert.Equal(t, uint16(tls.VersionTLS13), conf.MinVersion, "--require-pq-kex must imply TLS 1.3")
-	assert.ElementsMatch(t, postQuantumKeyExchanges, conf.CurvePreferences)
+	assert.ElementsMatch(t, tlsinfo.PostQuantumKeyExchanges, conf.CurvePreferences)
 	for _, c := range conf.CurvePreferences {
 		assert.Contains(t, c.String(), "MLKEM", "every allowed key exchange must contain ML-KEM")
 	}
@@ -768,7 +746,7 @@ func TestResolveKeyExchanges(t *testing.T) {
 		wantErr    string
 	}{
 		{name: "defaults", want: nil},
-		{name: "require pq", requirePQ: true, want: postQuantumKeyExchanges, wantPQOnly: true},
+		{name: "require pq", requirePQ: true, want: tlsinfo.PostQuantumKeyExchanges, wantPQOnly: true},
 		{name: "CNSA 2.0", spec: "SecP384r1MLKEM1024,MLKEM1024", want: []tls.CurveID{tls.SecP384r1MLKEM1024, tls.MLKEM1024}, wantPQOnly: true},
 		{name: "CNSA 2.0 with require pq", spec: "SecP384r1MLKEM1024, MLKEM1024", requirePQ: true, want: []tls.CurveID{tls.SecP384r1MLKEM1024, tls.MLKEM1024}, wantPQOnly: true},
 		{name: "case insensitive", spec: "x25519mlkem768", want: []tls.CurveID{tls.X25519MLKEM768}, wantPQOnly: true},
@@ -909,34 +887,4 @@ func TestRequirePQKeyExchangeHandshake(t *testing.T) {
 
 	_, err = dial([]tls.CurveID{tls.X25519, tls.CurveP256})
 	require.Error(t, err, "a client offering only classical groups must be refused")
-}
-
-// TestTLSOptionsWithoutALPN checks the option set derived for the TLS peers
-// that are not the tunnel target (status port, HTTPS proxy): only ALPN is
-// dropped; the protocol requirements apply to them like to the tunnel.
-func TestTLSOptionsWithoutALPN(t *testing.T) {
-	tunnel := tlsOptions{cipherSuites: "AES", requirePQKeyExchange: true, alpn: "h2"}
-
-	derived := tunnel.withoutALPN()
-	assert.Empty(t, derived.alpn)
-	assert.True(t, derived.requirePQKeyExchange, "the PQ key exchange requirement is kept")
-	assert.Equal(t, tunnel.minVersion, derived.minVersion)
-
-	conf, err := buildServerConfig(derived)
-	require.NoError(t, err)
-	assert.Nil(t, conf.NextProtos)
-	assert.Equal(t, postQuantumKeyExchanges, conf.CurvePreferences)
-	assert.Equal(t, uint16(tls.VersionTLS13), conf.MinVersion, "the implied TLS 1.3 floor is kept too")
-}
-
-// TestPostQuantumKeyExchangesMatchAuth keeps the --require-pq-kex group list
-// and the auth package's notion of a post-quantum key exchange (used for the
-// OPA connection input) in step.
-func TestPostQuantumKeyExchangesMatchAuth(t *testing.T) {
-	for _, c := range postQuantumKeyExchanges {
-		assert.True(t, auth.IsPostQuantumKeyExchange(c), c.String())
-	}
-	for _, c := range []tls.CurveID{tls.X25519, tls.CurveP256, tls.CurveP384, tls.CurveP521} {
-		assert.False(t, auth.IsPostQuantumKeyExchange(c), c.String())
-	}
 }

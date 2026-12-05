@@ -25,30 +25,13 @@ import (
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/tls"
-	"crypto/x509"
-	"crypto/x509/pkix"
-	"math/big"
 	"testing"
-	"time"
 
+	"github.com/ghostunnel/ghostunnel/internal/testcerts"
 	proxyproto "github.com/pires/go-proxyproto"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
-
-// selfSignedDER returns a self-signed certificate for key.
-func selfSignedDER(t *testing.T, key crypto.Signer) []byte {
-	t.Helper()
-	tmpl := &x509.Certificate{
-		SerialNumber: big.NewInt(1),
-		Subject:      pkix.Name{CommonName: "frontend"},
-		NotBefore:    time.Now().Add(-time.Hour),
-		NotAfter:     time.Now().Add(time.Hour),
-	}
-	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, key.Public(), key)
-	require.NoError(t, err)
-	return der
-}
 
 func sslSubTLVs(t *testing.T, state *tls.ConnectionState, mode ProxyProtocolMode) map[proxyproto.PP2Type]string {
 	t.Helper()
@@ -89,7 +72,7 @@ func TestBuildSSLTLVLocalCertificateAlgorithms(t *testing.T) {
 				Version:          tls.VersionTLS13,
 				CipherSuite:      tls.TLS_AES_128_GCM_SHA256,
 				CurveID:          tls.X25519MLKEM768,
-				LocalCertificate: [][]byte{selfSignedDER(t, tc.key)},
+				LocalCertificate: testcerts.SelfSigned(t, tc.key).Certificate,
 			}
 			// Present in both modes: they describe Ghostunnel's own
 			// certificate, not the client.
@@ -120,8 +103,4 @@ func TestBuildSSLTLVNoLocalCertificate(t *testing.T) {
 			assert.NotContains(t, sub, proxyproto.PP2_SUBTYPE_SSL_KEY_ALG)
 		})
 	}
-}
-
-func TestOpenSSLSignatureAlgorithmNameFallback(t *testing.T) {
-	assert.Equal(t, x509.MD5WithRSA.String(), opensslSignatureAlgorithmName(x509.MD5WithRSA))
 }

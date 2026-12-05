@@ -152,17 +152,7 @@ func TestConnectionInput(t *testing.T) {
 	}, in)
 
 	in = ConnectionInput(tls.ConnectionState{Version: tls.VersionTLS12, CipherSuite: tls.TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256})
-	assert.Equal(t, "none", in["key_exchange"])
 	assert.Equal(t, false, in["post_quantum_key_exchange"])
 	assert.Equal(t, "none", in["peer_key_algorithm"])
 	assert.Equal(t, "none", in["peer_signature_algorithm"])
-}
-
-func TestIsPostQuantumKeyExchange(t *testing.T) {
-	for _, c := range []tls.CurveID{tls.X25519MLKEM768, tls.SecP256r1MLKEM768, tls.SecP384r1MLKEM1024, tls.MLKEM1024} {
-		assert.True(t, IsPostQuantumKeyExchange(c), c.String())
-	}
-	for _, c := range []tls.CurveID{0, tls.X25519, tls.CurveP256, tls.CurveP384, tls.CurveP521} {
-		assert.False(t, IsPostQuantumKeyExchange(c), c.String())
-	}
 }

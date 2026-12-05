@@ -15,10 +15,10 @@ Both connection logs must show TLS 1.3, ML-KEM-1024 and ML-DSA-65 keys at both
 ends. The server trusts a classical root too, as during a migration, and must
 still refuse a client with a classical certificate, and a client with an
 ML-DSA certificate that only offers a hybrid key exchange.
-Requires an ML-DSA capable certificate issuer and OpenSSL 3.5+ in Python.
+Requires OpenSSL 3.5+ in Python.
 """
 
-from common import LOCALHOST, RootCert, SocketPair, TcpClient, TcpServer, assert_connection_rejected, check_mldsa_support, get_free_port, make_keystore, print_ok, run_ghostunnel, terminate, wait_for_log, LISTEN_PORT, STATUS_PORT, TARGET_PORT
+from common import LOCALHOST, RootCert, SocketPair, TcpClient, TcpServer, assert_connection_rejected, check_mldsa_support, copy_mldsa_fixtures, get_free_port, print_ok, run_ghostunnel, terminate, wait_for_log, LISTEN_PORT, STATUS_PORT, TARGET_PORT
 from tempfile import mkstemp
 import os
 
@@ -38,11 +38,7 @@ client_log_fd, client_log = mkstemp(dir='.')
 try:
     check_mldsa_support()
 
-    pq_root = RootCert('pqroot', algorithm='mldsa65')
-    pq_root.create_signed_cert('server', p12_password=None)
-    pq_root.create_signed_cert('client', p12_password=None)
-    make_keystore('server', 'jceks', PASSWORD, chain=['pqroot'])
-    make_keystore('client', 'pkcs12', PASSWORD, chain=['pqroot'])
+    copy_mldsa_fixtures()
     classical_root = RootCert('root')
     classical_root.create_signed_cert('legacy', p12_password=None)
 
@@ -55,10 +51,10 @@ try:
     server = run_ghostunnel(['server',
                              '--listen={0}:{1}'.format(LOCALHOST, SERVER_LISTEN_PORT),
                              '--target={0}:{1}'.format(LOCALHOST, TARGET_PORT),
-                             '--keystore=server.jceks',
+                             '--keystore=pqserver.jceks',
                              '--storepass=' + PASSWORD,
                              '--cacert=roots.crt',
-                             '--allow-ou=client',
+                             '--allow-ou=pqclient',
                              '--allow-ou=legacy',
                              '--status={0}:{1}'.format(LOCALHOST, SERVER_STATUS_PORT)] + PQ_ONLY,
                             stdout=server_log_fd)
@@ -66,7 +62,7 @@ try:
     client = run_ghostunnel(['client',
                              '--listen={0}:{1}'.format(LOCALHOST, LISTEN_PORT),
                              '--target={0}:{1}'.format(LOCALHOST, SERVER_LISTEN_PORT),
-                             '--keystore=client.p12',
+                             '--keystore=pqclient.p12',
                              '--storepass=' + PASSWORD,
                              '--cacert=pqroot.crt',
                              '--status={0}:{1}'.format(LOCALHOST, STATUS_PORT)] + PQ_ONLY,
@@ -108,8 +104,8 @@ try:
     other = run_ghostunnel(['client',
                             '--listen={0}:{1}'.format(LOCALHOST, OTHER_LISTEN_PORT),
                             '--target={0}:{1}'.format(LOCALHOST, SERVER_LISTEN_PORT),
-                            '--cert=client.crt',
-                            '--key=client.key',
+                            '--cert=pqclient.crt',
+                            '--key=pqclient.key',
                             '--cacert=pqroot.crt',
                             '--key-exchanges=X25519MLKEM768',
                             '--status={0}:{1}'.format(LOCALHOST, OTHER_STATUS_PORT)])

@@ -22,17 +22,19 @@ import (
 	"log"
 	"testing"
 
+	"github.com/ghostunnel/ghostunnel/internal/testcerts"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
 func TestIdentities(t *testing.T) {
-	pq := newStaticCertificate(t, "pq", newMLDSACert(t))
-	classicalCert := newECDSACert(t)
+	pq := newStaticCertificate("pq", testcerts.SelfSigned(t, testcerts.MLDSAKey(t)))
+	classicalCert := testcerts.SelfSigned(t, testcerts.ECDSAKey(t))
 	classicalCert.Leaf = nil // parsed on demand
-	classical := newStaticCertificate(t, "classical", classicalCert)
+	classical := newStaticCertificate("classical", classicalCert)
 
-	list := newList(t, pq, classical)
+	list, err := CertificateList("", pq, classical)
+	require.NoError(t, err)
 	source := TLSConfigSourceFromCertificate(list, log.Default())
 
 	ids := Identities(source)
@@ -46,7 +48,7 @@ func TestIdentities(t *testing.T) {
 	require.NoError(t, err)
 	assert.Nil(t, Identities(TLSConfigSourceFromCertificate(noCert, log.Default())), "no certificate, no identities")
 	assert.Nil(t, Identities(&staticCertificate{}), "empty certificate")
-	assert.Nil(t, Identities(newStaticCertificate(t, "broken", tls.Certificate{Certificate: [][]byte{{0x30}}})), "unparseable leaf")
+	assert.Nil(t, Identities(newStaticCertificate("broken", tls.Certificate{Certificate: [][]byte{{0x30}}})), "unparseable leaf")
 	assert.Nil(t, Identities(struct{}{}), "unknown sources cannot tell")
 	assert.Nil(t, Identities(&spiffeTLSConfigSource{}), "SPIFFE before its first configuration")
 }

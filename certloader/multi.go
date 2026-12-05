@@ -21,7 +21,6 @@ import (
 	"crypto/x509"
 	"errors"
 	"fmt"
-	"log"
 	"strings"
 )
 
@@ -49,25 +48,21 @@ import (
 // and IdentityFromKeystore); the list loads the CA bundle once and serves it
 // for all of them.
 type certificateList struct {
-	certs  []Certificate
-	trust  trustBundle
-	logger *log.Logger
+	certs []Certificate
+	trust trustBundle
 }
 
 // CertificateList combines several identities, in order of preference, into
 // one reloadable Certificate that serves whichever the peer supports, and
 // loads the trust store from caBundlePath (the system pool if empty). See
-// certificateList for the selection rules. logger, if not nil, receives a line
-// per identity that rotated when a reload of several identities partially
-// fails (the caller only logs a fully successful reload).
-func CertificateList(caBundlePath string, logger *log.Logger, certs ...Certificate) (Certificate, error) {
+// certificateList for the selection rules.
+func CertificateList(caBundlePath string, certs ...Certificate) (Certificate, error) {
 	if len(certs) == 0 {
 		return nil, errors.New("no certificates given")
 	}
 	l := &certificateList{
-		certs:  certs,
-		trust:  trustBundle{caBundlePath: caBundlePath},
-		logger: logger,
+		certs: certs,
+		trust: trustBundle{caBundlePath: caBundlePath},
 	}
 	if err := l.trust.Reload(); err != nil {
 		return nil, err
@@ -78,55 +73,22 @@ func CertificateList(caBundlePath string, logger *log.Logger, certs ...Certifica
 // Reload reloads the trust store and then every identity. A broken CA bundle
 // stops the reload before any identity rotates, as a single identity always
 // behaved; a broken identity file never blocks the rotation of the others.
-// The identity errors are reported together on one line, each naming the
-// identity's position when there is more than one.
+// Each identity error names the identity's position when there is more than
+// one.
 func (l *certificateList) Reload() error {
 	if err := l.trust.Reload(); err != nil {
 		return err
 	}
 	var errs []error
-	var loaded []string
 	for i, cert := range l.certs {
 		err := cert.Reload()
-		if err == nil {
-			loaded = append(loaded, cert.GetIdentifier())
-			continue
-		}
-		if len(l.certs) > 1 {
+		if err != nil && len(l.certs) > 1 {
 			err = fmt.Errorf("reloading certificate %d of %d: %w", i+1, len(l.certs), err)
 		}
 		errs = append(errs, err)
 	}
-	if len(errs) == 0 {
-		return nil
-	}
-	// The caller reports the error instead of the usual "loaded certificate"
-	// line, so name the identities that did rotate.
-	if l.logger != nil {
-		for _, id := range loaded {
-			l.logger.Printf("loaded certificate: %s", id)
-		}
-	}
-	if len(errs) == 1 {
-		return errs[0]
-	}
-	return reloadErrors(errs)
+	return errors.Join(errs...)
 }
-
-// reloadErrors joins several reload errors on a single line, so that the
-// caller's log entry stays one line (errors.Join separates with newlines).
-type reloadErrors []error
-
-func (e reloadErrors) Error() string {
-	msgs := make([]string, len(e))
-	for i, err := range e {
-		msgs[i] = err.Error()
-	}
-	return strings.Join(msgs, "; ")
-}
-
-// Unwrap exposes the joined errors to errors.Is and errors.As.
-func (e reloadErrors) Unwrap() []error { return e }
 
 // GetIdentifier names all identities for logging, in preference order.
 func (l *certificateList) GetIdentifier() string {
@@ -177,7 +139,7 @@ func (l *certificateList) pick(check func(*tls.Certificate) error, get func(Cert
 				return first, nil
 			}
 		}
-		if cert != nil && len(cert.Certificate) > 0 && check(cert) == nil {
+		if check(cert) == nil {
 			return cert, nil
 		}
 	}

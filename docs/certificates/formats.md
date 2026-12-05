@@ -193,7 +193,7 @@ and `both`. It rejects `expandedkey`, because that key has no seed. Ghostunnel
 reports this at startup and asks you to create the key again with the seed.
 
 keytool from JDK 24 to 26 can also create ML-DSA keys, but it stores only the
-expanded key. Ghostunnel rejects those keys for the same reason. Create the
+expanded key. Ghostunnel rejects those keys too. Create the
 key again with a newer keytool, or use PEM files.
 {{% /since %}}
 

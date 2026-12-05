@@ -646,15 +646,7 @@ func (Test) build() error {
 	if runtime.GOOS == "windows" {
 		output += ".exe"
 	}
-	if err := sh.Run("go", "build", "-cover", "-covermode=count", "-coverpkg", coveredPackages, "-tags", "coverage", "-o", output, "."); err != nil {
-		return err
-	}
-	// Keystore writer used by the integration tests (see tests/mkkeystore).
-	helper := "ghostunnel-mkkeystore"
-	if runtime.GOOS == "windows" {
-		helper += ".exe"
-	}
-	return sh.Run("go", "build", "-o", helper, "./tests/mkkeystore")
+	return sh.Run("go", "build", "-cover", "-covermode=count", "-coverpkg", coveredPackages, "-tags", "coverage", "-o", output, ".")
 }
 
 // All runs both unit and integration tests, then merges coverage.

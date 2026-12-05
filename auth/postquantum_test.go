@@ -19,68 +19,30 @@ package auth
 
 import (
 	"crypto"
-	"crypto/ecdsa"
-	"crypto/elliptic"
-	"crypto/mldsa"
-	"crypto/rand"
 	"crypto/sha256"
 	"crypto/x509"
-	"crypto/x509/pkix"
-	"math/big"
 	"testing"
 
+	"github.com/ghostunnel/ghostunnel/internal/testcerts"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
-// pqTestKey generates a signing key of the requested kind for chain tests.
-func pqTestKey(t *testing.T, kind string) crypto.Signer {
-	t.Helper()
-	switch kind {
-	case "mldsa":
-		key, err := mldsa.GenerateKey(mldsa.MLDSA44())
-		require.NoError(t, err)
-		return key
-	case "ecdsa":
-		key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-		require.NoError(t, err)
-		return key
-	default:
-		t.Fatalf("unknown key kind %q", kind)
-		return nil
-	}
-}
-
 // pqTestChain builds a two-certificate chain (leaf, root) where the root key
-// is of rootKind and the leaf key is of leafKind. The leaf is signed by the
-// root, so its signature algorithm follows the root's key type.
+// is of rootKind and the leaf key is of leafKind ("mldsa" or "ecdsa"). The
+// leaf is signed by the root, so its signature algorithm follows the root's
+// key type.
 func pqTestChain(t *testing.T, leafKind, rootKind string) []*x509.Certificate {
 	t.Helper()
-	rootKey := pqTestKey(t, rootKind)
-	rootTmpl := &x509.Certificate{
-		SerialNumber:          big.NewInt(1),
-		Subject:               pkix.Name{CommonName: "root-" + rootKind},
-		IsCA:                  true,
-		BasicConstraintsValid: true,
-		KeyUsage:              x509.KeyUsageCertSign,
+	key := func(kind string) crypto.Signer {
+		if kind == "mldsa" {
+			return testcerts.MLDSAKey(t)
+		}
+		return testcerts.ECDSAKey(t)
 	}
-	rootDER, err := x509.CreateCertificate(rand.Reader, rootTmpl, rootTmpl, rootKey.Public(), rootKey)
-	require.NoError(t, err)
-	root, err := x509.ParseCertificate(rootDER)
-	require.NoError(t, err)
-
-	leafKey := pqTestKey(t, leafKind)
-	leafTmpl := &x509.Certificate{
-		SerialNumber: big.NewInt(2),
-		Subject:      pkix.Name{CommonName: "gopher", OrganizationalUnit: []string{"circle"}},
-		KeyUsage:     x509.KeyUsageDigitalSignature,
-	}
-	leafDER, err := x509.CreateCertificate(rand.Reader, leafTmpl, root, leafKey.Public(), rootKey)
-	require.NoError(t, err)
-	leaf, err := x509.ParseCertificate(leafDER)
-	require.NoError(t, err)
-
-	return []*x509.Certificate{leaf, root}
+	root := testcerts.SelfSigned(t, key(rootKind), "root")
+	leaf := testcerts.Issue(t, root, key(leafKind), "gopher")
+	return []*x509.Certificate{leaf.Leaf, root.Leaf}
 }
 
 func TestVerifyPostQuantumChain(t *testing.T) {
@@ -150,7 +112,7 @@ func TestVerifyRequirePostQuantum(t *testing.T) {
 	assert.NoError(t, acl.VerifyPeerCertificateClient(nil, [][]*x509.Certificate{pq}))
 	assert.Error(t, acl.VerifyPeerCertificateClient(nil, [][]*x509.Certificate{classical}))
 
-	acl = ACL{AllowedOUs: []string{"circle"}, RequirePostQuantum: true}
+	acl = ACL{AllowedOUs: []string{"gopher"}, RequirePostQuantum: true}
 	assert.NoError(t, acl.VerifyPeerCertificateClient(nil, [][]*x509.Certificate{pq}))
 	assert.Error(t, acl.VerifyPeerCertificateClient(nil, [][]*x509.Certificate{classical}))
 }

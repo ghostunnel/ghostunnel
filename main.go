@@ -351,14 +351,6 @@ func validateTLSVersions() error {
 	return err
 }
 
-// postQuantumOnlyKeyExchange reports whether only post-quantum key exchange
-// can be negotiated, from --require-pq-kex or a --key-exchanges list of
-// post-quantum groups. The flags were validated at startup.
-func postQuantumOnlyKeyExchange() bool {
-	_, pqOnly, err := resolveKeyExchanges(*keyExchanges, *requirePQKeyExchange)
-	return err == nil && pqOnly
-}
-
 // validateStatusAddress enforces the supported shapes of --status: TLS may
 // only be served on TCP, so the http:// and https:// scheme prefixes are
 // rejected for unix/systemd/launchd listeners (which always serve plain HTTP).
@@ -469,32 +461,6 @@ func warnIfNoPostQuantumAnchor(caBundlePath, peer string) {
 		return
 	}
 	logger.Printf("warning: --require-pq-auth is set, but the CA bundle %q contains no ML-DSA certificate; every %s will be rejected until an ML-DSA root is added", caBundlePath, peer)
-}
-
-// warnIfClassicalIdentities logs a warning when post-quantum cryptography is
-// required but none of the certificates Ghostunnel serves (identities, from
-// certloader.Identities) has an ML-DSA key. With --require-pq-auth, peers that
-// require post-quantum authentication as well will reject Ghostunnel; with
-// post-quantum-only key exchange alone, the traffic is protected against
-// future decryption but authentication remains classical, which is easily
-// overlooked. Nothing is logged without identities: Ghostunnel then serves no
-// certificate (a client without one) or cannot tell (ACME, whose keys are
-// always classical, which the support matrix documents).
-func warnIfClassicalIdentities(identities []*x509.Certificate) {
-	if len(identities) == 0 {
-		return
-	}
-	for _, cert := range identities {
-		if cert.PublicKeyAlgorithm == x509.MLDSA {
-			return
-		}
-	}
-	switch {
-	case *requirePQAuth:
-		logger.Printf("warning: --require-pq-auth is set, but none of Ghostunnel's own certificates has an ML-DSA key; peers that also require post-quantum authentication will reject it")
-	case postQuantumOnlyKeyExchange():
-		logger.Printf("warning: post-quantum key exchange is required, but none of Ghostunnel's own certificates has an ML-DSA key, so authentication remains classical")
-	}
 }
 
 func validateServerAccessControl(hasAccessFlags, hasPinFlag, hasOPAFlags bool) error {
@@ -1136,7 +1102,6 @@ func serverListen(env *Environment, regoPolicy policy.Policy) error {
 		listener.Close()
 		return fmt.Errorf("unable to get server TLS config: %w", err)
 	}
-	warnIfClassicalIdentities(certloader.Identities(env.tlsConfigSource))
 
 	// crypto/tls skips VerifyPeerCertificate, and with it the ACL above, on a
 	// resumed connection. Bind sessions to the reload generation so that a
@@ -1420,7 +1385,6 @@ func clientBackendDialer(
 	if err != nil {
 		return nil, nil, nil, fmt.Errorf("unable to get client TLS config: %w", err)
 	}
-	warnIfClassicalIdentities(certloader.Identities(tlsConfigSource))
 	d := certloader.DialerWithCertificate(clientConfig, *connectTimeout, dialer)
 	return func(ctx context.Context) (net.Conn, error) {
 			return d.DialContext(ctx, network, address)
@@ -1527,11 +1491,6 @@ func getTLSConfigSource(disableAuth bool) (certloader.TLSConfigSource, error) {
 
 	if *serverAutoACMEFQDN != "" {
 		logger.Printf("using ACME server as certificate source")
-		if postQuantumOnlyKeyExchange() {
-			// The TLS-ALPN-01 challenge is answered on the tunnel listener's TLS
-			// config, so the CA's validators must be able to do ML-KEM.
-			logger.Printf("warning: post-quantum-only key exchange also applies to ACME TLS-ALPN-01 challenges; validation fails unless the CA's validators support ML-KEM key exchange")
-		}
 		acmeConfig := certloader.ACMEConfig{
 			FQDN:               *serverAutoACMEFQDN,
 			Email:              *serverAutoACMEEmail,

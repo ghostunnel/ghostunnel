@@ -23,7 +23,7 @@ import (
 	"crypto/mldsa"
 	"crypto/tls"
 	"crypto/x509"
-	"sync/atomic"
+	"slices"
 )
 
 // KeyAlgorithmName names the public key algorithm of cert: "RSA", "ECDSA",
@@ -42,15 +42,22 @@ func KeyAlgorithmName(cert *x509.Certificate) string {
 	return cert.PublicKeyAlgorithm.String()
 }
 
-// KeyExchangeName names the key exchange group negotiated on a connection.
-// crypto/tls reports a zero CurveID for the legacy RSA key exchange, which
-// Ghostunnel's cipher suite lists never enable; "none" keeps that case visible
-// should it ever occur.
-func KeyExchangeName(c tls.CurveID) string {
-	if c == 0 {
-		return "none"
-	}
-	return c.String()
+// PostQuantumKeyExchanges lists the key exchange groups that provide
+// post-quantum security: the ML-KEM hybrids and pure ML-KEM. Hybrids count as
+// post-quantum because their shared secret is derived from both components, so
+// breaking the classical half does not help an attacker who cannot also break
+// ML-KEM. This is the set --require-pq-kex restricts negotiation to.
+var PostQuantumKeyExchanges = []tls.CurveID{
+	tls.X25519MLKEM768,
+	tls.SecP256r1MLKEM768,
+	tls.SecP384r1MLKEM1024,
+	tls.MLKEM1024,
+}
+
+// IsPostQuantumKeyExchange reports whether the key exchange group c is one of
+// PostQuantumKeyExchanges.
+func IsPostQuantumKeyExchange(c tls.CurveID) bool {
+	return slices.Contains(PostQuantumKeyExchanges, c)
 }
 
 // PeerKeyAlgorithmName names the key algorithm of the peer's leaf certificate,
@@ -81,32 +88,16 @@ func LocalKeyAlgorithmName(state *tls.ConnectionState) string {
 	return KeyAlgorithmName(cert)
 }
 
-type parsedLeaf struct {
-	der  []byte
-	cert *x509.Certificate
-}
-
-// lastLocal caches the most recently parsed local leaf. Every connection
-// presents the same certificate until the next reload, and crypto/tls hands
-// out the very slice the certificate was loaded into, so a pointer comparison
-// almost always avoids parsing it again.
-var lastLocal atomic.Pointer[parsedLeaf]
-
 // LocalCertificate parses the leaf of the certificate chain Ghostunnel
 // presented on the connection, or returns nil if there was none (a resumed
 // session) or it cannot be parsed.
 func LocalCertificate(state *tls.ConnectionState) *x509.Certificate {
-	if len(state.LocalCertificate) == 0 || len(state.LocalCertificate[0]) == 0 {
+	if len(state.LocalCertificate) == 0 {
 		return nil
 	}
-	der := state.LocalCertificate[0]
-	if last := lastLocal.Load(); last != nil && len(last.der) == len(der) && &last.der[0] == &der[0] {
-		return last.cert
-	}
-	cert, err := x509.ParseCertificate(der)
+	cert, err := x509.ParseCertificate(state.LocalCertificate[0])
 	if err != nil {
 		return nil
 	}
-	lastLocal.Store(&parsedLeaf{der: der, cert: cert})
 	return cert
 }

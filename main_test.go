@@ -40,6 +40,7 @@ import (
 	"time"
 
 	"github.com/ghostunnel/ghostunnel/certloader"
+	"github.com/ghostunnel/ghostunnel/internal/tlsinfo"
 	"github.com/ghostunnel/ghostunnel/proxy"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -2076,7 +2077,7 @@ func TestNewMetricsPostClientHasTimeout(t *testing.T) {
 	require.NoError(t, err)
 	transport = client.Transport.(*http.Transport)
 	assert.Equal(t, uint16(tls.VersionTLS13), transport.TLSClientConfig.MinVersion, "--require-pq-kex implies TLS 1.3 for the metrics receiver too")
-	assert.Equal(t, postQuantumKeyExchanges, transport.TLSClientConfig.CurvePreferences)
+	assert.Equal(t, tlsinfo.PostQuantumKeyExchanges, transport.TLSClientConfig.CurvePreferences)
 }
 
 func TestClientProxyFlagValidation(t *testing.T) {

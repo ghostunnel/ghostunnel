@@ -205,3 +205,16 @@ func serializeChain(chain []*x509.Certificate) [][]byte {
 	}
 	return out
 }
+
+// checkKeychainKeyType rejects keychain identities whose key the certstore
+// signers cannot use. They sign RSA and ECDSA digests only; an ML-DSA (or
+// Ed25519) identity would load fine and then fail every handshake with an
+// opaque signing error, so it is refused up front instead.
+func checkKeychainKeyType(leaf *x509.Certificate) error {
+	switch leaf.PublicKeyAlgorithm {
+	case x509.RSA, x509.ECDSA:
+		return nil
+	default:
+		return fmt.Errorf("keychain identity %q has a %s key, but keychain identities only support RSA and ECDSA keys; use --cert/--key or --keystore for %s", leaf.Subject, leaf.PublicKeyAlgorithm, leaf.PublicKeyAlgorithm)
+	}
+}

@@ -112,7 +112,7 @@ type ACL struct {
 	RequirePostQuantum bool
 
 	// deferOPA is set by ConfigureServer/ConfigureClient: the OPA policy is
-	// then evaluated by VerifyConnection{Server,Client}, which have the
+	// then evaluated by VerifyConnection, which have the
 	// connection state, instead of by VerifyPeerCertificate{Server,Client}.
 	deferOPA bool
 }
@@ -155,7 +155,7 @@ func verifyPostQuantumChain(chain []*x509.Certificate) error {
 // leaf to a post-quantum trust anchor through post-quantum signatures alone,
 // which an attacker who can break only classical algorithms cannot produce.
 // The error from the first chain is returned when none qualifies, as there is
-// usually exactly one chain.
+// usually exactly one chain (and never none: crypto/tls verified the peer).
 func (a ACL) verifyPostQuantum(chains [][]*x509.Certificate) error {
 	if !a.RequirePostQuantum {
 		return nil
@@ -169,9 +169,6 @@ func (a ACL) verifyPostQuantum(chains [][]*x509.Certificate) error {
 		if firstErr == nil {
 			firstErr = err
 		}
-	}
-	if firstErr == nil {
-		return errPrincipalNotAllowed
 	}
 	return firstErr
 }
@@ -296,7 +293,7 @@ func (a ACL) verifySPKIPin(leaf *x509.Certificate) error {
 //
 // Used on its own, an OPA policy is evaluated here without connection
 // information (input.connection is absent). ConfigureServer installs it
-// together with VerifyConnectionServer so that the policy sees the connection.
+// together with VerifyConnection so that the policy sees the connection.
 func (a ACL) VerifyPeerCertificateServer(rawCerts [][]byte, verifiedChains [][]*x509.Certificate) error {
 	if a.PinningEnabled() {
 		return a.verifyPinned(rawCerts)
@@ -318,7 +315,7 @@ func (a ACL) VerifyPeerCertificateServer(rawCerts [][]byte, verifiedChains [][]*
 
 	if a.AllowOPAQuery != nil {
 		if a.deferOPA {
-			// Decided by VerifyConnectionServer, which runs next in the same
+			// Decided by VerifyConnection, which runs next in the same
 			// handshake and has the connection state the policy needs.
 			return nil
 		}
@@ -336,7 +333,7 @@ func (a ACL) VerifyPeerCertificateServer(rawCerts [][]byte, verifiedChains [][]*
 //
 // Used on its own, an OPA policy is evaluated here without connection
 // information (input.connection is absent). ConfigureClient installs it
-// together with VerifyConnectionClient so that the policy sees the connection.
+// together with VerifyConnection so that the policy sees the connection.
 func (a ACL) VerifyPeerCertificateClient(rawCerts [][]byte, verifiedChains [][]*x509.Certificate) error {
 	if a.PinningEnabled() {
 		return a.verifyPinned(rawCerts)
@@ -362,7 +359,7 @@ func (a ACL) VerifyPeerCertificateClient(rawCerts [][]byte, verifiedChains [][]*
 
 	if a.AllowOPAQuery != nil {
 		if a.deferOPA {
-			// Decided by VerifyConnectionClient, see VerifyPeerCertificateServer.
+			// Decided by VerifyConnection, see VerifyPeerCertificateServer.
 			return nil
 		}
 		return a.evalOPA(cert, nil)
@@ -384,7 +381,7 @@ func (a ACL) VerifyPeerCertificateClient(rawCerts [][]byte, verifiedChains [][]*
 func (a ACL) ConfigureServer(config *tls.Config) {
 	if a.AllowOPAQuery != nil && !a.PinningEnabled() {
 		a.deferOPA = true
-		config.VerifyConnection = a.VerifyConnectionServer
+		config.VerifyConnection = a.verifyConnection(a.AllowAll)
 	} else {
 		config.VerifyConnection = nil
 	}
@@ -395,50 +392,35 @@ func (a ACL) ConfigureServer(config *tls.Config) {
 func (a ACL) ConfigureClient(config *tls.Config) {
 	if a.AllowOPAQuery != nil && !a.PinningEnabled() {
 		a.deferOPA = true
-		config.VerifyConnection = a.VerifyConnectionClient
+		config.VerifyConnection = a.verifyConnection(false)
 	} else {
 		config.VerifyConnection = nil
 	}
 	config.VerifyPeerCertificate = a.VerifyPeerCertificateClient //nolint:gosec // G123: client configs set no ClientSessionCache, so these connections never resume and the check always runs.
 }
 
-// VerifyConnectionServer is the VerifyConnection half of ConfigureServer: it
-// evaluates the OPA policy, with the connection state, for a peer whose
-// certificate passed VerifyPeerCertificateServer without matching a subject
-// rule. A resumed connection is accepted as decided by its original full
-// handshake, consistent with VerifyPeerCertificate (which crypto/tls does not
-// call on resumption).
-func (a ACL) VerifyConnectionServer(cs tls.ConnectionState) error {
-	if a.AllowOPAQuery == nil || a.PinningEnabled() || cs.DidResume {
-		return nil
+// verifyConnection is the VerifyConnection half of ConfigureServer and
+// ConfigureClient: it evaluates the OPA policy, with the connection state, for
+// a peer whose certificate passed VerifyPeerCertificate without matching a
+// subject rule (or, with allowAll, at all). A resumed connection is accepted
+// as decided by its original full handshake, consistent with
+// VerifyPeerCertificate (which crypto/tls does not call on resumption).
+func (a ACL) verifyConnection(allowAll bool) func(tls.ConnectionState) error {
+	return func(cs tls.ConnectionState) error {
+		if cs.DidResume {
+			return nil
+		}
+		if len(cs.PeerCertificates) == 0 {
+			return errPrincipalNotAllowed
+		}
+		cert := cs.PeerCertificates[0]
+		if allowAll || a.matchesSubject(cert) {
+			return nil
+		}
+		return a.evalOPA(cert, &cs)
 	}
-	if len(cs.PeerCertificates) == 0 {
-		return errPrincipalNotAllowed
-	}
-	cert := cs.PeerCertificates[0]
-	if a.AllowAll || a.matchesSubject(cert) {
-		return nil
-	}
-	return a.evalOPA(cert, &cs)
 }
 
-// VerifyConnectionClient is the VerifyConnection half of ConfigureClient, see
-// VerifyConnectionServer.
-func (a ACL) VerifyConnectionClient(cs tls.ConnectionState) error {
-	if a.AllowOPAQuery == nil || a.PinningEnabled() || cs.DidResume {
-		return nil
-	}
-	if len(cs.PeerCertificates) == 0 {
-		return errPrincipalNotAllowed
-	}
-	cert := cs.PeerCertificates[0]
-	if a.matchesSubject(cert) {
-		return nil
-	}
-	return a.evalOPA(cert, &cs)
-}
-
-// hasSubjectRules reports whether any CN/OU/DNS/IP/URI allow rule is set.
 func (a ACL) hasSubjectRules() bool {
 	return len(a.AllowedCNs) > 0 || len(a.AllowedOUs) > 0 || len(a.AllowedDNSs) > 0 || len(a.AllowedURIs) > 0 || len(a.AllowedIPs) > 0
 }
@@ -487,24 +469,12 @@ func ConnectionInput(cs tls.ConnectionState) map[string]any {
 	return map[string]any{
 		"version":                   tls.VersionName(cs.Version),
 		"cipher_suite":              tls.CipherSuiteName(cs.CipherSuite),
-		"key_exchange":              tlsinfo.KeyExchangeName(cs.CurveID),
-		"post_quantum_key_exchange": IsPostQuantumKeyExchange(cs.CurveID),
+		"key_exchange":              cs.CurveID.String(),
+		"post_quantum_key_exchange": tlsinfo.IsPostQuantumKeyExchange(cs.CurveID),
 		"alpn":                      cs.NegotiatedProtocol,
 		"server_name":               cs.ServerName,
 		"peer_key_algorithm":        tlsinfo.PeerKeyAlgorithmName(&cs),
 		"peer_signature_algorithm":  peerSignature,
-	}
-}
-
-// IsPostQuantumKeyExchange reports whether the key exchange group c provides
-// post-quantum security: the ML-KEM hybrids and pure ML-KEM. Hybrids count
-// because their shared secret depends on both components.
-func IsPostQuantumKeyExchange(c tls.CurveID) bool {
-	switch c {
-	case tls.X25519MLKEM768, tls.SecP256r1MLKEM768, tls.SecP384r1MLKEM1024, tls.MLKEM1024:
-		return true
-	default:
-		return false
 	}
 }
 

@@ -506,7 +506,7 @@ func (p *Proxy) recordHandshake(client, backend net.Conn) {
 	if !ok {
 		return
 	}
-	p.metrics.KeyExchangeCounter.Inc(tlsinfo.KeyExchangeName(state.CurveID))
+	p.metrics.KeyExchangeCounter.Inc(state.CurveID.String())
 	p.metrics.PeerKeyAlgorithmCounter.Inc(tlsinfo.PeerKeyAlgorithmName(&state))
 	p.metrics.LocalKeyAlgorithmCounter.Inc(tlsinfo.LocalKeyAlgorithmName(&state))
 }

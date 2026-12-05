@@ -82,7 +82,7 @@ func handshakeString(a, b net.Conn) string {
 	}
 	return "[" + strings.Join([]string{
 		tls.VersionName(state.Version),
-		"key exchange " + tlsinfo.KeyExchangeName(state.CurveID),
+		"key exchange " + state.CurveID.String(),
 		"peer key " + tlsinfo.PeerKeyAlgorithmName(&state),
 		"local key " + tlsinfo.LocalKeyAlgorithmName(&state),
 	}, ", ") + "]"

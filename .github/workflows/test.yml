@@ -51,15 +51,12 @@ jobs:
       - name: Install test dependencies (Linux)
         if: contains(matrix.os, 'ubuntu')
         run: sudo apt-get update && sudo apt-get install -y default-jre-headless
-      - name: Install Python test dependencies
-        # cryptography issues the ML-DSA test certificates. The ML-DSA tests
-        # also need Python's ssl module linked against OpenSSL 3.5+, which
-        # Python 3.14 bundles on macOS and Windows and ubuntu-26.04 provides as
-        # the system library; on older Ubuntu images those tests skip
-        # themselves (test-docker covers them on Linux too).
-        run: |
-          python -m pip install --upgrade 'cryptography>=46'
-          python -c "import ssl; print('Python ssl module:', ssl.OPENSSL_VERSION)"
+      - name: Show Python OpenSSL version
+        # The ML-DSA tests need Python's ssl module linked against OpenSSL
+        # 3.5+, which Python 3.14 bundles on macOS and Windows and ubuntu-26.04
+        # provides as the system library; on older Ubuntu images those tests
+        # skip themselves (test-docker covers them on Linux too).
+        run: python -c "import ssl; print('Python ssl module:', ssl.OPENSSL_VERSION)"
       - name: Run tests
         run: go tool mage -v test:all
       - name: Codecov upload

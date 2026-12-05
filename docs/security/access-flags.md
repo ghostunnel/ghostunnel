@@ -369,7 +369,7 @@ connection as `input.connection`:
 |-------|---------|-------------|
 | `version` | `"TLS 1.3"` | Negotiated TLS version |
 | `cipher_suite` | `"TLS_AES_128_GCM_SHA256"` | Negotiated cipher suite (IANA name) |
-| `key_exchange` | `"X25519MLKEM768"` | Key exchange group, or `"none"` if there was none (not expected with Ghostunnel's cipher suites) |
+| `key_exchange` | `"X25519MLKEM768"` | Key exchange group |
 | `post_quantum_key_exchange` | `true` | Whether the key exchange is post-quantum: an ML-KEM hybrid or pure ML-KEM |
 | `alpn` | `"h2"` | Negotiated ALPN protocol, or `""` if none |
 | `server_name` | `"backend.example.com"` | Server name (SNI) sent by the client, or `""` if none. In client mode, this is the name Ghostunnel sent. |

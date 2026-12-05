@@ -5,10 +5,10 @@ Tests --require-pq-auth in server mode. The server trusts two
 roots, an ML-DSA one and an ECDSA one; a client with an all-ML-DSA chain is
 let through, a client with a classical chain is refused even though its
 certificate is otherwise valid and allowed by --allow-ou.
-Requires an ML-DSA capable certificate issuer and OpenSSL 3.5+ in Python.
+Requires OpenSSL 3.5+ in Python.
 """
 
-from common import LOCALHOST, RootCert, STATUS_PORT, SocketPair, TcpServer, TlsClient, assert_connection_rejected, check_mldsa_support, print_ok, run_ghostunnel, terminate, wait_for_log, LISTEN_PORT, TARGET_PORT
+from common import LOCALHOST, RootCert, STATUS_PORT, SocketPair, TcpServer, TlsClient, assert_connection_rejected, check_mldsa_support, copy_mldsa_fixtures, print_ok, run_ghostunnel, terminate, wait_for_log, LISTEN_PORT, TARGET_PORT
 from tempfile import mkstemp
 import os
 
@@ -17,9 +17,7 @@ log_fd, log_path = mkstemp(dir='.')
 try:
     check_mldsa_support()
 
-    pq_root = RootCert('pqroot', algorithm='mldsa65')
-    pq_root.create_signed_cert('server', p12_password=None)
-    pq_root.create_signed_cert('pqclient', p12_password=None)
+    copy_mldsa_fixtures()
     classical_root = RootCert('root')
     classical_root.create_signed_cert('client', p12_password=None)
 
@@ -32,8 +30,8 @@ try:
     ghostunnel = run_ghostunnel(['server',
                                  '--listen={0}:{1}'.format(LOCALHOST, LISTEN_PORT),
                                  '--target={0}:{1}'.format(LOCALHOST, TARGET_PORT),
-                                 '--cert=server.crt',
-                                 '--key=server.key',
+                                 '--cert=pqserver.crt',
+                                 '--key=pqserver.key',
                                  '--cacert=roots.crt',
                                  '--allow-ou=pqclient',
                                  '--allow-ou=client',

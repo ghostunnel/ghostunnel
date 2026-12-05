@@ -48,10 +48,6 @@ try:
     else:
         print_ok("skipping Python client check, ssl module is {0}".format(ssl.OPENSSL_VERSION))
 
-    # the server's own certificate is classical, which it points out
-    wait_for_log(log_path, "authentication remains classical")
-    print_ok("warned about the classical server certificate")
-
     # a ghostunnel client with ML-KEM disabled only offers classical groups
     classical_client = run_ghostunnel(['client',
                                        '--listen={0}:{1}'.format(LOCALHOST, CLIENT_LISTEN_PORT),
