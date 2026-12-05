@@ -121,9 +121,10 @@ Ghostunnel exports the following base metrics:
 All durations are in nanoseconds.
 
 {{% since "v1.13.0" %}}
-`conn.key_exchange` and `conn.peer_key_algorithm` are counted once per proxied connection, in both modes. They describe the TLS
-side of the connection. In server mode, this is the accepted connection. In
-client mode, it is the connection to the target. A label value only shows up after it has been seen once.
+`conn.key_exchange` and `conn.peer_key_algorithm` are counted once per proxied
+connection, in both modes. They describe the TLS side of the connection: the
+accepted connection in server mode, the connection to the target in client
+mode. A label value only shows up after it has been seen once.
 
 On the Prometheus endpoint, these are counters with a label:
 
