@@ -3,8 +3,8 @@
 """
 Tests --require-pq-kex in client mode: a backend offering a hybrid
 ML-KEM group is reached, a backend that only supports classical groups is
-refused. The classical-only backend is a ghostunnel server started with
---key-exchanges=X25519.
+refused. The classical-only backend is a ghostunnel server with ML-KEM
+disabled through GODEBUG.
 """
 
 from common import LOCALHOST, RootCert, STATUS_PORT, SocketPair, TcpClient, TcpServer, TlsServer, assert_connection_rejected, get_free_port, print_ok, run_ghostunnel, terminate, wait_for_metric, LISTEN_PORT, TARGET_PORT
@@ -28,8 +28,8 @@ try:
                                        '--keystore=server.p12',
                                        '--cacert=root.crt',
                                        '--allow-ou=client',
-                                       '--key-exchanges=X25519',
-                                       '--status={0}:{1}'.format(LOCALHOST, SERVER_STATUS_PORT)])
+                                       '--status={0}:{1}'.format(LOCALHOST, SERVER_STATUS_PORT)],
+                                      extra_env={'GODEBUG': 'tlsmlkem=0,tlssecpmlkem=0'})
 
     if ssl.OPENSSL_VERSION_INFO[:2] >= (3, 5):
         # against a modern backend (Python/OpenSSL 3.5+) the hybrid group is negotiated

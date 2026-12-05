@@ -68,9 +68,6 @@ type statusTLS struct {
 	// --require-pq-auth.
 	RequirePQKeyExchange bool `json:"require_pq_kex"`
 	RequirePQAuth        bool `json:"require_pq_auth"`
-	// KeyExchanges lists the enabled key exchange groups, or is omitted when
-	// the crypto/tls defaults apply.
-	KeyExchanges []string `json:"key_exchanges,omitempty"`
 }
 
 type statusResponse struct {
@@ -93,17 +90,10 @@ type statusResponse struct {
 // newStatusTLS describes the post-quantum settings from the flags, which were
 // validated at startup.
 func newStatusTLS() statusTLS {
-	out := statusTLS{
+	return statusTLS{
 		RequirePQKeyExchange: *requirePQKeyExchange,
 		RequirePQAuth:        *requirePQAuth,
 	}
-	groups, _, err := resolveKeyExchanges(*keyExchanges, *requirePQKeyExchange)
-	if err == nil {
-		for _, group := range groups {
-			out.KeyExchanges = append(out.KeyExchanges, group.String())
-		}
-	}
-	return out
 }
 
 func newStatusHandler(dial proxy.DialFunc, command, listenAddress, forwardAddress, statusTargetAddress string) *statusHandler {

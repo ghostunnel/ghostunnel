@@ -152,8 +152,9 @@ def _cleanup_work_dir():
 atexit.register(_cleanup_work_dir)
 
 
-def run_ghostunnel(args, stdout=sys.stdout.buffer, stderr=sys.stderr.buffer, prefix=None):
-    """Helper to run ghostunnel in integration test mode"""
+def run_ghostunnel(args, stdout=sys.stdout.buffer, stderr=sys.stderr.buffer, prefix=None, extra_env=None):
+    """Helper to run ghostunnel in integration test mode. extra_env is a dict
+    of additional environment variables (e.g. GODEBUG)."""
 
     # Set lower than default timeouts to speed up tests
     if not any('shutdown-timeout' in f for f in args):
@@ -169,6 +170,8 @@ def run_ghostunnel(args, stdout=sys.stdout.buffer, stderr=sys.stderr.buffer, pre
     # The binary is built with go build -cover and writes coverage counters
     # to this directory on exit (including signal-triggered exits).
     env["GOCOVERDIR"] = coverage_pod_dir()
+    if extra_env:
+        env.update(extra_env)
 
     # Run ghostunnel directly with args (binary built with go build -cover)
     cmd = [_GHOSTUNNEL_BINARY] + args

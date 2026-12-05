@@ -4,16 +4,16 @@
 Full post-quantum tunnel: a ghostunnel client and a ghostunnel server where
 every part of the handshake is post-quantum.
 
-* Key exchange: pure ML-KEM-1024 only (--key-exchanges=MLKEM1024 and
-  --require-pq-kex on both sides). No hybrid or classical group is offered.
+* Key exchange: ML-KEM only (--require-pq-kex on both sides).
 * Authentication: ML-DSA-65 identities on both sides, issued by an ML-DSA-65
   root, with --require-pq-auth on both sides.
 * Key storage: the server's identity is in a JCEKS keystore and the client's
   in a PKCS#12 keystore.
 
-The tunnel must work under these restrictions. The server trusts a classical root too, as during a migration, and must
-still refuse a client with a classical certificate, and a client with an
-ML-DSA certificate that only offers a hybrid key exchange.
+The tunnel must work under these restrictions. The server trusts a classical
+root too, as during a migration, and must still refuse a client with a
+classical certificate, and a client with an ML-DSA certificate that only
+offers classical key exchange.
 Requires OpenSSL 3.5+ in Python.
 """
 
@@ -21,7 +21,7 @@ from common import LOCALHOST, RootCert, SocketPair, TcpClient, TcpServer, assert
 import os
 
 PASSWORD = 'changeit'
-PQ_ONLY = ['--key-exchanges=MLKEM1024', '--require-pq-kex', '--require-pq-auth']
+PQ_ONLY = ['--require-pq-kex', '--require-pq-auth']
 
 SERVER_LISTEN_PORT = get_free_port()
 SERVER_STATUS_PORT = get_free_port()
@@ -68,7 +68,7 @@ try:
     pair.validate_can_send_from_server("world", "server -> client")
     pair.validate_closing_client_closes_server("client close -> server close")
 
-    print_ok("tunnel established with ML-KEM-1024 and ML-DSA-65 only")
+    print_ok("tunnel established with ML-KEM and ML-DSA-65 only")
 
     # A client with a classical certificate from a trusted root is refused.
     other = run_ghostunnel(['client',
@@ -77,7 +77,6 @@ try:
                             '--cert=legacy.crt',
                             '--key=legacy.key',
                             '--cacert=pqroot.crt',
-                            '--key-exchanges=MLKEM1024',
                             '--status={0}:{1}'.format(LOCALHOST, OTHER_STATUS_PORT)])
     TcpClient(OTHER_STATUS_PORT).connect(20)
     assert_connection_rejected(
@@ -86,20 +85,20 @@ try:
     terminate(other)
     other = None
 
-    # A client with an ML-DSA certificate but only a hybrid key exchange is
-    # refused too.
+    # A client with an ML-DSA certificate but only classical key exchange
+    # (ML-KEM disabled through GODEBUG) is refused too.
     other = run_ghostunnel(['client',
                             '--listen={0}:{1}'.format(LOCALHOST, OTHER_LISTEN_PORT),
                             '--target={0}:{1}'.format(LOCALHOST, SERVER_LISTEN_PORT),
                             '--cert=pqclient.crt',
                             '--key=pqclient.key',
                             '--cacert=pqroot.crt',
-                            '--key-exchanges=X25519MLKEM768',
-                            '--status={0}:{1}'.format(LOCALHOST, OTHER_STATUS_PORT)])
+                            '--status={0}:{1}'.format(LOCALHOST, OTHER_STATUS_PORT)],
+                           extra_env={'GODEBUG': 'tlsmlkem=0,tlssecpmlkem=0'})
     TcpClient(OTHER_STATUS_PORT).connect(20)
     assert_connection_rejected(
-        TcpClient(OTHER_LISTEN_PORT), TcpServer(TARGET_PORT), "hybrid-only key exchange")
-    print_ok("client offering only a hybrid key exchange refused")
+        TcpClient(OTHER_LISTEN_PORT), TcpServer(TARGET_PORT), "classical-only key exchange")
+    print_ok("client offering only classical key exchange refused")
 
     print_ok("OK")
 finally:

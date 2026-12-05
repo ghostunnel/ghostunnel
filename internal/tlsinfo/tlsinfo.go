@@ -23,7 +23,6 @@ import (
 	"crypto/mldsa"
 	"crypto/tls"
 	"crypto/x509"
-	"slices"
 )
 
 // KeyAlgorithmName names the public key algorithm of cert: "RSA", "ECDSA",
@@ -52,12 +51,6 @@ var PostQuantumKeyExchanges = []tls.CurveID{
 	tls.SecP256r1MLKEM768,
 	tls.SecP384r1MLKEM1024,
 	tls.MLKEM1024,
-}
-
-// IsPostQuantumKeyExchange reports whether the key exchange group c is one of
-// PostQuantumKeyExchanges.
-func IsPostQuantumKeyExchange(c tls.CurveID) bool {
-	return slices.Contains(PostQuantumKeyExchanges, c)
 }
 
 // PeerKeyAlgorithmName names the key algorithm of the peer's leaf certificate,

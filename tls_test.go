@@ -682,24 +682,24 @@ func testTLSOptions(cipherSuites, maxVersion string, allowUnsafe bool, alpn stri
 
 func TestResolveTLSVersions(t *testing.T) {
 	tests := []struct {
-		name    string
-		minV    string
-		maxV    string
-		pqOnly  bool
-		wantMin uint16
-		wantMax uint16
-		wantErr string
+		name      string
+		minV      string
+		maxV      string
+		requirePQ bool
+		wantMin   uint16
+		wantMax   uint16
+		wantErr   string
 	}{
 		{name: "defaults", wantMin: tls.VersionTLS12},
 		{name: "min and max", minV: "TLS1.3", maxV: "tls1.3", wantMin: tls.VersionTLS13, wantMax: tls.VersionTLS13},
-		{name: "post-quantum only raises min", minV: "TLS1.2", pqOnly: true, wantMin: tls.VersionTLS13},
+		{name: "require pq raises min", minV: "TLS1.2", requirePQ: true, wantMin: tls.VersionTLS13},
 		{name: "max below min", minV: "TLS1.3", maxV: "TLS1.2", wantErr: "lower than min TLS version"},
-		{name: "post-quantum only with max 1.2", maxV: "TLS1.2", pqOnly: true, wantErr: "lower than min TLS version"},
+		{name: "require pq with max 1.2", maxV: "TLS1.2", requirePQ: true, wantErr: "lower than min TLS version"},
 		{name: "bad min", minV: "TLS1.1", wantErr: "invalid min TLS version"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			minVer, maxVer, err := resolveTLSVersions(tc.minV, tc.maxV, tc.pqOnly)
+			minVer, maxVer, err := resolveTLSVersions(tc.minV, tc.maxV, tc.requirePQ)
 			if tc.wantErr != "" {
 				assert.ErrorContains(t, err, tc.wantErr)
 				return
@@ -711,41 +711,16 @@ func TestResolveTLSVersions(t *testing.T) {
 	}
 }
 
-func TestResolveKeyExchanges(t *testing.T) {
-	cases := []struct {
-		name       string
-		spec       string
-		requirePQ  bool
-		want       []tls.CurveID
-		wantPQOnly bool
-		wantErr    string
-	}{
-		{name: "defaults", want: nil},
-		{name: "require pq", requirePQ: true, want: tlsinfo.PostQuantumKeyExchanges, wantPQOnly: true},
-		{name: "post-quantum list", spec: "SecP384r1MLKEM1024, mlkem1024", requirePQ: true, want: []tls.CurveID{tls.SecP384r1MLKEM1024, tls.MLKEM1024}, wantPQOnly: true},
-		{name: "mixed list", spec: "X25519MLKEM768,X25519", want: []tls.CurveID{tls.X25519MLKEM768, tls.X25519}},
-		{name: "classical with require pq", spec: "X25519MLKEM768,X25519", requirePQ: true, wantErr: "X25519, which is not post-quantum"},
-		{name: "unknown", spec: "X448", wantErr: `unknown key exchange "X448"`},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			got, pqOnly, err := resolveKeyExchanges(tc.spec, tc.requirePQ)
-			if tc.wantErr != "" {
-				assert.ErrorContains(t, err, tc.wantErr)
-				return
-			}
-			require.NoError(t, err)
-			assert.Equal(t, tc.want, got)
-			assert.Equal(t, tc.wantPQOnly, pqOnly)
-		})
-	}
-}
-
-// TestBuildConfigKeyExchanges checks that the resolved groups and the TLS
-// version they imply reach the tls.Config.
-func TestBuildConfigKeyExchanges(t *testing.T) {
-	conf, err := buildConfig(tlsOptions{cipherSuites: "AES", keyExchanges: "MLKEM1024"})
+// TestBuildConfigRequirePQKeyExchange checks that --require-pq-kex restricts
+// the groups and raises the minimum TLS version.
+func TestBuildConfigRequirePQKeyExchange(t *testing.T) {
+	conf, err := buildConfig(tlsOptions{cipherSuites: "AES"})
 	require.NoError(t, err)
-	assert.Equal(t, []tls.CurveID{tls.MLKEM1024}, conf.CurvePreferences)
+	assert.Nil(t, conf.CurvePreferences)
+	assert.Equal(t, uint16(tls.VersionTLS12), conf.MinVersion)
+
+	conf, err = buildConfig(tlsOptions{cipherSuites: "AES", requirePQKeyExchange: true})
+	require.NoError(t, err)
+	assert.Equal(t, tlsinfo.PostQuantumKeyExchanges, conf.CurvePreferences)
 	assert.Equal(t, uint16(tls.VersionTLS13), conf.MinVersion)
 }

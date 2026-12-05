@@ -26,7 +26,6 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
-	"reflect"
 	"runtime"
 	"strconv"
 	"strings"
@@ -429,25 +428,12 @@ func TestReloadingNoOpAfterStopping(t *testing.T) {
 }
 
 func TestStatusReportsPostQuantumSettings(t *testing.T) {
-	origAuth, origKex, origGroups := *requirePQAuth, *requirePQKeyExchange, *keyExchanges
-	defer func() {
-		*requirePQAuth, *requirePQKeyExchange, *keyExchanges = origAuth, origKex, origGroups
-	}()
+	origAuth, origKex := *requirePQAuth, *requirePQKeyExchange
+	defer func() { *requirePQAuth, *requirePQKeyExchange = origAuth, origKex }()
 
-	*requirePQAuth, *requirePQKeyExchange, *keyExchanges = false, false, ""
+	*requirePQAuth, *requirePQKeyExchange = true, false
 	resp := newStatusHandler(dummyDial, "", "", "", "").status(context.Background())
-	if !reflect.DeepEqual(resp.TLS, statusTLS{}) {
-		t.Errorf("unexpected default TLS status: %+v", resp.TLS)
-	}
-
-	*requirePQAuth, *requirePQKeyExchange, *keyExchanges = true, true, "SecP384r1MLKEM1024,MLKEM1024"
-	resp = newStatusHandler(dummyDial, "", "", "", "").status(context.Background())
-	want := statusTLS{
-		RequirePQKeyExchange: true,
-		RequirePQAuth:        true,
-		KeyExchanges:         []string{"SecP384r1MLKEM1024", "MLKEM1024"},
-	}
-	if !reflect.DeepEqual(resp.TLS, want) {
+	if want := (statusTLS{RequirePQAuth: true}); resp.TLS != want {
 		t.Errorf("TLS status = %+v, want %+v", resp.TLS, want)
 	}
 }

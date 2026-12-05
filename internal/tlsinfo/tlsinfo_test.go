@@ -56,9 +56,3 @@ func TestPeerKeyAlgorithmName(t *testing.T) {
 	assert.Equal(t, "none", PeerKeyAlgorithmName(&tls.ConnectionState{}))
 	assert.Equal(t, "ML-DSA-65", PeerKeyAlgorithmName(&tls.ConnectionState{PeerCertificates: []*x509.Certificate{cert.Leaf}}))
 }
-
-func TestIsPostQuantumKeyExchange(t *testing.T) {
-	assert.True(t, IsPostQuantumKeyExchange(tls.X25519MLKEM768))
-	assert.True(t, IsPostQuantumKeyExchange(tls.MLKEM1024))
-	assert.False(t, IsPostQuantumKeyExchange(tls.X25519))
-}

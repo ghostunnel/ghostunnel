@@ -3,8 +3,8 @@
 """
 Tests --require-pq-kex in server mode: a peer offering a hybrid
 ML-KEM group connects, a peer that only offers classical groups is refused.
-The classical-only peer is a ghostunnel client started with
---key-exchanges=X25519.
+The classical-only peer is a ghostunnel client with ML-KEM
+disabled through GODEBUG.
 """
 
 from common import LOCALHOST, RootCert, STATUS_PORT, SocketPair, TcpClient, TcpServer, TlsClient, assert_connection_rejected, get_free_port, print_ok, run_ghostunnel, terminate, wait_for_metric, LISTEN_PORT, TARGET_PORT
@@ -50,8 +50,8 @@ try:
                                        '--target={0}:{1}'.format(LOCALHOST, LISTEN_PORT),
                                        '--keystore=client.p12',
                                        '--cacert=root.crt',
-                                       '--key-exchanges=X25519',
-                                       '--status={0}:{1}'.format(LOCALHOST, CLIENT_STATUS_PORT)])
+                                       '--status={0}:{1}'.format(LOCALHOST, CLIENT_STATUS_PORT)],
+                                      extra_env={'GODEBUG': 'tlsmlkem=0,tlssecpmlkem=0'})
     TcpClient(CLIENT_STATUS_PORT).connect(20)
     assert_connection_rejected(
         TcpClient(CLIENT_LISTEN_PORT), TcpServer(TARGET_PORT), "classical-only key exchange")

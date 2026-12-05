@@ -110,7 +110,6 @@ settings:
 |-------|-------------|
 | `require_pq_kex` | Whether `--require-pq-kex` is set |
 | `require_pq_auth` | Whether `--require-pq-auth` is set |
-| `key_exchanges` | The enabled key exchange groups, from `--key-exchanges` or `--require-pq-kex`. Left out when Go's defaults apply. |
 {{% /since %}}
 
 ## Metric Names

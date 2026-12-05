@@ -53,7 +53,6 @@ Ghostunnel supports post-quantum algorithms for both:
 |------|--------|
 | (none) | Hybrid ML-KEM key exchange is used when the peer supports it. ML-DSA certificates are loaded and verified like any other. |
 | `--require-pq-kex` | {{% since "v1.13.0" %}}Only post-quantum key exchange; classical peers fail the handshake.{{% /since %}} |
-| `--key-exchanges` | {{% since "v1.13.0" %}}Replace the default key exchange groups with your own list.{{% /since %}} |
 | `--require-pq-auth` | {{% since "v1.13.0" %}}The peer's certificate chain must use ML-DSA throughout.{{% /since %}} |
 
 ### Post-Quantum Key Exchange
@@ -68,28 +67,15 @@ current list of groups and the `GODEBUG` settings that turn them off.
 
 {{% since "v1.13.0" %}}
 `--require-pq-kex` removes the classical fallback. Ghostunnel then only offers
-and accepts the three hybrids and pure `MLKEM1024`, and the minimum TLS
-version becomes 1.3, as TLS 1.2 has no ML-KEM.
-
-`--key-exchanges` replaces the default groups with a comma-separated list
-(names are not case-sensitive):
-
-| Group | Kind |
-|-------|------|
-| `X25519MLKEM768`, `SecP256r1MLKEM768`, `SecP384r1MLKEM1024` | Hybrid |
-| `MLKEM1024` | Pure ML-KEM-1024 (only enabled when listed, or with `--require-pq-kex`) |
-| `X25519`, `CurveP256`, `CurveP384`, `CurveP521` | Classical |
-
-The order does not matter; Go prefers the hybrids. A list with only
-post-quantum groups disables TLS 1.2. Together with `--require-pq-kex`, a
-classical group in the list is an error. For example, to allow only
-ML-KEM-1024, alone or combined with P-384 (the CNSA 2.0 profile):
+and accepts the three hybrids and pure `MLKEM1024` (which is not enabled
+otherwise), and a peer that supports none of them fails the handshake. The
+minimum TLS version becomes 1.3, as TLS 1.2 has no ML-KEM.
 
 ```bash
-ghostunnel server --key-exchanges=SecP384r1MLKEM1024,MLKEM1024 ...
+ghostunnel server --require-pq-kex ...
 ```
 
-Both flags apply to every TLS connection Ghostunnel accepts or makes: the
+The flag applies to every TLS connection Ghostunnel accepts or makes: the
 tunnel, the HTTPS `--proxy` connection, the `--metrics-url` receiver and the
 status port. Monitoring clients then need ML-KEM support too (for example
 OpenSSL 3.5 or Go 1.24, or later), and so do the ACME CA's validators with
