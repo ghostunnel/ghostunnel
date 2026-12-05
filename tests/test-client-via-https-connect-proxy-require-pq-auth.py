@@ -6,10 +6,10 @@ other verified peer: a proxy with a classical (ECDSA) certificate is refused
 before any CONNECT request reaches it, and a proxy with an ML-DSA certificate
 is accepted. The tunnel target is ML-DSA as well, since the flag applies to it
 too. The ML-DSA proxy and target are ghostunnel servers (see run_mldsa_peer),
-the proxy one in front of a plain fake proxy.
+the proxy one in front of a plain fake proxy. Requires OpenSSL 3.5+ in Python.
 """
 
-from common import LOCALHOST, RootCert, STATUS_PORT, SocketPair, TcpClient, TcpServer, copy_mldsa_fixtures, get_free_port, print_ok, run_ghostunnel, run_mldsa_peer, terminate, wait_for_status, LISTEN_PORT, TARGET_PORT
+from common import LOCALHOST, RootCert, STATUS_PORT, SocketPair, TcpClient, TcpServer, check_mldsa_support, copy_mldsa_fixtures, get_free_port, print_ok, run_ghostunnel, run_mldsa_peer, terminate, wait_for_status, LISTEN_PORT, TARGET_PORT
 from connect_proxy import FAKE_TARGET, FakeConnectProxy
 
 BASE_ARGS = ['client',
@@ -31,6 +31,9 @@ target = None
 proxy_tls = None
 proxies = []
 try:
+    # the status port serves the ML-DSA certificate to Python
+    check_mldsa_support()
+
     # pqserver is valid for FAKE_TARGET and for localhost, so it serves as
     # the tunnel target and as the ML-DSA proxy.
     copy_mldsa_fixtures()
