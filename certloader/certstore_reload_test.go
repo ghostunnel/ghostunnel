@@ -75,11 +75,12 @@ func newTestKey(t *testing.T) crypto.Signer {
 
 func newTestCert(cn string, issuerCN string, serial int64, notAfter time.Time) *x509.Certificate {
 	return &x509.Certificate{
-		Subject:      pkix.Name{CommonName: cn},
-		Issuer:       pkix.Name{CommonName: issuerCN},
-		SerialNumber: big.NewInt(serial),
-		NotAfter:     notAfter,
-		Raw:          []byte("raw-" + cn),
+		Subject:            pkix.Name{CommonName: cn},
+		Issuer:             pkix.Name{CommonName: issuerCN},
+		SerialNumber:       big.NewInt(serial),
+		NotAfter:           notAfter,
+		Raw:                []byte("raw-" + cn),
+		PublicKeyAlgorithm: x509.ECDSA,
 	}
 }
 

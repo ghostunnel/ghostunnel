@@ -91,7 +91,7 @@ class RootCert:
             shell=True,
             stderr=DEVNULL)
         check_call(
-            'openssl req -x509 -new -key {0}.key -days 5 -out {0}_temp.crt -addext "keyUsage = digitalSignature, cRLSign, keyCertSign" -subj /C=US/ST=CA/O=ghostunnel/OU={0}'.format(name),
+            'openssl req -x509 -new -key {0}.key -days 5 -out {0}_temp.crt -addext "keyUsage = digitalSignature, cRLSign, keyCertSign" -addext "subjectKeyIdentifier = hash" -subj /C=US/ST=CA/O=ghostunnel/OU={0}'.format(name),
             shell=True)
         os.replace("{0}_temp.crt".format(name), "{0}.crt".format(name))
 
@@ -101,6 +101,10 @@ class RootCert:
         else:
             print_ok("generating {0}.key, {0}.crt".format(cn_and_ou))
         fd, openssl_config = mkstemp(dir='.')
+        # Python 3.13+ verifies with VERIFY_X509_STRICT, which requires the key
+        # identifiers; not every openssl CLI adds them by default.
+        os.write(fd, b"subjectKeyIdentifier=hash\n")
+        os.write(fd, b"authorityKeyIdentifier=keyid,issuer\n")
         os.write(fd, b"extendedKeyUsage=clientAuth,serverAuth\n")
         os.write(fd, "subjectAltName = {0},DNS:{1}".format(san, cn_and_ou).encode('utf-8'))
         check_call(self._KEYGEN[self.algorithm].format(cn_and_ou),

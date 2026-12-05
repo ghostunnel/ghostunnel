@@ -69,6 +69,10 @@ func buildCertificate(keystorePaths, certPaths, keyPaths, keystorePasses []strin
 		// validateIdentityFlags guarantees exactly one of the two.
 		return buildCertificateFromPKCS11(slices.Concat(keystorePaths, certPaths)[0], caBundlePath, logger)
 	}
+	if hasKeychainIdentity() {
+		logger.Printf("using operating system keychain as certificate source")
+		return certloader.CertificateFromKeychainIdentity(*keychainIdentity, *keychainIssuer, caBundlePath, *keychainRequireToken, logger)
+	}
 
 	var identities []certloader.Certificate
 	for i, certPath := range certPaths {
