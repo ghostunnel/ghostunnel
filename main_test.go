@@ -40,6 +40,7 @@ import (
 	"time"
 
 	"github.com/ghostunnel/ghostunnel/certloader"
+	"github.com/ghostunnel/ghostunnel/internal/tlsinfo"
 	"github.com/ghostunnel/ghostunnel/proxy"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -108,6 +109,9 @@ func TestFlagValidation(t *testing.T) {
 		*connectTimeout = 10 * time.Second
 		*useWorkloadAPITimeout = 10 * time.Minute
 		*alpn = ""
+		*minTLSVersion = ""
+		*maxTLSVersion = ""
+		*requirePQKeyExchange = false
 	}
 	defer reset()
 
@@ -148,6 +152,30 @@ func TestFlagValidation(t *testing.T) {
 	reset()
 	*alpn = "h2,,http/1.1"
 	assert.Error(t, validateFlags(nil), "--alpn with an empty entry should be rejected")
+
+	// Version-rule details are covered in tls_test.go; these cases prove that
+	// validateFlags wires in validateTLSVersions.
+	reset()
+	*minTLSVersion = "TLS1.3"
+	assert.NoError(t, validateFlags(nil), "valid --min-tls-version should be accepted")
+
+	reset()
+	*minTLSVersion = "TLS1.1"
+	assert.Error(t, validateFlags(nil), "unsupported --min-tls-version should be rejected")
+
+	reset()
+	*minTLSVersion = "TLS1.3"
+	*maxTLSVersion = "TLS1.2"
+	assert.Error(t, validateFlags(nil), "--max-tls-version below --min-tls-version should be rejected")
+
+	reset()
+	*requirePQKeyExchange = true
+	assert.NoError(t, validateFlags(nil), "--require-pq-kex alone should be accepted")
+
+	reset()
+	*requirePQKeyExchange = true
+	*maxTLSVersion = "TLS1.2"
+	assert.Error(t, validateFlags(nil), "--require-pq-kex with --max-tls-version TLS1.2 should be rejected")
 }
 
 func TestServerFlagValidation(t *testing.T) {
@@ -181,6 +209,7 @@ func TestServerFlagValidation(t *testing.T) {
 		*serverProxyProtocolMode = ""
 		*enabledCipherSuites = "AES,CHACHA"
 		decodedServerPins = nil
+		*requirePQAuth = false
 	}
 	defer reset()
 
@@ -197,6 +226,16 @@ func TestServerFlagValidation(t *testing.T) {
 	reset()
 	*serverAutoACMEFQDN = "example.com"
 	assert.Error(t, serverValidateFlags(), "keystore with --auto-acme-cert should be rejected")
+
+	// --require-pq-auth needs a client certificate to apply to.
+	reset()
+	*requirePQAuth = true
+	assert.NoError(t, serverValidateFlags(), "--require-pq-auth with client auth should be accepted")
+
+	reset()
+	*requirePQAuth = true
+	*serverDisableAuth = true
+	assert.Error(t, serverValidateFlags(), "--require-pq-auth with --disable-authentication should be rejected")
 
 	// No access control mechanism at all is rejected.
 	reset()
@@ -1994,16 +2033,35 @@ func TestSetupMetricsRejectsNonPositiveInterval(t *testing.T) {
 }
 
 // TestNewMetricsPostClientHasTimeout pins that the --metrics-url HTTP client is
-// built with a timeout (so a hung receiver can't stall the push loop) and a
-// TLS 1.2 floor.
+// built with a timeout (so a hung receiver can't stall the push loop), a
+// TLS 1.2 floor by default, and the same protocol requirements as every other
+// TLS connection (--require-pq-kex, --min-tls-version) when they are set.
 func TestNewMetricsPostClientHasTimeout(t *testing.T) {
-	client := newMetricsPostClient(nil, 42*time.Second)
+	origCipherSuites, origRequirePQ, origMinVersion := *enabledCipherSuites, *requirePQKeyExchange, *minTLSVersion
+	t.Cleanup(func() {
+		*enabledCipherSuites, *requirePQKeyExchange, *minTLSVersion = origCipherSuites, origRequirePQ, origMinVersion
+	})
+	*enabledCipherSuites = "AES,CHACHA"
+	*requirePQKeyExchange = false
+	*minTLSVersion = ""
+
+	client, err := newMetricsPostClient(nil, 42*time.Second)
+	require.NoError(t, err)
 	assert.Equal(t, 42*time.Second, client.Timeout, "POST client must bound each request")
 
 	transport, ok := client.Transport.(*http.Transport)
 	if assert.True(t, ok, "expected an *http.Transport") {
 		assert.Equal(t, uint16(tls.VersionTLS12), transport.TLSClientConfig.MinVersion)
+		assert.Nil(t, transport.TLSClientConfig.CurvePreferences)
+		assert.Nil(t, transport.TLSClientConfig.NextProtos, "ALPN describes the tunnel target, not the receiver")
 	}
+
+	*requirePQKeyExchange = true
+	client, err = newMetricsPostClient(nil, 42*time.Second)
+	require.NoError(t, err)
+	transport = client.Transport.(*http.Transport)
+	assert.Equal(t, uint16(tls.VersionTLS13), transport.TLSClientConfig.MinVersion, "--require-pq-kex implies TLS 1.3 for the metrics receiver too")
+	assert.Equal(t, tlsinfo.PostQuantumKeyExchanges, transport.TLSClientConfig.CurvePreferences)
 }
 
 func TestClientProxyFlagValidation(t *testing.T) {

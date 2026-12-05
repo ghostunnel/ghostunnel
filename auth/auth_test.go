@@ -700,9 +700,9 @@ func TestAuthorizePinNoRawCerts(t *testing.T) {
 	assert.Error(t, err, "no raw certs should reject connection")
 }
 
-// TestAuthorizePinMalformedDER covers the parse-error branch of verifySPKIPin: a
+// TestAuthorizePinMalformedDER covers the parse-error branch of verifyPinned: a
 // non-empty rawCerts entry that is not a valid certificate is rejected rather
-// than panicking. This closes the one uncovered line in verifySPKIPin.
+// than panicking. This closes the one uncovered line in verifyPinned.
 func TestAuthorizePinMalformedDER(t *testing.T) {
 	pin := SPKIPin{hash: crypto.SHA256, digest: make([]byte, 32)}
 	testACL := ACL{AllowedPins: []SPKIPin{pin}}

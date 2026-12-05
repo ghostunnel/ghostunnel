@@ -1,0 +1,115 @@
+/*-
+ * Copyright 2026 Ghostunnel Authors
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package auth
+
+import (
+	"crypto"
+	"crypto/sha256"
+	"crypto/x509"
+	"testing"
+
+	"github.com/ghostunnel/ghostunnel/internal/testcerts"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// pqTestChain builds a two-certificate chain (leaf, root) where the root key
+// is of rootKind and the leaf key is of leafKind ("mldsa" or "ecdsa"). The
+// leaf is signed by the root, so its signature algorithm follows the root's
+// key type.
+func pqTestChain(t *testing.T, leafKind, rootKind string) []*x509.Certificate {
+	t.Helper()
+	key := func(kind string) crypto.Signer {
+		if kind == "mldsa" {
+			return testcerts.MLDSAKey(t)
+		}
+		return testcerts.ECDSAKey(t)
+	}
+	root := testcerts.SelfSigned(t, key(rootKind), "root")
+	leaf := testcerts.Issue(t, root, key(leafKind), "gopher")
+	return []*x509.Certificate{leaf.Leaf, root.Leaf}
+}
+
+func TestVerifyPostQuantumChain(t *testing.T) {
+	tests := []struct {
+		name     string
+		leafKind string
+		rootKind string
+		wantErr  string
+	}{
+		{name: "all ML-DSA", leafKind: "mldsa", rootKind: "mldsa"},
+		{name: "all ECDSA", leafKind: "ecdsa", rootKind: "ecdsa", wantErr: "ECDSA public key"},
+		{name: "ML-DSA leaf under ECDSA root", leafKind: "mldsa", rootKind: "ecdsa", wantErr: "ECDSA-SHA256, but a post-quantum (ML-DSA) signature is required"},
+		{name: "ECDSA leaf under ML-DSA root", leafKind: "ecdsa", rootKind: "mldsa", wantErr: "ECDSA public key"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			err := verifyPostQuantumChain(pqTestChain(t, tc.leafKind, tc.rootKind))
+			if tc.wantErr == "" {
+				assert.NoError(t, err)
+				return
+			}
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), tc.wantErr)
+			assert.Contains(t, err.Error(), "unauthorized:")
+		})
+	}
+}
+
+// TestRequirePostQuantum checks that both verification entry points enforce
+// the requirement on top of the allow rules.
+func TestRequirePostQuantum(t *testing.T) {
+	pq := [][]*x509.Certificate{pqTestChain(t, "mldsa", "mldsa")}
+	classical := [][]*x509.Certificate{pqTestChain(t, "ecdsa", "ecdsa")}
+
+	server := ACL{AllowAll: true, RequirePostQuantum: true}
+	assert.NoError(t, server.VerifyPeerCertificateServer(nil, pq))
+	assert.Error(t, server.VerifyPeerCertificateServer(nil, classical), "rejected despite --allow-all")
+	assert.NoError(t, server.VerifyPeerCertificateServer(nil, append(classical, pq...)), "one post-quantum chain is enough")
+
+	server = ACL{AllowedCNs: []string{"someone-else"}, RequirePostQuantum: true}
+	assert.ErrorIs(t, server.VerifyPeerCertificateServer(nil, pq), errPrincipalNotAllowed, "allow rules still apply")
+
+	client := ACL{RequirePostQuantum: true}
+	assert.NoError(t, client.VerifyPeerCertificateClient(nil, pq))
+	assert.Error(t, client.VerifyPeerCertificateClient(nil, classical))
+}
+
+func TestRequirePostQuantumWithPinning(t *testing.T) {
+	pq := pqTestChain(t, "mldsa", "mldsa")
+	classical := pqTestChain(t, "ecdsa", "ecdsa")
+
+	pinFor := func(cert *x509.Certificate) SPKIPin {
+		digest := sha256.Sum256(cert.RawSubjectPublicKeyInfo)
+		return SPKIPin{hash: crypto.SHA256, digest: digest[:]}
+	}
+
+	// Pinning skips chain validation, so the requirement is checked on the
+	// pinned leaf itself.
+	acl := ACL{AllowedPins: []SPKIPin{pinFor(pq[0])}, RequirePostQuantum: true}
+	assert.NoError(t, acl.VerifyPeerCertificateServer([][]byte{pq[0].Raw}, nil))
+	assert.NoError(t, acl.VerifyPeerCertificateClient([][]byte{pq[0].Raw}, nil))
+
+	acl = ACL{AllowedPins: []SPKIPin{pinFor(classical[0])}, RequirePostQuantum: true}
+	err := acl.VerifyPeerCertificateServer([][]byte{classical[0].Raw}, nil)
+	require.Error(t, err, "a pinned classical key must be rejected")
+	assert.Contains(t, err.Error(), "ECDSA public key")
+	assert.Error(t, acl.VerifyPeerCertificateClient([][]byte{classical[0].Raw}, nil))
+
+	assert.Error(t, acl.VerifyPeerCertificateServer(nil, nil), "no certificate presented")
+}

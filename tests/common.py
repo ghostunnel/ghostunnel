@@ -152,8 +152,9 @@ def _cleanup_work_dir():
 atexit.register(_cleanup_work_dir)
 
 
-def run_ghostunnel(args, stdout=sys.stdout.buffer, stderr=sys.stderr.buffer, prefix=None):
-    """Helper to run ghostunnel in integration test mode"""
+def run_ghostunnel(args, stdout=sys.stdout.buffer, stderr=sys.stderr.buffer, prefix=None, extra_env=None):
+    """Helper to run ghostunnel in integration test mode. extra_env is a dict
+    of additional environment variables (e.g. GODEBUG)."""
 
     # Set lower than default timeouts to speed up tests
     if not any('shutdown-timeout' in f for f in args):
@@ -169,6 +170,8 @@ def run_ghostunnel(args, stdout=sys.stdout.buffer, stderr=sys.stderr.buffer, pre
     # The binary is built with go build -cover and writes coverage counters
     # to this directory on exit (including signal-triggered exits).
     env["GOCOVERDIR"] = coverage_pod_dir()
+    if extra_env:
+        env.update(extra_env)
 
     # Run ghostunnel directly with args (binary built with go build -cover)
     cmd = [_GHOSTUNNEL_BINARY] + args
@@ -194,6 +197,35 @@ def assert_not_zero(ghostunnel):
         raise Exception(
             'ghostunnel terminated with zero, but expected otherwise')
     print_ok("OK (terminated)")
+
+def run_mldsa_peer(mode, listen_port, target_port):
+    """Run a second ghostunnel with the ML-DSA fixture identity (see
+    copy_mldsa_fixtures) as the TLS peer of the ghostunnel under test, and
+    wait for it to start. In 'client' mode it listens for plain TCP on
+    listen_port and connects to target_port as pqclient, expecting pqserver.
+    In 'server' mode it listens for TLS on listen_port as pqserver, expects
+    pqclient, and forwards to target_port. Either way it requires an ML-DSA
+    chain from the other side.
+
+    Python's ssl module cannot play this part: Go does not list ML-DSA in
+    the signature_algorithms_cert extension (https://go.dev/issue/82536),
+    and OpenSSL then refuses to send a certificate with an ML-DSA signature.
+    It still verifies one, so Python peers work where only ghostunnel
+    presents an ML-DSA certificate."""
+    status_port = get_free_port()
+    name, access = {'client': ('pqclient', '--verify-ou=pqserver'),
+                    'server': ('pqserver', '--allow-ou=pqclient')}[mode]
+    peer = run_ghostunnel([mode,
+                           '--listen={0}:{1}'.format(LOCALHOST, listen_port),
+                           '--target={0}:{1}'.format(LOCALHOST, target_port),
+                           '--cert={0}.crt'.format(name),
+                           '--key={0}.key'.format(name),
+                           '--cacert=pqroot.crt',
+                           '--require-pq-auth',
+                           access,
+                           '--status={0}:{1}'.format(LOCALHOST, status_port)])
+    TcpClient(status_port).connect(20)
+    return peer
 
 def terminate(ghostunnel):
     """Gracefully terminate ghostunnel (with timeout)"""
