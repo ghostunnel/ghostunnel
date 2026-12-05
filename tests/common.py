@@ -388,7 +388,11 @@ def duplex_pump(sock, payload=b'', chunk_sizes=None, recv_limit=None,
                         want = min(want, recv_limit - rcvd)
                     data = sock.recv(want)
                     if not data:
+                        # EOF counts as progress: loop back to the exit
+                        # check rather than reaching select() with nothing
+                        # left to wait on, which Windows rejects.
                         eof = True
+                        progressed = True
                         break
                     digest.update(data)
                     rcvd += len(data)
