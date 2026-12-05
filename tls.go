@@ -72,7 +72,7 @@ func buildCertificate(keystorePaths, certPaths, keyPaths, keystorePasses []strin
 
 	var identities []certloader.Certificate
 	for i, certPath := range certPaths {
-		identity, err := certloader.IdentityFromPEMFiles(certPath, keyPaths[i])
+		identity, err := certloader.CertificateFromPEMFiles(certPath, keyPaths[i], caBundlePath)
 		if err != nil {
 			return nil, err
 		}
@@ -83,7 +83,7 @@ func buildCertificate(keystorePaths, certPaths, keyPaths, keystorePasses []strin
 		if i < len(keystorePasses) {
 			password = keystorePasses[i]
 		}
-		identity, err := certloader.IdentityFromKeystore(keystorePath, password)
+		identity, err := certloader.CertificateFromKeystore(keystorePath, password, caBundlePath)
 		if err != nil {
 			return nil, err
 		}
@@ -95,19 +95,14 @@ func buildCertificate(keystorePaths, certPaths, keyPaths, keystorePasses []strin
 		logger.Printf("no cert source configured -- running without certificate")
 		return certloader.NoCertificate(caBundlePath)
 	case len(certPaths) > 0:
-		logger.Printf("using %s on disk as certificate source", plural(len(identities), "cert/key file pair"))
+		logger.Printf("using cert/key files on disk as certificate source")
 	default:
-		logger.Printf("using %s on disk as certificate source", plural(len(identities), "keystore file"))
+		logger.Printf("using keystore file on disk as certificate source")
 	}
-	return certloader.CertificateList(caBundlePath, identities...)
-}
-
-// plural formats a count with a noun, e.g. "1 keystore file", "2 keystore files".
-func plural(n int, noun string) string {
-	if n == 1 {
-		return fmt.Sprintf("%d %s", n, noun)
+	if len(identities) == 1 {
+		return identities[0], nil
 	}
-	return fmt.Sprintf("%d %ss", n, noun)
+	return certloader.CertificateList(identities...)
 }
 
 // Build reloadable certificate for authenticating to an HTTPS proxy. Unlike
@@ -240,14 +235,17 @@ var classicalKeyExchanges = []tls.CurveID{
 }
 
 // keyExchangeNames maps the names accepted by --key-exchanges, in lower case,
-// to their groups. The names are crypto/tls's, which are also the ones
-// Ghostunnel logs and reports in the conn.key_exchange metric.
-var keyExchangeNames = func() map[string]tls.CurveID {
+// to their groups, and supportedKeyExchanges lists them for error messages.
+// The names are crypto/tls's, which are also the ones Ghostunnel logs and
+// reports in the conn.key_exchange metric.
+var keyExchangeNames, supportedKeyExchanges = func() (map[string]tls.CurveID, string) {
 	names := map[string]tls.CurveID{}
+	var list []string
 	for _, id := range slices.Concat(tlsinfo.PostQuantumKeyExchanges, classicalKeyExchanges) {
 		names[strings.ToLower(id.String())] = id
+		list = append(list, id.String())
 	}
-	return names
+	return names, strings.Join(list, ", ")
 }()
 
 // resolveKeyExchanges parses the --key-exchanges spec, a comma-separated list
@@ -257,31 +255,24 @@ var keyExchangeNames = func() map[string]tls.CurveID {
 // in which case TLS 1.2 must be disabled (see resolveTLSVersions).
 //
 // With --require-pq-kex and no list, the groups are tlsinfo.PostQuantumKeyExchanges.
-// With both, the list must only name post-quantum groups: silently dropping
-// the classical ones would hide a contradiction in the configuration.
+// With both, the list must only name post-quantum groups.
 func resolveKeyExchanges(spec string, requirePQ bool) ([]tls.CurveID, bool, error) {
 	if spec == "" {
 		if requirePQ {
-			return slices.Clone(tlsinfo.PostQuantumKeyExchanges), true, nil
+			return tlsinfo.PostQuantumKeyExchanges, true, nil
 		}
 		return nil, false, nil
 	}
 
 	var groups []tls.CurveID
 	pqOnly := true
-	for entry := range strings.SplitSeq(spec, ",") {
-		name := strings.TrimSpace(entry)
-		if name == "" {
-			return nil, false, errors.New("--key-exchanges must not contain empty names")
-		}
+	for name := range strings.SplitSeq(spec, ",") {
+		name = strings.TrimSpace(name)
 		id, ok := keyExchangeNames[strings.ToLower(name)]
 		if !ok {
-			return nil, false, fmt.Errorf("unknown key exchange %q in --key-exchanges (supported: %s)", name, supportedKeyExchanges())
+			return nil, false, fmt.Errorf("unknown key exchange %q in --key-exchanges (supported: %s)", name, supportedKeyExchanges)
 		}
-		if slices.Contains(groups, id) {
-			return nil, false, fmt.Errorf("key exchange %q listed twice in --key-exchanges", name)
-		}
-		if !slices.Contains(tlsinfo.PostQuantumKeyExchanges, id) {
+		if !tlsinfo.IsPostQuantumKeyExchange(id) {
 			if requirePQ {
 				return nil, false, fmt.Errorf("--key-exchanges lists %s, which is not post-quantum, but --require-pq-kex is set", id)
 			}
@@ -290,16 +281,6 @@ func resolveKeyExchanges(spec string, requirePQ bool) ([]tls.CurveID, bool, erro
 		groups = append(groups, id)
 	}
 	return groups, pqOnly, nil
-}
-
-// supportedKeyExchanges lists the names --key-exchanges accepts, post-quantum
-// groups first.
-func supportedKeyExchanges() string {
-	names := make([]string, 0, len(tlsinfo.PostQuantumKeyExchanges)+len(classicalKeyExchanges))
-	for _, id := range slices.Concat(tlsinfo.PostQuantumKeyExchanges, classicalKeyExchanges) {
-		names = append(names, id.String())
-	}
-	return strings.Join(names, ", ")
 }
 
 // tlsOptions collects the TLS protocol settings that are shared by every
@@ -359,10 +340,7 @@ func (o tlsOptions) withoutALPN() tlsOptions {
 // treats as its own default). Post-quantum-only key exchange (pqOnly, from
 // --require-pq-kex or a --key-exchanges list of post-quantum groups) raises
 // the minimum to TLS 1.3, because TLS 1.2 has no post-quantum key exchange at
-// all: leaving TLS 1.2 negotiable would make the restriction trivially
-// bypassable by any peer that simply does not offer TLS 1.3. A maximum below
-// the resulting minimum is rejected so the misconfiguration fails at startup
-// rather than on every handshake.
+// all. A maximum below the resulting minimum is rejected.
 func resolveTLSVersions(minVersion, maxVersion string, pqOnly bool) (uint16, uint16, error) {
 	minVer := uint16(tls.VersionTLS12)
 	if minVersion != "" {
@@ -386,10 +364,7 @@ func resolveTLSVersions(minVersion, maxVersion string, pqOnly bool) (uint16, uin
 	}
 
 	if maxVer != 0 && maxVer < minVer {
-		if pqOnly && maxVer < tls.VersionTLS13 {
-			return 0, 0, fmt.Errorf("--max-tls-version %s is incompatible with post-quantum-only key exchange (--require-pq-kex or --key-exchanges), which needs TLS 1.3", tls.VersionName(maxVer))
-		}
-		return 0, 0, fmt.Errorf("--max-tls-version %s is lower than --min-tls-version %s", tls.VersionName(maxVer), tls.VersionName(minVer))
+		return 0, 0, fmt.Errorf("max TLS version %s is lower than min TLS version %s", tls.VersionName(maxVer), tls.VersionName(minVer))
 	}
 	return minVer, maxVer, nil
 }

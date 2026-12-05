@@ -444,25 +444,6 @@ func validateServerPostQuantum() error {
 	return nil
 }
 
-// warnIfNoPostQuantumAnchor logs a warning when --require-pq-auth is set but
-// the trust store that verifies peer (a description such as "client") holds
-// no ML-DSA certificate: no chain could then satisfy the requirement and
-// every such peer would be rejected. Without --cacert the system roots are
-// used; those cannot be enumerated and are expected to be classical. It never
-// fails startup: the bundle may gain an ML-DSA root before the first peer
-// arrives, and an unreadable bundle is reported when it is loaded.
-func warnIfNoPostQuantumAnchor(caBundlePath, peer string) {
-	if caBundlePath == "" {
-		logger.Printf("warning: --require-pq-auth is set, but %s certificates are verified against the system trust store, which is unlikely to contain ML-DSA roots; every %s will be rejected unless it does (use --cacert to provide ML-DSA roots)", peer, peer)
-		return
-	}
-	n, err := certloader.CountPostQuantumAnchors(caBundlePath)
-	if err != nil || n > 0 {
-		return
-	}
-	logger.Printf("warning: --require-pq-auth is set, but the CA bundle %q contains no ML-DSA certificate; every %s will be rejected until an ML-DSA root is added", caBundlePath, peer)
-}
-
 func validateServerAccessControl(hasAccessFlags, hasPinFlag, hasOPAFlags bool) error {
 	if !(*serverDisableAuth) && !(*serverAllowAll) && !hasAccessFlags && !hasPinFlag && !hasOPAFlags {
 		return errors.New("at least one access control flag (--allow-{all,cn,ou,dns,uri,spki-pin}, or OPA flags, or --disable-authentication) is required")
@@ -965,7 +946,6 @@ func run(args []string) error {
 		}
 
 		status := newStatusHandler(dial, command, *serverListenAddress, *serverForwardAddress, *serverStatusTargetAddress)
-		status.SetIdentities(func() []*x509.Certificate { return certloader.Identities(tlsConfigSource) })
 		env := &Environment{
 			status:          status,
 			shutdownChannel: make(chan bool, 1),
@@ -1014,7 +994,6 @@ func run(args []string) error {
 		// server mode, and thus this should be a (default) connect check via the
 		// backend dialer (which handles both tcp and unix targets).
 		status := newStatusHandler(dial, command, *clientListenAddress, *clientForwardAddress, "")
-		status.SetIdentities(func() []*x509.Certificate { return certloader.Identities(tlsConfigSource) })
 		env := &Environment{
 			status:               status,
 			shutdownChannel:      make(chan bool, 1),
@@ -1086,10 +1065,7 @@ func serverListen(env *Environment, regoPolicy policy.Policy) error {
 			// validation. The ACL callback verifies the SPKI hash instead.
 			config.ClientAuth = tls.RequireAnyClientCert
 		}
-		serverACL.ConfigureServer(config)
-		if *requirePQAuth && !serverACL.PinningEnabled() && !*useWorkloadAPI {
-			warnIfNoPostQuantumAnchor(*caBundlePath, "client")
-		}
+		config.VerifyPeerCertificate = serverACL.VerifyPeerCertificateServer //nolint:gosec // G123: intentional. A resumed connection reuses the access control decision from its original full handshake; certloader.BindSessionsToGeneration bounds that by invalidating every session on reload.
 	}
 
 	listener, err := socket.ParseAndOpen(*serverListenAddress)
@@ -1365,10 +1341,7 @@ func clientBackendDialer(
 		config.InsecureSkipVerify = true
 	}
 
-	clientACL.ConfigureClient(config)
-	if *requirePQAuth && !clientACL.PinningEnabled() && !*useWorkloadAPI {
-		warnIfNoPostQuantumAnchor(*caBundlePath, "server")
-	}
+	config.VerifyPeerCertificate = clientACL.VerifyPeerCertificateClient //nolint:gosec // G123: client configs set no ClientSessionCache, so these connections never resume and the check always runs.
 
 	var dialer netproxy.ContextDialer = &net.Dialer{Timeout: *connectTimeout}
 	var proxyTLSConfigSource certloader.TLSConfigSource
@@ -1428,9 +1401,6 @@ func clientProxyDialer(proxyURL *url.URL) (netproxy.ContextDialer, certloader.TL
 		caBundle := *clientProxyCABundlePath
 		if caBundle == "" {
 			caBundle = *caBundlePath
-		}
-		if *requirePQAuth {
-			warnIfNoPostQuantumAnchor(caBundle, "HTTPS proxy")
 		}
 		cert, err := buildProxyCertificate(*clientProxyKeystorePath, *clientProxyCertPath, *clientProxyKeyPath, *clientProxyStorePass, caBundle, logger)
 		if err != nil {

@@ -85,15 +85,12 @@ type Metrics struct {
 
 	// KeyExchangeCounter counts proxied connections by the TLS key exchange
 	// negotiated on the TLS side (conn.key_exchange.<group>),
-	// PeerKeyAlgorithmCounter by the public key algorithm of the peer's
-	// certificate (conn.peer_key_algorithm.<algorithm>), and
-	// LocalKeyAlgorithmCounter by that of the certificate Ghostunnel presented
-	// (conn.local_key_algorithm.<algorithm>). Together they show how much
+	// and PeerKeyAlgorithmCounter by the public key algorithm of the peer's
+	// certificate (conn.peer_key_algorithm.<algorithm>). Together they show how much
 	// traffic is post-quantum protected (e.g. X25519MLKEM768 and ML-DSA-65)
 	// versus classical.
-	KeyExchangeCounter       LabeledCounter
-	PeerKeyAlgorithmCounter  LabeledCounter
-	LocalKeyAlgorithmCounter LabeledCounter
+	KeyExchangeCounter      LabeledCounter
+	PeerKeyAlgorithmCounter LabeledCounter
 }
 
 // Duration histogram bucket boundaries, in nanoseconds. Two presets cover the
@@ -146,7 +143,6 @@ type descriptor struct {
 	dotted   string // e.g. "conn.open", "runtime.mem.alloc"
 	promName string // e.g. "ghostunnel_conn_open" (as gathered)
 	kind     legacyKind
-	label    string // kindLabeledCounter only: the label name
 }
 
 // Registry owns the single prometheus.Registry plus the metadata the legacy
@@ -206,18 +202,17 @@ func (r *Registry) PrometheusHandler() http.Handler {
 // most once per registry.
 func LiveMetrics(r *Registry) *Metrics {
 	return &Metrics{
-		OpenCounter:              r.registerOpenGauge("conn.open"),
-		ConnTimeoutCounter:       r.registerCounter("conn.timeout"),
-		ConnErrorCounter:         r.registerCounter("conn.error"),
-		TotalCounter:             r.registerCounter("accept.total"),
-		SuccessCounter:           r.registerCounter("accept.success"),
-		ErrorCounter:             r.registerCounter("accept.error"),
-		HandshakeTimeoutCounter:  r.registerCounter("accept.timeout"),
-		HandshakeTimer:           r.registerTimer("conn.handshake", shortDurationBuckets),
-		ConnTimer:                r.registerTimer("conn.lifetime", longDurationBuckets),
-		KeyExchangeCounter:       r.registerLabeledCounter("conn.key_exchange", "group"),
-		PeerKeyAlgorithmCounter:  r.registerLabeledCounter("conn.peer_key_algorithm", "algorithm"),
-		LocalKeyAlgorithmCounter: r.registerLabeledCounter("conn.local_key_algorithm", "algorithm"),
+		OpenCounter:             r.registerOpenGauge("conn.open"),
+		ConnTimeoutCounter:      r.registerCounter("conn.timeout"),
+		ConnErrorCounter:        r.registerCounter("conn.error"),
+		TotalCounter:            r.registerCounter("accept.total"),
+		SuccessCounter:          r.registerCounter("accept.success"),
+		ErrorCounter:            r.registerCounter("accept.error"),
+		HandshakeTimeoutCounter: r.registerCounter("accept.timeout"),
+		HandshakeTimer:          r.registerTimer("conn.handshake", shortDurationBuckets),
+		ConnTimer:               r.registerTimer("conn.lifetime", longDurationBuckets),
+		KeyExchangeCounter:      r.registerLabeledCounter("conn.key_exchange", "group"),
+		PeerKeyAlgorithmCounter: r.registerLabeledCounter("conn.peer_key_algorithm", "algorithm"),
 	}
 }
 
@@ -226,18 +221,17 @@ func LiveMetrics(r *Registry) *Metrics {
 // instruments that nothing will ever observe.
 func NilMetrics() *Metrics {
 	return &Metrics{
-		OpenCounter:              nopCounter{},
-		ConnTimeoutCounter:       nopCounter{},
-		ConnErrorCounter:         nopCounter{},
-		TotalCounter:             nopCounter{},
-		SuccessCounter:           nopCounter{},
-		ErrorCounter:             nopCounter{},
-		HandshakeTimeoutCounter:  nopCounter{},
-		HandshakeTimer:           nopTimer{},
-		ConnTimer:                nopTimer{},
-		KeyExchangeCounter:       nopLabeledCounter{},
-		PeerKeyAlgorithmCounter:  nopLabeledCounter{},
-		LocalKeyAlgorithmCounter: nopLabeledCounter{},
+		OpenCounter:             nopCounter{},
+		ConnTimeoutCounter:      nopCounter{},
+		ConnErrorCounter:        nopCounter{},
+		TotalCounter:            nopCounter{},
+		SuccessCounter:          nopCounter{},
+		ErrorCounter:            nopCounter{},
+		HandshakeTimeoutCounter: nopCounter{},
+		HandshakeTimer:          nopTimer{},
+		ConnTimer:               nopTimer{},
+		KeyExchangeCounter:      nopLabeledCounter{},
+		PeerKeyAlgorithmCounter: nopLabeledCounter{},
 	}
 }
 
@@ -252,7 +246,7 @@ func (r *Registry) registerLabeledCounter(dotted, label string) LabeledCounter {
 		Help:      dotted,
 	}, []string{label})
 	r.prom.MustRegister(c)
-	r.addDescriptor(&descriptor{dotted: dotted, promName: fqName(r.namespace, dotted), kind: kindLabeledCounter, label: label})
+	r.addDescriptor(&descriptor{dotted: dotted, promName: fqName(r.namespace, dotted), kind: kindLabeledCounter})
 	return promLabeledCounter{c}
 }
 
@@ -381,39 +375,17 @@ func (r *Registry) snapshot() snap {
 }
 
 // readLabeled expands a labeled counter family into one single per observed
-// label value, named <dotted>.<value>. The value is made safe for the dotted
-// legacy name space by replacing characters that would split or confuse a
-// Graphite path. Output order follows the gathered (sorted) label order, so
-// it is stable between snapshots.
+// label value, named <dotted>.<value>.
 func readLabeled(d *descriptor, fam *dto.MetricFamily) []single {
-	if fam == nil {
-		return nil
-	}
-	out := make([]single, 0, len(fam.GetMetric()))
+	var out []single
 	for _, m := range fam.GetMetric() {
-		value := ""
-		for _, lp := range m.GetLabel() {
-			if lp.GetName() == d.label {
-				value = lp.GetValue()
-			}
-		}
-		if value == "" {
-			continue
-		}
 		out = append(out, single{
-			dotted: d.dotted + "." + legacyLabelValue(value),
+			dotted: d.dotted + "." + m.GetLabel()[0].GetValue(),
 			kind:   kindCounter,
 			value:  m.GetCounter().GetValue(),
 		})
 	}
 	return out
-}
-
-// legacyLabelValue maps a label value onto a single dotted-name component.
-var legacyLabelReplacer = strings.NewReplacer(".", "_", " ", "_", "/", "_")
-
-func legacyLabelValue(v string) string {
-	return legacyLabelReplacer.Replace(v)
 }
 
 func readSingle(d *descriptor, fam *dto.MetricFamily) single {

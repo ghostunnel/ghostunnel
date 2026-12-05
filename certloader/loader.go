@@ -96,34 +96,3 @@ func LoadTrustStore(caBundlePath string) (*x509.CertPool, error) {
 
 	return bundle, nil
 }
-
-// CountPostQuantumAnchors returns how many certificates in the PEM CA bundle
-// at caBundlePath carry an ML-DSA public key, i.e. could anchor a chain that
-// passes a post-quantum authentication requirement (auth.ACL's
-// RequirePostQuantum). Blocks that are not parseable certificates are
-// skipped; reading the bundle is the same as for LoadTrustStore.
-func CountPostQuantumAnchors(caBundlePath string) (int, error) {
-	data, err := os.ReadFile(caBundlePath)
-	if err != nil {
-		return 0, err
-	}
-	count := 0
-	for len(data) > 0 {
-		var block *pem.Block
-		block, data = pem.Decode(data)
-		if block == nil {
-			break
-		}
-		if block.Type != "CERTIFICATE" {
-			continue
-		}
-		cert, err := x509.ParseCertificate(block.Bytes)
-		if err != nil {
-			continue
-		}
-		if cert.PublicKeyAlgorithm == x509.MLDSA {
-			count++
-		}
-	}
-	return count, nil
-}

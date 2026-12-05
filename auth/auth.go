@@ -20,7 +20,6 @@ import (
 	"context"
 	"crypto"
 	"crypto/subtle"
-	"crypto/tls"
 	"crypto/x509"
 	"encoding/base64"
 	"errors"
@@ -38,7 +37,6 @@ import (
 	_ "crypto/sha256"
 	_ "crypto/sha512"
 
-	"github.com/ghostunnel/ghostunnel/internal/tlsinfo"
 	"github.com/ghostunnel/ghostunnel/policy"
 	"github.com/ghostunnel/ghostunnel/wildcard"
 	"github.com/open-policy-agent/opa/v1/rego"
@@ -110,11 +108,6 @@ type ACL struct {
 	// pinned leaf's public key. It composes with the other fields: the peer
 	// must satisfy this requirement and one of the allow rules.
 	RequirePostQuantum bool
-
-	// deferOPA is set by ConfigureServer/ConfigureClient: the OPA policy is
-	// then evaluated by VerifyConnection, which have the
-	// connection state, instead of by VerifyPeerCertificate{Server,Client}.
-	deferOPA bool
 }
 
 // isPostQuantumSignature reports whether alg is a post-quantum signature
@@ -290,10 +283,6 @@ func (a ACL) verifySPKIPin(leaf *x509.Certificate) error {
 // for crypto/tls.Config for servers terminating TLS connections that will
 // enforce access controls based on the given ACL. If the given ACL is empty,
 // no clients will be allowed (fails closed).
-//
-// Used on its own, an OPA policy is evaluated here without connection
-// information (input.connection is absent). ConfigureServer installs it
-// together with VerifyConnection so that the policy sees the connection.
 func (a ACL) VerifyPeerCertificateServer(rawCerts [][]byte, verifiedChains [][]*x509.Certificate) error {
 	if a.PinningEnabled() {
 		return a.verifyPinned(rawCerts)
@@ -306,20 +295,52 @@ func (a ACL) VerifyPeerCertificateServer(rawCerts [][]byte, verifiedChains [][]*
 		return err
 	}
 
-	cert := verifiedChains[0][0]
-
 	// If --allow-all has been set, a valid cert is sufficient to connect.
-	if a.AllowAll || a.matchesSubject(cert) {
+	if a.AllowAll {
 		return nil
 	}
 
+	cert := verifiedChains[0][0]
+
+	// Check CN against --allow-cn flag(s).
+	if slices.Contains(a.AllowedCNs, cert.Subject.CommonName) {
+		return nil
+	}
+
+	// Check OUs against --allow-ou flag(s).
+	if intersects(a.AllowedOUs, cert.Subject.OrganizationalUnit) {
+		return nil
+	}
+
+	// Check DNS SANs against --allow-dns flag(s).
+	if intersects(a.AllowedDNSs, cert.DNSNames) {
+		return nil
+	}
+
+	// Check IP SANs against --allow-ip flag(s).
+	if intersectsIP(a.AllowedIPs, cert.IPAddresses) {
+		return nil
+	}
+
+	// Check URI SANs against --allow-uri flag(s).
+	if intersectsURI(a.AllowedURIs, cert.URIs) {
+		return nil
+	}
+
+	// Check against OPA
 	if a.AllowOPAQuery != nil {
-		if a.deferOPA {
-			// Decided by VerifyConnection, which runs next in the same
-			// handshake and has the connection state the policy needs.
+		ctx, cancel := context.WithTimeout(context.Background(), a.OPAQueryTimeout)
+		defer cancel()
+		input := map[string]any{
+			"certificate": cert,
+		}
+		results, err := a.AllowOPAQuery.Eval(ctx, rego.EvalInput(input))
+		if err != nil {
+			return fmt.Errorf("unauthorized: unable to evaluate policy: %w", err)
+		}
+		if results.Allowed() {
 			return nil
 		}
-		return a.evalOPA(cert, nil)
 	}
 
 	return errPrincipalNotAllowed
@@ -330,10 +351,6 @@ func (a ACL) VerifyPeerCertificateServer(rawCerts [][]byte, verifiedChains [][]*
 // validate the server certificate based on the given ACL. If the ACL is empty,
 // all servers will be allowed (this function assumes that DNS name verification
 // has already taken place, and therefore fails open).
-//
-// Used on its own, an OPA policy is evaluated here without connection
-// information (input.connection is absent). ConfigureClient installs it
-// together with VerifyConnection so that the policy sees the connection.
 func (a ACL) VerifyPeerCertificateClient(rawCerts [][]byte, verifiedChains [][]*x509.Certificate) error {
 	if a.PinningEnabled() {
 		return a.verifyPinned(rawCerts)
@@ -348,134 +365,54 @@ func (a ACL) VerifyPeerCertificateClient(rawCerts [][]byte, verifiedChains [][]*
 
 	// If the ACL is empty, only hostname verification is performed. The hostname
 	// verification happens in crypto/tls itself, so we can skip our checks here.
-	if !a.hasSubjectRules() && a.AllowOPAQuery == nil {
+	if len(a.AllowedCNs) == 0 && len(a.AllowedOUs) == 0 && len(a.AllowedDNSs) == 0 && len(a.AllowedURIs) == 0 && len(a.AllowedIPs) == 0 && a.AllowOPAQuery == nil {
 		return nil
 	}
 
 	cert := verifiedChains[0][0]
-	if a.matchesSubject(cert) {
+
+	// Check CN against --verify-cn flag(s).
+	if slices.Contains(a.AllowedCNs, cert.Subject.CommonName) {
 		return nil
 	}
 
+	// Check OUs against --verify-ou flag(s).
+	if intersects(a.AllowedOUs, cert.Subject.OrganizationalUnit) {
+		return nil
+	}
+
+	// Check DNS SANs against --verify-dns flag(s).
+	if intersects(a.AllowedDNSs, cert.DNSNames) {
+		return nil
+	}
+
+	// Check IP SANs against --verify-ip flag(s).
+	if intersectsIP(a.AllowedIPs, cert.IPAddresses) {
+		return nil
+	}
+
+	// Check URI SANs against --verify-uri flag(s).
+	if intersectsURI(a.AllowedURIs, cert.URIs) {
+		return nil
+	}
+
+	// Check against OPA
 	if a.AllowOPAQuery != nil {
-		if a.deferOPA {
-			// Decided by VerifyConnection, see VerifyPeerCertificateServer.
+		ctx, cancel := context.WithTimeout(context.Background(), a.OPAQueryTimeout)
+		defer cancel()
+		input := map[string]any{
+			"certificate": cert,
+		}
+		results, err := a.AllowOPAQuery.Eval(ctx, rego.EvalInput(input))
+		if err != nil {
+			return fmt.Errorf("unauthorized: unable to evaluate policy: %w", err)
+		}
+		if results.Allowed() {
 			return nil
 		}
-		return a.evalOPA(cert, nil)
 	}
 
 	return errPrincipalNotAllowed
-}
-
-// ConfigureServer installs the ACL's checks on a server tls.Config. Without an
-// OPA policy that is VerifyPeerCertificateServer alone. With one, the policy
-// is evaluated in VerifyConnection instead, where the negotiated connection
-// parameters are known and passed to it as input.connection; the certificate
-// checks stay in VerifyPeerCertificate.
-//
-// The two callbacks are only correct together: VerifyPeerCertificate then
-// leaves the OPA decision to VerifyConnection. Code that wraps or replaces
-// VerifyPeerCertificate afterwards (as the SPIFFE source does) must keep
-// VerifyConnection in place.
-func (a ACL) ConfigureServer(config *tls.Config) {
-	if a.AllowOPAQuery != nil && !a.PinningEnabled() {
-		a.deferOPA = true
-		config.VerifyConnection = a.verifyConnection(a.AllowAll)
-	} else {
-		config.VerifyConnection = nil
-	}
-	config.VerifyPeerCertificate = a.VerifyPeerCertificateServer //nolint:gosec // G123: intentional. A resumed connection reuses the access control decision from its original full handshake; certloader.BindSessionsToGeneration bounds that by invalidating every session on reload.
-}
-
-// ConfigureClient is ConfigureServer for client configs.
-func (a ACL) ConfigureClient(config *tls.Config) {
-	if a.AllowOPAQuery != nil && !a.PinningEnabled() {
-		a.deferOPA = true
-		config.VerifyConnection = a.verifyConnection(false)
-	} else {
-		config.VerifyConnection = nil
-	}
-	config.VerifyPeerCertificate = a.VerifyPeerCertificateClient //nolint:gosec // G123: client configs set no ClientSessionCache, so these connections never resume and the check always runs.
-}
-
-// verifyConnection is the VerifyConnection half of ConfigureServer and
-// ConfigureClient: it evaluates the OPA policy, with the connection state, for
-// a peer whose certificate passed VerifyPeerCertificate without matching a
-// subject rule (or, with allowAll, at all). A resumed connection is accepted
-// as decided by its original full handshake, consistent with
-// VerifyPeerCertificate (which crypto/tls does not call on resumption).
-func (a ACL) verifyConnection(allowAll bool) func(tls.ConnectionState) error {
-	return func(cs tls.ConnectionState) error {
-		if cs.DidResume {
-			return nil
-		}
-		if len(cs.PeerCertificates) == 0 {
-			return errPrincipalNotAllowed
-		}
-		cert := cs.PeerCertificates[0]
-		if allowAll || a.matchesSubject(cert) {
-			return nil
-		}
-		return a.evalOPA(cert, &cs)
-	}
-}
-
-func (a ACL) hasSubjectRules() bool {
-	return len(a.AllowedCNs) > 0 || len(a.AllowedOUs) > 0 || len(a.AllowedDNSs) > 0 || len(a.AllowedURIs) > 0 || len(a.AllowedIPs) > 0
-}
-
-// matchesSubject reports whether cert matches one of the CN/OU/DNS/IP/URI
-// allow rules.
-func (a ACL) matchesSubject(cert *x509.Certificate) bool {
-	return slices.Contains(a.AllowedCNs, cert.Subject.CommonName) ||
-		intersects(a.AllowedOUs, cert.Subject.OrganizationalUnit) ||
-		intersects(a.AllowedDNSs, cert.DNSNames) ||
-		intersectsIP(a.AllowedIPs, cert.IPAddresses) ||
-		intersectsURI(a.AllowedURIs, cert.URIs)
-}
-
-// evalOPA evaluates the OPA policy for the peer certificate cert. The input
-// is {"certificate": cert}, plus {"connection": ConnectionInput(*cs)} when cs
-// is non-nil.
-func (a ACL) evalOPA(cert *x509.Certificate, cs *tls.ConnectionState) error {
-	ctx, cancel := context.WithTimeout(context.Background(), a.OPAQueryTimeout)
-	defer cancel()
-	input := map[string]any{
-		"certificate": cert,
-	}
-	if cs != nil {
-		input["connection"] = ConnectionInput(*cs)
-	}
-	results, err := a.AllowOPAQuery.Eval(ctx, rego.EvalInput(input))
-	if err != nil {
-		return fmt.Errorf("unauthorized: unable to evaluate policy: %w", err)
-	}
-	if results.Allowed() {
-		return nil
-	}
-	return errPrincipalNotAllowed
-}
-
-// ConnectionInput describes the negotiated TLS parameters of a connection for
-// an OPA policy (input.connection). Names are the ones Ghostunnel uses in its
-// logs and metrics, so that a policy can, for instance, require a
-// post-quantum key exchange or an ML-DSA peer certificate.
-func ConnectionInput(cs tls.ConnectionState) map[string]any {
-	peerSignature := "none"
-	if len(cs.PeerCertificates) > 0 {
-		peerSignature = cs.PeerCertificates[0].SignatureAlgorithm.String()
-	}
-	return map[string]any{
-		"version":                   tls.VersionName(cs.Version),
-		"cipher_suite":              tls.CipherSuiteName(cs.CipherSuite),
-		"key_exchange":              cs.CurveID.String(),
-		"post_quantum_key_exchange": tlsinfo.IsPostQuantumKeyExchange(cs.CurveID),
-		"alpn":                      cs.NegotiatedProtocol,
-		"server_name":               cs.ServerName,
-		"peer_key_algorithm":        tlsinfo.PeerKeyAlgorithmName(&cs),
-		"peer_signature_algorithm":  peerSignature,
-	}
 }
 
 // Returns true if at least one item from left is also contained in right.

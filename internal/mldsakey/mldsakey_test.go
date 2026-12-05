@@ -29,11 +29,11 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// seedPriv returns the fixture key, an OpenSSL-written ML-DSA-65 key in the
+// seedPriv returns the fixture key, an ML-DSA-65 key in OpenSSL's
 // default seed-and-expanded ("seed-priv") encoding, as DER and decoded.
 func seedPriv(t *testing.T) ([]byte, pkcs8PrivateKey, mldsaSeedAndExpandedKey) {
 	t.Helper()
-	data, err := os.ReadFile(filepath.Join("testdata", "ml-dsa-65-seed-priv.pem"))
+	data, err := os.ReadFile(filepath.Join("..", "..", "tests", "testdata", "mldsa", "pqserver-seed-priv.key"))
 	require.NoError(t, err)
 	block, _ := pem.Decode(data)
 	require.NotNil(t, block)

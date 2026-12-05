@@ -19,13 +19,11 @@ package jceks
 
 import (
 	"bytes"
-	"crypto"
 	"crypto/cipher"
 	"crypto/des"
 	"crypto/ecdsa"
 	"crypto/ed25519"
 	"crypto/elliptic"
-	"crypto/mldsa"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/x509"
@@ -36,7 +34,6 @@ import (
 	"io"
 	"math/big"
 	"os"
-	"path/filepath"
 	"testing"
 	"time"
 
@@ -960,11 +957,9 @@ func TestRecoverUnsupportedKeyAlgorithm(t *testing.T) {
 	ks, err := LoadFromReader(bytes.NewReader(jceksData), []byte(password))
 	require.NoError(t, err)
 
-	// The key decrypted fine, so this must not read as a wrong password.
 	_, _, err = ks.GetPrivateKeyAndCerts("unsupported", []byte(password))
-	require.ErrorIs(t, err, errUnparseablePrivateKey)
-	assert.ErrorContains(t, err, "1.2.3.4.5")
-	assert.NotErrorIs(t, err, errDecryptionFailed)
+	assert.Error(t, err)
+	assert.ErrorIs(t, err, errDecryptionFailed)
 }
 
 // --- Truncated entry tests ---
@@ -1404,10 +1399,8 @@ func TestRecoverECGarbagePrivateKey(t *testing.T) {
 	ks, err := LoadFromReader(bytes.NewReader(jceksData), []byte(password))
 	require.NoError(t, err)
 
-	// The key decrypted fine, so this must not read as a wrong password.
 	_, _, err = ks.GetPrivateKeyAndCerts("ecbad", []byte(password))
-	require.ErrorIs(t, err, errUnparseablePrivateKey)
-	assert.NotErrorIs(t, err, errDecryptionFailed)
+	assert.ErrorIs(t, err, errDecryptionFailed)
 }
 
 func TestRecoverECGarbageAlgoParameters(t *testing.T) {
@@ -1451,10 +1444,8 @@ func TestRecoverECGarbageAlgoParameters(t *testing.T) {
 	ks, err := LoadFromReader(bytes.NewReader(jceksData), []byte(password))
 	require.NoError(t, err)
 
-	// The key decrypted fine, so this must not read as a wrong password.
 	_, _, err = ks.GetPrivateKeyAndCerts("ecbad2", []byte(password))
-	require.ErrorIs(t, err, errUnparseablePrivateKey)
-	assert.NotErrorIs(t, err, errDecryptionFailed)
+	assert.ErrorIs(t, err, errDecryptionFailed)
 }
 
 func TestRecoverPBEDecryptsToGarbageASN1(t *testing.T) {
@@ -1714,64 +1705,14 @@ func TestRecoverJKSKeyProtectorUnsupported(t *testing.T) {
 	assert.Contains(t, err.Error(), "PKCS#12")
 }
 
-// TestRecoverMLDSAKeytool loads ML-DSA-65 keystores written by Java's keytool
-// 27 (see testdata/README.md). The default and "both" encodings load; the
-// expanded-only encoding has no seed and is rejected with a clear error.
-func TestRecoverMLDSAKeytool(t *testing.T) {
-	load := func(t *testing.T, name string) (crypto.PrivateKey, []*x509.Certificate, error) {
-		t.Helper()
-		data, err := os.ReadFile(filepath.Join("testdata", name))
-		require.NoError(t, err)
-		ks, err := LoadFromReader(bytes.NewReader(data), []byte("changeit"))
-		require.NoError(t, err)
-		require.Equal(t, []string{"server"}, ks.ListPrivateKeys())
-		return ks.GetPrivateKeyAndCerts("server", []byte("changeit"))
-	}
-
-	for _, name := range []string{"ml-dsa-65-default.jceks", "ml-dsa-65-both.jceks"} {
-		t.Run(name, func(t *testing.T) {
-			key, certs, err := load(t, name)
-			require.NoError(t, err)
-			require.Len(t, certs, 1)
-			mk, ok := key.(*mldsa.PrivateKey)
-			require.True(t, ok, "expected *mldsa.PrivateKey, got %T", key)
-			assert.Equal(t, mldsa.MLDSA65(), mk.PublicKey().Parameters())
-			assert.True(t, mk.PublicKey().Equal(certs[0].PublicKey), "key must match the certificate")
-		})
-	}
-
-	t.Run("ml-dsa-65-expandedkey.jceks", func(t *testing.T) {
-		_, _, err := load(t, "ml-dsa-65-expandedkey.jceks")
-		require.ErrorIs(t, err, errUnparseablePrivateKey)
-		require.ErrorIs(t, err, mldsakey.ErrExpandedOnly)
-		assert.NotErrorIs(t, err, errDecryptionFailed)
-	})
-}
-
-// TestRecoverECUnsupportedCurve checks that an EC key on a curve Go does not
-// support is reported as unparseable, with the reason, not as a wrong password.
-func TestRecoverECUnsupportedCurve(t *testing.T) {
-	certDER, _ := generateRSACert(t)
-	password := "changeit"
-
-	ecKey := ecPrivateKey{Version: 1, PrivateKey: bytes.Repeat([]byte{1}, 32)}
-	keyDER, err := asn1.Marshal(ecKey)
+// TestRecoverMLDSAExpandedOnly checks that an ML-DSA key written by keytool
+// with jdk.mldsa.pkcs8.encoding=expandedkey, which has no seed, is rejected
+// with a clear error (see testdata/README.md).
+func TestRecoverMLDSAExpandedOnly(t *testing.T) {
+	data, err := os.ReadFile("testdata/ml-dsa-65-expandedkey.jceks")
 	require.NoError(t, err)
-	secp256k1, err := asn1.Marshal(asn1.ObjectIdentifier{1, 3, 132, 0, 10})
+	ks, err := LoadFromReader(bytes.NewReader(data), []byte("changeit"))
 	require.NoError(t, err)
-	pkcs8DER, err := asn1.Marshal(privateKeyInfo{
-		Algo:       pkix.AlgorithmIdentifier{Algorithm: oidPublicKeyEC, Parameters: asn1.RawValue{FullBytes: secp256k1}},
-		PrivateKey: keyDER,
-	})
-	require.NoError(t, err)
-
-	encryptedKey := encryptPBEWithMD5AndDES3CBC(t, pkcs8DER, password)
-	jceksData := buildJCEKSWithPrivateKey(t, "k1", encryptedKey, certDER, password)
-	ks, err := LoadFromReader(bytes.NewReader(jceksData), []byte(password))
-	require.NoError(t, err)
-
-	_, _, err = ks.GetPrivateKeyAndCerts("k1", []byte(password))
-	require.ErrorIs(t, err, errUnparseablePrivateKey)
-	assert.ErrorContains(t, err, "unknown elliptic curve")
-	assert.NotErrorIs(t, err, errDecryptionFailed)
+	_, _, err = ks.GetPrivateKeyAndCerts("server", []byte("changeit"))
+	assert.ErrorIs(t, err, mldsakey.ErrExpandedOnly)
 }

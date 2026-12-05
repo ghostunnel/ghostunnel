@@ -44,7 +44,6 @@ var (
 	errUnsupportedJCEKSData         = errors.New("unsupported JCEKS data")
 	errIntegrityProtectionViolation = errors.New("integrity protection violation")
 	errDecryptionFailed             = errors.New("unable to decrypt with the given password")
-	errUnparseablePrivateKey        = errors.New("unable to parse private key")
 )
 
 const (
@@ -326,49 +325,41 @@ func (e *privateKeyEntry) Recover(password []byte) (crypto.PrivateKey, error) {
 		return nil, errDecryptionFailed
 	}
 
-	// The key decrypted into a well-formed PrivateKeyInfo at this point, so
-	// any failure below is about the key itself, not a wrong password.
-
 	// EC needs special handling: re-inject curve OID from algorithm parameters
 	if privKey.Algo.Algorithm.Equal(oidPublicKeyEC) {
 		key := ecPrivateKey{}
 		oid := asn1.ObjectIdentifier{}
 		_, err := asn1.Unmarshal(privKey.PrivateKey, &key)
 		if err != nil {
-			return nil, fmt.Errorf("%w (EC): %w", errUnparseablePrivateKey, err)
+			return nil, errDecryptionFailed
 		}
 		_, err = asn1.Unmarshal(privKey.Algo.Parameters.FullBytes, &oid)
 		if err != nil {
-			return nil, fmt.Errorf("%w (EC): invalid named curve: %w", errUnparseablePrivateKey, err)
+			return nil, errDecryptionFailed
 		}
 		key.NamedCurveOID = oid
 		raw, err := asn1.Marshal(key)
 		if err != nil {
-			return nil, fmt.Errorf("%w (EC): %w", errUnparseablePrivateKey, err)
+			return nil, errDecryptionFailed
 		}
 
-		sk, err := x509.ParseECPrivateKey(raw)
-		if err != nil {
-			return nil, fmt.Errorf("%w (EC): %w", errUnparseablePrivateKey, err)
-		}
-		return sk, nil
+		return x509.ParseECPrivateKey(raw)
 	}
 
-	// RSA, Ed25519, ML-DSA, and anything else PKCS#8 supports: marshal as
-	// PKCS#8 and parse.
+	// RSA, ED25519, and anything else PKCS#8 supports: marshal as PKCS#8 and parse
 	pkcs8, err := asn1.Marshal(privKey)
 	if err != nil {
 		return nil, errDecryptionFailed
 	}
-	// keytool writes ML-DSA keys with the seed and expanded key together
-	// when jdk.mldsa.pkcs8.encoding=both; Go only reads the seed.
+	// keytool can write ML-DSA keys with the seed and expanded key together;
+	// crypto/x509 only reads the seed.
 	pkcs8, err = mldsakey.Normalize(pkcs8)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %w", errUnparseablePrivateKey, err)
+		return nil, err
 	}
 	sk, err := x509.ParsePKCS8PrivateKey(pkcs8)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %w", errUnparseablePrivateKey, err)
+		return nil, errDecryptionFailed
 	}
 	return sk, nil
 }

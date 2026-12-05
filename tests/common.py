@@ -152,11 +152,8 @@ def _cleanup_work_dir():
 atexit.register(_cleanup_work_dir)
 
 
-def run_ghostunnel(args, stdout=sys.stdout.buffer, stderr=sys.stderr.buffer, prefix=None, extra_env=None):
-    """Helper to run ghostunnel in integration test mode.
-
-    extra_env, if given, is a dict of extra environment variables for the
-    process (e.g. GODEBUG settings that change crypto/tls defaults)."""
+def run_ghostunnel(args, stdout=sys.stdout.buffer, stderr=sys.stderr.buffer, prefix=None):
+    """Helper to run ghostunnel in integration test mode"""
 
     # Set lower than default timeouts to speed up tests
     if not any('shutdown-timeout' in f for f in args):
@@ -172,8 +169,6 @@ def run_ghostunnel(args, stdout=sys.stdout.buffer, stderr=sys.stderr.buffer, pre
     # The binary is built with go build -cover and writes coverage counters
     # to this directory on exit (including signal-triggered exits).
     env["GOCOVERDIR"] = coverage_pod_dir()
-    if extra_env:
-        env.update(extra_env)
 
     # Run ghostunnel directly with args (binary built with go build -cover)
     cmd = [_GHOSTUNNEL_BINARY] + args
@@ -276,25 +271,6 @@ def get_metrics():
         print('unable to fetch metrics:', e)
         return None
 
-
-def wait_for_log(log_path, needle, timeout=10):
-    """Poll the ghostunnel log at log_path (a file run_ghostunnel was given as
-    stdout) until it contains needle. Use it to assert that a connection was
-    refused for the expected reason, rather than inferring the refusal from a
-    timeout alone."""
-    deadline = time.time() + timeout
-    iteration = 0
-    while True:
-        with open(log_path, 'r', errors='replace') as f:
-            log = f.read()
-        if needle in log:
-            print_ok("log contains {0!r}".format(needle))
-            return
-        if time.time() >= deadline:
-            raise Exception("expected {0!r} in ghostunnel log within {1}s, got:\n{2}".format(
-                needle, timeout, log))
-        _poll_sleep(iteration)
-        iteration += 1
 
 def wait_for_metric(name, predicate, timeout=30):
     """Poll get_metrics() until predicate(value) of the named metric is truthy.

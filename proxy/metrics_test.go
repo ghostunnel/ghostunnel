@@ -19,8 +19,10 @@ package proxy
 import (
 	"context"
 	"crypto/tls"
+	"fmt"
 	"io"
 	"net"
+	"strings"
 	"testing"
 	"time"
 
@@ -80,126 +82,66 @@ func TestLiveMetricsRegisterCanonicalNames(t *testing.T) {
 	v, ok := registry.SingleValue("accept.total")
 	assert.True(t, ok)
 	assert.Equal(t, int64(1), v, "live counter must record")
-
-	// Labeled counters render under <metric>.<label value>.
-	m.KeyExchangeCounter.Inc("X25519MLKEM768")
-	m.PeerKeyAlgorithmCounter.Inc("ML-DSA-65")
-	v, ok = registry.SingleValue("conn.key_exchange.X25519MLKEM768")
-	assert.True(t, ok, "conn.key_exchange must be registered")
-	assert.Equal(t, int64(1), v)
-	v, ok = registry.SingleValue("conn.peer_key_algorithm.ML-DSA-65")
-	assert.True(t, ok, "conn.peer_key_algorithm must be registered")
-	assert.Equal(t, int64(1), v)
-	m.LocalKeyAlgorithmCounter.Inc("ML-DSA-87")
-	v, ok = registry.SingleValue("conn.local_key_algorithm.ML-DSA-87")
-	assert.True(t, ok, "conn.local_key_algorithm must be registered")
-	assert.Equal(t, int64(1), v)
 }
 
-// TestHandshakeMetricsRecorded proves that a proxied TLS connection is counted
-// under the key exchange it negotiated and the peer key algorithm it
-// authenticated with, in both directions of use: a TLS client in server mode
-// (counted once the backend is dialed) and a plain client whose backend is TLS
-// in client mode.
-func TestHandshakeMetricsRecorded(t *testing.T) {
+// TestHandshakeLoggedAndCounted checks that a proxied TLS connection is
+// counted under the key exchange and peer key algorithm it negotiated, and
+// that the "opening pipe" log line reports them.
+func TestHandshakeLoggedAndCounted(t *testing.T) {
 	tlsCert, _ := selfSignedCert(t)
 	clientCert, _ := selfSignedCert(t)
+	registry := metrics.NewRegistry("ghostunnel")
 
-	t.Run("server mode", func(t *testing.T) {
-		registry := metrics.NewRegistry("ghostunnel")
-		m := metrics.LiveMetrics(registry)
-
-		tcpLn, err := net.Listen("tcp", "127.0.0.1:0")
-		require.NoError(t, err)
-		incoming := tls.NewListener(tcpLn, &tls.Config{
-			Certificates: []tls.Certificate{tlsCert},
-			ClientAuth:   tls.RequireAnyClientCert,
-			MinVersion:   tls.VersionTLS12,
-		})
-		target, err := net.Listen("tcp", "127.0.0.1:0")
-		require.NoError(t, err)
-		defer target.Close()
-		dialer := func(ctx context.Context) (net.Conn, error) {
-			var d net.Dialer
-			return d.DialContext(ctx, "tcp", target.Addr().String())
-		}
-		p := New(incoming, Timeouts{Connect: 5 * time.Second, Close: 5 * time.Second, MaxLifetime: 5 * time.Second}, 1, dialer, &testLogger{}, LogEverything, ProxyProtocolOff, m)
-		go p.Accept()
-		defer p.Shutdown()
-
-		src, err := tls.Dial("tcp", incoming.Addr().String(), &tls.Config{
-			InsecureSkipVerify: true, //nolint:gosec // G402: self-signed test certificate.
-			Certificates:       []tls.Certificate{clientCert},
-			MinVersion:         tls.VersionTLS12,
-		})
-		require.NoError(t, err)
-		dst, err := target.Accept()
-		require.NoError(t, err)
-		_, _ = src.Write([]byte("A"))
-		buf := make([]byte, 1)
-		_, err = io.ReadFull(dst, buf)
-		require.NoError(t, err)
-
-		v, ok := registry.SingleValue("conn.key_exchange.X25519MLKEM768")
-		assert.True(t, ok, "two Go peers negotiate the hybrid PQ key exchange by default")
-		assert.Equal(t, int64(1), v)
-		v, ok = registry.SingleValue("conn.peer_key_algorithm.ECDSA")
-		assert.True(t, ok, "the client certificate is ECDSA")
-		assert.Equal(t, int64(1), v)
-		v, ok = registry.SingleValue("conn.local_key_algorithm.ECDSA")
-		assert.True(t, ok, "the server certificate is ECDSA")
-		assert.Equal(t, int64(1), v)
-
-		src.Close()
-		dst.Close()
+	tcpLn, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	incoming := tls.NewListener(tcpLn, &tls.Config{
+		Certificates: []tls.Certificate{tlsCert},
+		ClientAuth:   tls.RequireAnyClientCert,
+		MinVersion:   tls.VersionTLS12,
 	})
+	target, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	defer target.Close()
+	dialer := func(ctx context.Context) (net.Conn, error) {
+		var d net.Dialer
+		return d.DialContext(ctx, "tcp", target.Addr().String())
+	}
+	lines := make(chan string, 16)
+	logger := &callbackLogger{callback: func(format string, v ...any) {
+		lines <- fmt.Sprintf(format, v...)
+	}}
+	p := New(incoming, Timeouts{Connect: 5 * time.Second, Close: 5 * time.Second, MaxLifetime: 5 * time.Second}, 1, dialer, logger, LogEverything, ProxyProtocolOff, metrics.LiveMetrics(registry))
+	go p.Accept()
+	defer p.Shutdown()
 
-	t.Run("client mode", func(t *testing.T) {
-		registry := metrics.NewRegistry("ghostunnel")
-		m := metrics.LiveMetrics(registry)
-
-		incoming, err := net.Listen("tcp", "127.0.0.1:0")
-		require.NoError(t, err)
-		tcpTarget, err := net.Listen("tcp", "127.0.0.1:0")
-		require.NoError(t, err)
-		target := tls.NewListener(tcpTarget, &tls.Config{
-			Certificates: []tls.Certificate{tlsCert},
-			MinVersion:   tls.VersionTLS12,
-		})
-		defer target.Close()
-		dialer := func(ctx context.Context) (net.Conn, error) {
-			d := tls.Dialer{Config: &tls.Config{
-				InsecureSkipVerify: true, //nolint:gosec // G402: self-signed test certificate.
-				MinVersion:         tls.VersionTLS12,
-			}}
-			return d.DialContext(ctx, "tcp", target.Addr().String())
-		}
-		p := New(incoming, Timeouts{Connect: 5 * time.Second, Close: 5 * time.Second, MaxLifetime: 5 * time.Second}, 1, dialer, &testLogger{}, LogEverything, ProxyProtocolOff, m)
-		go p.Accept()
-		defer p.Shutdown()
-
-		src, err := net.Dial("tcp", incoming.Addr().String())
-		require.NoError(t, err)
-		dst, err := target.Accept()
-		require.NoError(t, err)
-		_, _ = src.Write([]byte("A"))
-		buf := make([]byte, 1)
-		_, err = io.ReadFull(dst, buf)
-		require.NoError(t, err)
-
-		v, ok := registry.SingleValue("conn.key_exchange.X25519MLKEM768")
-		assert.True(t, ok)
-		assert.Equal(t, int64(1), v)
-		v, ok = registry.SingleValue("conn.peer_key_algorithm.ECDSA")
-		assert.True(t, ok, "the server certificate is ECDSA")
-		assert.Equal(t, int64(1), v)
-		v, ok = registry.SingleValue("conn.local_key_algorithm.none")
-		assert.True(t, ok, "the client presents no certificate")
-		assert.Equal(t, int64(1), v)
-
-		src.Close()
-		dst.Close()
+	src, err := tls.Dial("tcp", incoming.Addr().String(), &tls.Config{
+		InsecureSkipVerify: true, //nolint:gosec // G402: self-signed test certificate.
+		Certificates:       []tls.Certificate{clientCert},
+		MinVersion:         tls.VersionTLS12,
 	})
+	require.NoError(t, err)
+	defer src.Close()
+	dst, err := target.Accept()
+	require.NoError(t, err)
+	defer dst.Close()
+	_, _ = src.Write([]byte("A"))
+	_, err = io.ReadFull(dst, make([]byte, 1))
+	require.NoError(t, err)
+
+	for _, name := range []string{"conn.key_exchange.X25519MLKEM768", "conn.peer_key_algorithm.ECDSA"} {
+		v, ok := registry.SingleValue(name)
+		assert.True(t, ok, name)
+		assert.Equal(t, int64(1), v, name)
+	}
+	assert.Eventually(t, func() bool {
+		select {
+		case line := <-lines:
+			return strings.HasPrefix(line, "opening pipe:") &&
+				strings.HasSuffix(line, "[TLS 1.3, key exchange X25519MLKEM768, peer key ECDSA]")
+		default:
+			return false
+		}
+	}, 5*time.Second, 10*time.Millisecond)
 }
 
 // TestNewMetricsWiring pins the injection seam New relies on: passing nil keeps

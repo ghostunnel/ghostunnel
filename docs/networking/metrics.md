@@ -103,46 +103,14 @@ If the backend check fails, the `/_status` endpoint returns HTTP 503.
 {{% since "v1.13.0" %}}
 ### Post-Quantum Settings
 
-The `/_status` JSON response also has a `tls` object. It shows the
-post-quantum settings and the certificates Ghostunnel serves. This lets you
-check a whole fleet through its status endpoints.
+The `/_status` JSON response also has a `tls` object with the post-quantum
+settings:
 
 | Field | Description |
 |-------|-------------|
 | `require_pq_kex` | Whether `--require-pq-kex` is set |
 | `require_pq_auth` | Whether `--require-pq-auth` is set |
 | `key_exchanges` | The enabled key exchange groups, from `--key-exchanges` or `--require-pq-kex`. Left out when Go's defaults apply. |
-| `identities` | The certificates Ghostunnel serves, in order of preference. Left out when there is no certificate, and with `--auto-acme-cert`. |
-
-Each entry in `identities` has these fields:
-
-| Field | Example |
-|-------|---------|
-| `subject` | `"CN=server"` |
-| `key_algorithm` | `"ML-DSA-65"`, `"ECDSA"`, `"RSA"` or `"Ed25519"` |
-| `signature_algorithm` | `"ML-DSA-65"`, `"ECDSA-SHA256"` |
-| `not_after` | `"2027-12-01T00:00:00Z"` (expiry) |
-
-For example, a server with `--require-pq-kex`, `--require-pq-auth`, an ML-DSA
-certificate and a classical fallback:
-
-```json
-"tls": {
-  "require_pq_kex": true,
-  "require_pq_auth": true,
-  "key_exchanges": ["X25519MLKEM768", "SecP256r1MLKEM768", "SecP384r1MLKEM1024", "MLKEM1024"],
-  "identities": [
-    {"subject": "CN=server", "key_algorithm": "ML-DSA-65", "signature_algorithm": "ML-DSA-65", "not_after": "2027-12-01T00:00:00Z"},
-    {"subject": "CN=server", "key_algorithm": "ECDSA", "signature_algorithm": "ECDSA-SHA256", "not_after": "2027-12-01T00:00:00Z"}
-  ]
-}
-```
-
-With `jq`, to list the key algorithms a server uses:
-
-```bash
-curl -s --cacert test-keys/cacert.pem https://localhost:6060/_status | jq -r '.tls.identities[].key_algorithm'
-```
 {{% /since %}}
 
 ## Metric Names
@@ -161,14 +129,12 @@ Ghostunnel exports the following base metrics:
 | `conn.lifetime` | Timer | Total connection lifetime |
 {{% since "v1.12.0" %}}| `conn.error` | Counter | I/O errors during data transfer (counted per direction, so one connection can add up to two) |{{% /since %}}
 {{% since "v1.13.0" %}}| `conn.key_exchange` | Counter, by `group` | Connections by key exchange group, for example `X25519MLKEM768`, `X25519` or `CurveP256` |
-| `conn.peer_key_algorithm` | Counter, by `algorithm` | Connections by the key algorithm of the peer's certificate: `RSA`, `ECDSA`, `Ed25519`, `ML-DSA-44`, `ML-DSA-65` or `ML-DSA-87`. `none` if the peer sent no certificate. |
-| `conn.local_key_algorithm` | Counter, by `algorithm` | Connections by the key algorithm of the certificate Ghostunnel sent, with the same values. `none` if Ghostunnel sent no certificate, `resumed` for a resumed TLS session (Go does not record the certificate then). |{{% /since %}}
+| `conn.peer_key_algorithm` | Counter, by `algorithm` | Connections by the key algorithm of the peer's certificate: `RSA`, `ECDSA`, `Ed25519`, `ML-DSA-44`, `ML-DSA-65` or `ML-DSA-87`. `none` if the peer sent no certificate. |{{% /since %}}
 
 All durations are in nanoseconds.
 
 {{% since "v1.13.0" %}}
-`conn.key_exchange`, `conn.peer_key_algorithm` and `conn.local_key_algorithm`
-are counted once per proxied connection, in both modes. They describe the TLS
+`conn.key_exchange` and `conn.peer_key_algorithm` are counted once per proxied connection, in both modes. They describe the TLS
 side of the connection. In server mode, this is the accepted connection. In
 client mode, it is the connection to the target. A label value only shows up after it has been seen once.
 
@@ -177,7 +143,6 @@ On the Prometheus endpoint, these are counters with a label:
 ```
 ghostunnel_conn_key_exchange{group="X25519MLKEM768"} 1520
 ghostunnel_conn_peer_key_algorithm{algorithm="ML-DSA-65"} 1203
-ghostunnel_conn_local_key_algorithm{algorithm="ECDSA"} 317
 ```
 
 In JSON and Graphite output, the label value is added to the name, for

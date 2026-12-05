@@ -20,8 +20,6 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"errors"
-	"os"
-	"path/filepath"
 	"sync/atomic"
 	"testing"
 
@@ -58,7 +56,7 @@ func newPQAndClassicalList(t *testing.T, pqNames, classicalNames []string) (list
 	t.Helper()
 	pq = newStaticCertificate("pq", testcerts.SelfSigned(t, testcerts.MLDSAKey(t), pqNames...))
 	classical = newStaticCertificate("classical", testcerts.SelfSigned(t, testcerts.ECDSAKey(t), classicalNames...))
-	list, err := CertificateList("", pq, classical)
+	list, err := CertificateList(pq, classical)
 	require.NoError(t, err)
 	return list, pq, classical
 }
@@ -162,29 +160,6 @@ func TestCertificateListClientSelection(t *testing.T) {
 	}
 }
 
-// TestCertificateListFallsBackToFirst: without peer information, or when the
-// peer can use none of the certificates, the first is handed back so that
-// crypto/tls reports the real incompatibility.
-func TestCertificateListFallsBackToFirst(t *testing.T) {
-	first := newStaticCertificate("first", testcerts.SelfSigned(t, testcerts.MLDSAKey(t)))
-	second := newStaticCertificate("second", testcerts.SelfSigned(t, testcerts.MLDSAKey(t)))
-	list, err := CertificateList("", first, second)
-	require.NoError(t, err)
-	assert.Equal(t, "first, second", list.GetIdentifier())
-
-	got, err := list.GetCertificate(nil)
-	require.NoError(t, err)
-	assert.Same(t, first.cachedCertificate.Load(), got)
-
-	// A TLS 1.2 request cannot carry ML-DSA signatures.
-	got, err = list.GetClientCertificate(&tls.CertificateRequestInfo{
-		Version:          tls.VersionTLS12,
-		SignatureSchemes: []tls.SignatureScheme{tls.ECDSAWithP256AndSHA256},
-	})
-	require.NoError(t, err)
-	assert.Same(t, first.cachedCertificate.Load(), got)
-}
-
 func TestCertificateListReload(t *testing.T) {
 	list, first, second := newPQAndClassicalList(t, nil, nil)
 
@@ -196,40 +171,11 @@ func TestCertificateListReload(t *testing.T) {
 	// error names the position that failed.
 	first.reloadErr = errors.New("disk on fire")
 	assert.EqualError(t, list.Reload(), "reloading certificate 1 of 2: disk on fire")
+	assert.Equal(t, "pq, classical", list.GetIdentifier())
 	assert.EqualValues(t, 2, second.reloads.Load())
 
 	second.reloadErr = errors.New("also on fire")
 	err := list.Reload()
 	assert.ErrorIs(t, err, first.reloadErr)
 	assert.ErrorIs(t, err, second.reloadErr)
-}
-
-// TestCertificateListTrustStore: the list loads the CA bundle once and serves
-// it for all members, which carry no trust store of their own. A bundle that
-// no longer loads stops the reload before any identity rotates.
-func TestCertificateListTrustStore(t *testing.T) {
-	identity, err := IdentityFromPEMFiles(mldsaFixture("pqserver.crt"), mldsaFixture("pqserver.key"))
-	require.NoError(t, err)
-	assert.Nil(t, identity.GetTrustStore(), "identities carry no trust store")
-
-	caPEM, err := os.ReadFile(mldsaFixture("pqroot.crt"))
-	require.NoError(t, err)
-	caPath := filepath.Join(t.TempDir(), "ca.pem")
-	require.NoError(t, os.WriteFile(caPath, caPEM, 0o600))
-
-	member := newStaticCertificate("member", testcerts.SelfSigned(t, testcerts.ECDSAKey(t)))
-	list, err := CertificateList(caPath, identity, member)
-	require.NoError(t, err)
-	pool := list.GetTrustStore()
-	require.NotNil(t, pool)
-
-	require.NoError(t, list.Reload())
-	assert.NotSame(t, pool, list.GetTrustStore(), "reload produces a fresh pool")
-
-	require.NoError(t, os.WriteFile(caPath, []byte("not a certificate"), 0o600))
-	require.Error(t, list.Reload())
-	assert.EqualValues(t, 1, member.reloads.Load(), "identities must not rotate when the trust store fails to load")
-
-	_, err = CertificateList(filepath.Join(t.TempDir(), "missing.pem"), identity)
-	require.Error(t, err)
 }

@@ -33,9 +33,6 @@ type spiffeTLSConfigSource struct {
 	clientDisableAuth bool
 	initTimeout       time.Duration
 	logger            *log.Logger
-	// lastSource is the X509Source of the most recently built configuration,
-	// from which Identities reads the current SVID.
-	lastSource atomic.Pointer[spiffeApi.X509Source]
 }
 
 // TLSConfigSourceFromWorkloadAPI creates a TLSConfigSource that uses the SPIFFE Workload API.
@@ -94,7 +91,6 @@ func (s *spiffeTLSConfigSource) newConfig(base *tls.Config) (*spiffeTLSConfig, e
 		return nil, fmt.Errorf("unable to obtain initial SPIFFE Workload API update (is the agent reachable and is there a registration entry?): %w", err)
 	}
 
-	s.lastSource.Store(source)
 	return &spiffeTLSConfig{
 		base:              base,
 		source:            source,

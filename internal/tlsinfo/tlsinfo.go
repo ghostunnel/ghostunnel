@@ -15,8 +15,8 @@
  */
 
 // Package tlsinfo names the negotiated parameters of TLS connections the same
-// way everywhere Ghostunnel reports them: logs, metrics, OPA input and the
-// status endpoint.
+// way everywhere Ghostunnel reports them: logs, metrics and the
+// PROXY protocol header.
 package tlsinfo
 
 import (
@@ -67,25 +67,6 @@ func PeerKeyAlgorithmName(state *tls.ConnectionState) string {
 		return "none"
 	}
 	return KeyAlgorithmName(state.PeerCertificates[0])
-}
-
-// LocalKeyAlgorithmName names the key algorithm of the certificate Ghostunnel
-// presented on the connection. Returns "resumed" for a resumed session, for
-// which crypto/tls does not record the certificate, "none" if no certificate
-// was presented (a client without a client certificate), and "unknown" if the
-// certificate cannot be parsed.
-func LocalKeyAlgorithmName(state *tls.ConnectionState) string {
-	if len(state.LocalCertificate) == 0 {
-		if state.DidResume {
-			return "resumed"
-		}
-		return "none"
-	}
-	cert := LocalCertificate(state)
-	if cert == nil {
-		return "unknown"
-	}
-	return KeyAlgorithmName(cert)
 }
 
 // LocalCertificate parses the leaf of the certificate chain Ghostunnel

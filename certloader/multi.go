@@ -44,48 +44,30 @@ import (
 // is a post-quantum migration, with an ML-DSA certificate first and a
 // classical one after it for peers that cannot use ML-DSA yet.
 //
-// The identities carry no trust store of their own (see IdentityFromPEMFiles
-// and IdentityFromKeystore); the list loads the CA bundle once and serves it
-// for all of them.
+// The trust store is the first identity's; all identities are expected to be
+// loaded with the same CA bundle.
 type certificateList struct {
 	certs []Certificate
-	trust trustBundle
 }
 
 // CertificateList combines several identities, in order of preference, into
-// one reloadable Certificate that serves whichever the peer supports, and
-// loads the trust store from caBundlePath (the system pool if empty). See
+// one reloadable Certificate that serves whichever the peer supports. See
 // certificateList for the selection rules.
-func CertificateList(caBundlePath string, certs ...Certificate) (Certificate, error) {
+func CertificateList(certs ...Certificate) (Certificate, error) {
 	if len(certs) == 0 {
 		return nil, errors.New("no certificates given")
 	}
-	l := &certificateList{
-		certs: certs,
-		trust: trustBundle{caBundlePath: caBundlePath},
-	}
-	if err := l.trust.Reload(); err != nil {
-		return nil, err
-	}
-	return l, nil
+	return &certificateList{certs: certs}, nil
 }
 
-// Reload reloads the trust store and then every identity. A broken CA bundle
-// stops the reload before any identity rotates, as a single identity always
-// behaved; a broken identity file never blocks the rotation of the others.
-// Each identity error names the identity's position when there is more than
-// one.
+// Reload reloads every identity. A broken identity file never blocks the
+// rotation of the others.
 func (l *certificateList) Reload() error {
-	if err := l.trust.Reload(); err != nil {
-		return err
-	}
 	var errs []error
 	for i, cert := range l.certs {
-		err := cert.Reload()
-		if err != nil && len(l.certs) > 1 {
-			err = fmt.Errorf("reloading certificate %d of %d: %w", i+1, len(l.certs), err)
+		if err := cert.Reload(); err != nil {
+			errs = append(errs, fmt.Errorf("reloading certificate %d of %d: %w", i+1, len(l.certs), err))
 		}
-		errs = append(errs, err)
 	}
 	return errors.Join(errs...)
 }
@@ -146,7 +128,7 @@ func (l *certificateList) pick(check func(*tls.Certificate) error, get func(Cert
 	return first, nil
 }
 
-// GetTrustStore returns the shared trust store.
+// GetTrustStore returns the first identity's trust store.
 func (l *certificateList) GetTrustStore() *x509.CertPool {
-	return l.trust.GetTrustStore()
+	return l.certs[0].GetTrustStore()
 }

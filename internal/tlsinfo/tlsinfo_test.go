@@ -51,16 +51,10 @@ func TestKeyAlgorithmName(t *testing.T) {
 	assert.Equal(t, "unknown", KeyAlgorithmName(&x509.Certificate{}))
 }
 
-func TestPeerAndLocalKeyAlgorithmName(t *testing.T) {
+func TestPeerKeyAlgorithmName(t *testing.T) {
 	cert := testcerts.SelfSigned(t, testcerts.MLDSAKey(t))
-
 	assert.Equal(t, "none", PeerKeyAlgorithmName(&tls.ConnectionState{}))
 	assert.Equal(t, "ML-DSA-65", PeerKeyAlgorithmName(&tls.ConnectionState{PeerCertificates: []*x509.Certificate{cert.Leaf}}))
-
-	assert.Equal(t, "none", LocalKeyAlgorithmName(&tls.ConnectionState{}))
-	assert.Equal(t, "resumed", LocalKeyAlgorithmName(&tls.ConnectionState{DidResume: true}))
-	assert.Equal(t, "unknown", LocalKeyAlgorithmName(&tls.ConnectionState{LocalCertificate: [][]byte{{0x30, 0x00}}}))
-	assert.Equal(t, "ML-DSA-65", LocalKeyAlgorithmName(&tls.ConnectionState{LocalCertificate: cert.Certificate}))
 }
 
 func TestIsPostQuantumKeyExchange(t *testing.T) {

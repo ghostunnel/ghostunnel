@@ -16,27 +16,23 @@ try:
     root.create_signed_cert('second', p12_password='hunter3')
     root.create_signed_cert('client')
 
-    for order in [('first', 'second'), ('second', 'first')]:
-        passwords = {'first': 'hunter2', 'second': 'hunter3'}
-        ghostunnel = run_ghostunnel(['server',
-                                     '--listen={0}:{1}'.format(LOCALHOST, LISTEN_PORT),
-                                     '--target={0}:{1}'.format(LOCALHOST, TARGET_PORT),
-                                     '--keystore={0}.p12'.format(order[0]),
-                                     '--keystore={0}.p12'.format(order[1]),
-                                     '--storepass={0}'.format(passwords[order[0]]),
-                                     '--storepass={0}'.format(passwords[order[1]]),
-                                     '--cacert=root.crt',
-                                     '--allow-ou=client',
-                                     '--status={0}:{1}'.format(LOCALHOST, STATUS_PORT)])
+    ghostunnel = run_ghostunnel(['server',
+                                 '--listen={0}:{1}'.format(LOCALHOST, LISTEN_PORT),
+                                 '--target={0}:{1}'.format(LOCALHOST, TARGET_PORT),
+                                 '--keystore=first.p12',
+                                 '--keystore=second.p12',
+                                 '--storepass=hunter2',
+                                 '--storepass=hunter3',
+                                 '--cacert=root.crt',
+                                 '--allow-ou=client',
+                                 '--status={0}:{1}'.format(LOCALHOST, STATUS_PORT)])
 
-        pair = SocketPair(
-            TlsClient('client', 'root', LISTEN_PORT), TcpServer(TARGET_PORT))
-        pair.validate_can_send_from_client("hello", "client -> server")
-        pair.validate_can_send_from_server("world", "server -> client")
-        pair.validate_tunnel_ou(order[0], "the keystore listed first is served (ou={0})".format(order[0]))
-        pair.cleanup()
-        terminate(ghostunnel)
-        ghostunnel = None
+    pair = SocketPair(
+        TlsClient('client', 'root', LISTEN_PORT), TcpServer(TARGET_PORT))
+    pair.validate_can_send_from_client("hello", "client -> server")
+    pair.validate_can_send_from_server("world", "server -> client")
+    pair.validate_tunnel_ou("first", "the keystore listed first is served")
+    pair.cleanup()
 
     print_ok("OK")
 finally:

@@ -60,44 +60,21 @@ Ed25519{{% since "v1.13.0" %}} or ML-DSA{{% /since %}}).
 {{% since "v1.13.0" %}}
 ### ML-DSA Keys
 
-Ghostunnel accepts ML-DSA (FIPS 204) keys and certificates in these formats:
-`--cert`/`--key`, combined PEM, PKCS#12 and JCEKS keystores. ML-DSA needs
-TLS 1.3. Go negotiates it automatically with any peer that supports ML-DSA
-signatures.
+ML-DSA (FIPS 204) keys and certificates work in every file format:
+`--cert`/`--key`, combined PEM, PKCS#12 and JCEKS. ML-DSA needs TLS 1.3.
 
-An ML-DSA private key can be stored in three PKCS#8 encodings:
+An ML-DSA private key has three PKCS#8 encodings:
 
-| Encoding | Content | Accepted |
-|----------|---------|----------|
-| seed-only | The 32-byte seed. The full key is computed from it. This is the default in Java's keytool. | Everywhere |
-| `seed-priv` | The seed and the expanded key. This is the default in OpenSSL 3.5. | Everywhere |
-| `priv` | The expanded key alone. | No |
+| Encoding | Written by | Accepted |
+|----------|------------|----------|
+| seed-only | Go, Java's keytool (JDK 27) | Yes |
+| seed and expanded key (`seed-priv`) | OpenSSL 3.5 (default), keytool with `jdk.mldsa.pkcs8.encoding=both` | Yes; the seed is used |
+| expanded key only (`priv`) | keytool from JDK 24 to 26, or with `jdk.mldsa.pkcs8.encoding=expandedkey` | No; create the key again |
 
-Go's `crypto/x509` only reads seed-only keys, so Ghostunnel keeps the seed of
-a `seed-priv` key and drops the expanded key. In PEM files (`--key` and a
-combined PEM `--keystore`) and in JCEKS keystores, it first checks that the
-expanded key matches the public key of the seed. In PKCS#12 keystores, the
-expanded key is ignored without this check. So a key created by OpenSSL works
-as is, and so does a keystore from `openssl pkcs12 -export`:
-
-```bash
-openssl genpkey -algorithm ML-DSA-65 -out server-key.pem
-```
-
-The `priv` encoding is rejected, because the seed cannot be recovered from the
-expanded key. If a key only exists in that encoding, create a new one.
-
-Create certificates and CSRs for the key with the usual `openssl req` and
-`openssl x509` commands. OpenSSL picks the ML-DSA signature algorithm from the
-key. For example, a self-signed certificate:
-
-```bash
-openssl req -new -x509 -key server-key.pem -subj "/CN=server" \
-    -days 365 -out server-cert.pem
-```
-
-For testing, `go tool mage test:keys` creates an ML-DSA-65 root, server and
-client in `test-keys/` (files named `*-mldsa-*`).
+So a key from `openssl genpkey -algorithm ML-DSA-65` works as is. Ready-made
+ML-DSA test files in all formats are in `tests/testdata/mldsa/`, and
+`go tool mage test:keys` creates an ML-DSA-65 root, server and client in
+`test-keys/` (files named `*-mldsa-*`).
 {{% /since %}}
 
 ## PEM Keystore (Combined File)
@@ -175,26 +152,9 @@ ghostunnel server \
 ```
 
 {{% since "v1.13.0" %}}
-JCEKS keystores may hold ML-DSA keys. Java's keytool from JDK 27 creates them
-directly:
-
-```bash
-keytool -genkeypair -alias server -keyalg ML-DSA-65 -dname CN=server \
-    -validity 365 -storetype JCEKS -keystore server.jceks \
-    -storepass <password> -keypass <password>
-```
-
-The key and store password must be the same, because `--storepass` is used
-for both.
-
-keytool writes the seed-only encoding by default. The Java system property
-`jdk.mldsa.pkcs8.encoding` changes this. Ghostunnel accepts the values `seed`
-and `both`. It rejects `expandedkey`, because that key has no seed. Ghostunnel
-reports this at startup and asks you to create the key again with the seed.
-
-keytool from JDK 24 to 26 can also create ML-DSA keys, but it stores only the
-expanded key. Ghostunnel rejects those keys too. Create the
-key again with a newer keytool, or use PEM files.
+JCEKS keystores may hold ML-DSA keys (see [ML-DSA Keys](#ml-dsa-keys)). The
+key and store password must be the same, because `--storepass` is used for
+both.
 {{% /since %}}
 
 If you have a JKS keystore, support is limited. You can convert it to PKCS#12  like this:
@@ -208,36 +168,22 @@ keytool -importkeystore \
 {{% since "v1.13.0" %}}
 ## Multiple Certificates
 
-You can serve several certificates, in order of preference. Repeat
-`--keystore`, or repeat `--cert` and `--key`. The flags are matched by
-position:
+You can serve several certificates, in order of preference, by repeating
+`--keystore`, or `--cert` and `--key`. The flags are matched by position: the
+first `--key` belongs to the first `--cert`, and the first `--storepass` to the
+first `--keystore`. Keystores at the end of the list that have no password
+need no `--storepass`.
 
-* the first `--key` belongs to the first `--cert`, the second to the second,
-  and so on;
-* the first `--storepass` belongs to the first `--keystore`, and so on.
-  Keystores at the end of the list that have no password need no
-  `--storepass`.
+For each handshake, Ghostunnel offers the first certificate the peer can use,
+judged the same way Go's `crypto/tls` picks from a list of certificates: by
+the peer's signature algorithms and TLS versions, for a server certificate
+also the server name the client asked for, and for a client certificate also
+the CAs the server lists in its certificate request. If the peer can use none
+of them, the first one is sent.
 
-For each handshake, Ghostunnel offers the first certificate the peer can use.
-It decides from what the peer announces in the handshake, the same way Go's
-`crypto/tls` picks from a list of certificates:
-
-* **For all certificates:** the peer's signature algorithms and TLS versions.
-  An ML-DSA certificate needs a TLS 1.3 peer that lists an ML-DSA signature
-  scheme.
-* **For a server certificate:** also the client's cipher suites and curves,
-  and the server name the client asked for (SNI). The certificate must be valid
-  for that name. An ML-DSA certificate whose SANs do not cover the name is
-  skipped, even if the client supports ML-DSA.
-* **For a client certificate:** also the CAs the server lists in its
-  certificate request. One of them must have issued the certificate. So the
-  server's trust bundle must contain the ML-DSA root, or the ML-DSA client
-  certificate is not chosen.
-
-The main use is a post-quantum migration. List an ML-DSA certificate first and
-a classical one (ECDSA or RSA) after it. Peers that support ML-DSA get the
-post-quantum certificate, and older peers keep working. The same works for an
-ECDSA certificate with an RSA fallback for old TLS 1.2 clients.
+The main use is a post-quantum migration: list an ML-DSA certificate first and
+a classical one after it. Peers that support ML-DSA get the post-quantum
+certificate, and older peers keep working.
 
 ```bash
 ghostunnel server \
@@ -249,27 +195,10 @@ ghostunnel server \
     --allow-cn client
 ```
 
-With keystores, the second keystore here has no password:
-
-```bash
-ghostunnel server \
-    --keystore server-mldsa.p12 --storepass secret \
-    --keystore server-ecdsa.pem \
-    ...
-```
-
-Other behavior:
-
-* All certificates share the trust store from `--cacert`.
-* They are reloaded together (see [Reloading]({{< ref "reloading.md" >}})) and
-  are covered by the Landlock sandbox.
-* Client mode works the same way. The client certificate is picked from the
-  server's certificate request.
-* Only file-based identities can be listed. A PKCS#11 token or a keychain
-  identity is always a single certificate. `--use-workload-api` and
-  `--auto-acme-cert` manage their own certificates.
-* If the peer can use none of the certificates, Ghostunnel sends the first one.
-  The handshake then fails with the TLS stack's own error message.
+All certificates share the trust store from `--cacert` and are reloaded
+together. Client mode works the same way. Only file-based identities can be
+listed: a PKCS#11 token or a keychain identity is always a single certificate,
+and `--use-workload-api` and `--auto-acme-cert` manage their own.
 {{% /since %}}
 
 ## CA Bundle

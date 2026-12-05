@@ -319,10 +319,6 @@ func (a *acmeTLSConfig) buildServerConfig(pool *x509.CertPool) *tls.Config {
 		c.ClientCAs = nil
 		c.NextProtos = []string{acmez.ACMETLS1Protocol}
 		c.SessionTicketsDisabled = true
-		// The validator presents no certificate, so access control has
-		// nothing to check: drop the VerifyConnection half of the ACL (see
-		// auth.ACL.ConfigureServer), which would refuse it.
-		c.VerifyConnection = nil
 		return c, nil
 	}
 

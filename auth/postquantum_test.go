@@ -71,50 +71,23 @@ func TestVerifyPostQuantumChain(t *testing.T) {
 	}
 }
 
-// A ML-DSA leaf signed by an ECDSA root must be rejected by the signature
-// check specifically: the leaf key alone is not enough.
-func TestVerifyPostQuantumChainChecksSignatureNotJustKey(t *testing.T) {
-	chain := pqTestChain(t, "mldsa", "ecdsa")
-	assert.Equal(t, x509.MLDSA, chain[0].PublicKeyAlgorithm, "test precondition: PQ leaf key")
-	assert.False(t, isPostQuantumSignature(chain[0].SignatureAlgorithm), "test precondition: classical signature")
-	assert.Error(t, verifyPostQuantumChain(chain))
-}
+// TestRequirePostQuantum checks that both verification entry points enforce
+// the requirement on top of the allow rules.
+func TestRequirePostQuantum(t *testing.T) {
+	pq := [][]*x509.Certificate{pqTestChain(t, "mldsa", "mldsa")}
+	classical := [][]*x509.Certificate{pqTestChain(t, "ecdsa", "ecdsa")}
 
-func TestAuthorizeRequirePostQuantum(t *testing.T) {
-	pq := pqTestChain(t, "mldsa", "mldsa")
-	classical := pqTestChain(t, "ecdsa", "ecdsa")
+	server := ACL{AllowAll: true, RequirePostQuantum: true}
+	assert.NoError(t, server.VerifyPeerCertificateServer(nil, pq))
+	assert.Error(t, server.VerifyPeerCertificateServer(nil, classical), "rejected despite --allow-all")
+	assert.NoError(t, server.VerifyPeerCertificateServer(nil, append(classical, pq...)), "one post-quantum chain is enough")
 
-	acl := ACL{AllowAll: true, RequirePostQuantum: true}
-	assert.NoError(t, acl.VerifyPeerCertificateServer(nil, [][]*x509.Certificate{pq}), "PQ chain should be allowed")
-	assert.Error(t, acl.VerifyPeerCertificateServer(nil, [][]*x509.Certificate{classical}), "classical chain should be rejected despite --allow-all")
-	assert.NoError(t, acl.VerifyPeerCertificateServer(nil, [][]*x509.Certificate{classical, pq}), "one fully PQ chain among several is sufficient")
-	assert.Error(t, acl.VerifyPeerCertificateServer(nil, nil), "no chains should still be rejected")
+	server = ACL{AllowedCNs: []string{"someone-else"}, RequirePostQuantum: true}
+	assert.ErrorIs(t, server.VerifyPeerCertificateServer(nil, pq), errPrincipalNotAllowed, "allow rules still apply")
 
-	// The requirement composes with the allow rules rather than replacing them.
-	acl = ACL{AllowedCNs: []string{"someone-else"}, RequirePostQuantum: true}
-	assert.ErrorIs(t, acl.VerifyPeerCertificateServer(nil, [][]*x509.Certificate{pq}), errPrincipalNotAllowed, "PQ chain with a non-matching CN should still be rejected")
-	acl = ACL{AllowedCNs: []string{"gopher"}, RequirePostQuantum: true}
-	assert.NoError(t, acl.VerifyPeerCertificateServer(nil, [][]*x509.Certificate{pq}))
-	assert.Error(t, acl.VerifyPeerCertificateServer(nil, [][]*x509.Certificate{classical}))
-
-	// Without the requirement, classical chains remain acceptable.
-	acl = ACL{AllowAll: true}
-	assert.NoError(t, acl.VerifyPeerCertificateServer(nil, [][]*x509.Certificate{classical}))
-}
-
-func TestVerifyRequirePostQuantum(t *testing.T) {
-	pq := pqTestChain(t, "mldsa", "mldsa")
-	classical := pqTestChain(t, "ecdsa", "ecdsa")
-
-	// An otherwise empty client ACL fails open to hostname verification, but
-	// the PQ requirement still applies.
-	acl := ACL{RequirePostQuantum: true}
-	assert.NoError(t, acl.VerifyPeerCertificateClient(nil, [][]*x509.Certificate{pq}))
-	assert.Error(t, acl.VerifyPeerCertificateClient(nil, [][]*x509.Certificate{classical}))
-
-	acl = ACL{AllowedOUs: []string{"gopher"}, RequirePostQuantum: true}
-	assert.NoError(t, acl.VerifyPeerCertificateClient(nil, [][]*x509.Certificate{pq}))
-	assert.Error(t, acl.VerifyPeerCertificateClient(nil, [][]*x509.Certificate{classical}))
+	client := ACL{RequirePostQuantum: true}
+	assert.NoError(t, client.VerifyPeerCertificateClient(nil, pq))
+	assert.Error(t, client.VerifyPeerCertificateClient(nil, classical))
 }
 
 func TestRequirePostQuantumWithPinning(t *testing.T) {

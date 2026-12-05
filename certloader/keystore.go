@@ -22,6 +22,7 @@ import (
 	"crypto/x509"
 	"encoding/pem"
 	"fmt"
+	"github.com/ghostunnel/ghostunnel/internal/mldsakey"
 )
 
 type keystoreCertificate struct {
@@ -34,41 +35,24 @@ type keystoreCertificate struct {
 	caBundlePath string
 	// File format indicator (e.g. "PEM", "PKCS12", "JCEKS", "DER", or "" for auto-detect)
 	format string
-	// identityOnly skips the trust store entirely: GetTrustStore returns nil.
-	// Set for members of a CertificateList, which serves one shared trust
-	// store instead of having every identity load the same CA bundle.
-	identityOnly bool
 }
 
 // CertificateFromPEMFiles creates a reloadable certificate from a set of PEM files.
 func CertificateFromPEMFiles(certificatePath, keyPath, caBundlePath string) (Certificate, error) {
-	return newKeystoreCertificate([]string{certificatePath, keyPath}, "", caBundlePath, "PEM", false)
+	return newKeystoreCertificate([]string{certificatePath, keyPath}, "", caBundlePath, "PEM")
 }
 
 // CertificateFromKeystore creates a reloadable certificate from a PKCS#12 keystore.
 func CertificateFromKeystore(keystorePath, keystorePassword, caBundlePath string) (Certificate, error) {
-	return newKeystoreCertificate([]string{keystorePath}, keystorePassword, caBundlePath, "", false)
+	return newKeystoreCertificate([]string{keystorePath}, keystorePassword, caBundlePath, "")
 }
 
-// IdentityFromPEMFiles is CertificateFromPEMFiles without a trust store, for
-// use as a member of a CertificateList (which provides the trust store).
-func IdentityFromPEMFiles(certificatePath, keyPath string) (Certificate, error) {
-	return newKeystoreCertificate([]string{certificatePath, keyPath}, "", "", "PEM", true)
-}
-
-// IdentityFromKeystore is CertificateFromKeystore without a trust store, for
-// use as a member of a CertificateList (which provides the trust store).
-func IdentityFromKeystore(keystorePath, keystorePassword string) (Certificate, error) {
-	return newKeystoreCertificate([]string{keystorePath}, keystorePassword, "", "", true)
-}
-
-func newKeystoreCertificate(paths []string, password, caBundlePath, format string, identityOnly bool) (Certificate, error) {
+func newKeystoreCertificate(paths []string, password, caBundlePath, format string) (Certificate, error) {
 	c := keystoreCertificate{
 		keystorePaths:    paths,
 		keystorePassword: password,
 		caBundlePath:     caBundlePath,
 		format:           format,
-		identityOnly:     identityOnly,
 	}
 	if err := c.Reload(); err != nil {
 		return nil, err
@@ -86,13 +70,16 @@ func (c *keystoreCertificate) Reload() error {
 		}
 		pemBlocks = append(pemBlocks, blocks...)
 	}
-	pemBlocks, err := normalizeMLDSAPrivateKeys(pemBlocks)
-	if err != nil {
-		return fmt.Errorf("reading private key: %w", err)
-	}
-
 	var pemBytes []byte
 	for _, block := range pemBlocks {
+		if block.Type == "PRIVATE KEY" {
+			// crypto/x509 accepts ML-DSA keys in the seed-only encoding only.
+			der, err := mldsakey.Normalize(block.Bytes)
+			if err != nil {
+				return fmt.Errorf("reading private key: %w", err)
+			}
+			block = &pem.Block{Type: block.Type, Headers: block.Headers, Bytes: der}
+		}
 		pemBytes = append(pemBytes, pem.EncodeToMemory(block)...)
 	}
 
@@ -104,11 +91,6 @@ func (c *keystoreCertificate) Reload() error {
 	certAndKey.Leaf, err = x509.ParseCertificate(certAndKey.Certificate[0])
 	if err != nil {
 		return fmt.Errorf("parsing leaf certificate: %w", err)
-	}
-
-	if c.identityOnly {
-		c.cachedCertificate.Store(&certAndKey)
-		return nil
 	}
 
 	bundle, err := LoadTrustStore(c.caBundlePath)
