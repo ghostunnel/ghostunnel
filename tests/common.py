@@ -5,8 +5,10 @@ import atexit
 import base64
 import contextlib
 import io
+import itertools
 import json
 import hashlib
+import select
 import shutil
 import sys
 import threading
@@ -129,6 +131,11 @@ def _test_tmpdir():
     return os.environ.get('GHOSTUNNEL_TEST_TMPDIR') or None
 
 
+def temp_socket_path(name='ghostunnel-test-socket'):
+    """Return a unix socket path in a fresh temp directory."""
+    return os.path.join(mkdtemp(dir=_test_tmpdir()), name)
+
+
 # Create a per-test temporary working directory for cert file isolation
 _WORK_DIR = mkdtemp(prefix='ghostunnel-test-', dir=_test_tmpdir())
 os.chdir(_WORK_DIR)
@@ -247,7 +254,7 @@ def wait_for_status(predicate, timeout=30):
         iteration += 1
     raise TimeoutError("status check timed out after {0}s".format(timeout))
 
-def get_metrics():
+def get_metrics(status_port=None):
     """Fetch metrics from the status port as a {name: value} dict.
 
     Metric names carry the configured prefix (default 'ghostunnel.'),
@@ -258,7 +265,7 @@ def get_metrics():
     try:
         data = json.loads(urllib.request.urlopen(
             "https://{0}:{1}/_metrics?format=json".format(
-                LOCALHOST, STATUS_PORT),
+                LOCALHOST, status_port or STATUS_PORT),
             context=ctx).read())
         return {item['metric']: item['value'] for item in data}
     except Exception as e:
@@ -266,7 +273,7 @@ def get_metrics():
         return None
 
 
-def wait_for_metric(name, predicate, timeout=30):
+def wait_for_metric(name, predicate, timeout=30, status_port=None):
     """Poll get_metrics() until predicate(value) of the named metric is truthy.
 
     Returns the metric value that satisfied the predicate; raises
@@ -275,7 +282,7 @@ def wait_for_metric(name, predicate, timeout=30):
     iteration = 0
     last = None
     while time.time() < deadline:
-        metrics = get_metrics()
+        metrics = get_metrics(status_port)
         if metrics is not None and name in metrics:
             last = metrics[name]
             if predicate(last):
@@ -327,6 +334,98 @@ def recv_exact(sock, n):
     return bytes(buf)
 
 
+# Defaults for bulk transfer tests. Individual operations should always make
+# progress quickly, but give them more slack than TIMEOUT under parallel load.
+BULK_TIMEOUT = max(TIMEOUT, 20)
+BULK_SEND_CHUNK = 256 * 1024
+BULK_RECV_CHUNK = 64 * 1024
+
+
+def duplex_pump(sock, payload=b'', chunk_sizes=None, recv_limit=None,
+                half_close_after_send=False, progress_timeout=BULK_TIMEOUT):
+    """Full-duplex send+receive on one plain or TLS socket from a single thread.
+
+    Concurrent SSL_read/SSL_write on the same SSL object from two threads is
+    not safe, so this pumps both directions with a non-blocking select loop.
+    Different sockets may be pumped from different threads.
+
+    Sends payload in chunks sized by the chunk_sizes iterator (default
+    BULK_SEND_CHUNK), optionally half-closing the write side once done, while
+    receiving exactly recv_limit bytes (or until EOF if recv_limit is None).
+    Returns (received_count, sha256_hexdigest). Raises TimeoutError if no
+    forward progress happens for progress_timeout seconds."""
+    would_block = (ssl.SSLWantReadError, ssl.SSLWantWriteError, BlockingIOError)
+    sock.setblocking(False)
+    if chunk_sizes is None:
+        chunk_sizes = itertools.repeat(BULK_SEND_CHUNK)
+    view = memoryview(payload)
+    total = len(payload)
+    sent = 0
+    pending = None
+    half_closed = False
+    digest = hashlib.sha256()
+    rcvd = 0
+    eof = False
+    last_progress = time.monotonic()
+
+    def recv_done():
+        return eof or (recv_limit is not None and rcvd >= recv_limit)
+
+    try:
+        while True:
+            if sent >= total and half_close_after_send and not half_closed:
+                # Half-close via the base class: SSLSocket.shutdown() would
+                # drop the SSL object and downgrade later reads to raw reads.
+                socket.socket.shutdown(sock, socket.SHUT_WR)
+                half_closed = True
+            if sent >= total and recv_done():
+                break
+            progressed = False
+            try:
+                while not recv_done():
+                    want = BULK_RECV_CHUNK
+                    if recv_limit is not None:
+                        want = min(want, recv_limit - rcvd)
+                    data = sock.recv(want)
+                    if not data:
+                        # EOF counts as progress: loop back to the exit
+                        # check rather than reaching select() with nothing
+                        # left to wait on, which Windows rejects.
+                        eof = True
+                        progressed = True
+                        break
+                    digest.update(data)
+                    rcvd += len(data)
+                    progressed = True
+            except would_block:
+                pass  # nothing to read right now; wait in select() below
+            try:
+                while sent < total:
+                    if pending is None:
+                        size = max(1, next(chunk_sizes))
+                        pending = view[sent:sent + size]
+                    n = sock.send(pending)
+                    sent += n
+                    pending = pending[n:] if n < len(pending) else None
+                    progressed = True
+            except would_block:
+                pass  # send buffer full right now; wait in select() below
+            if progressed:
+                last_progress = time.monotonic()
+                continue
+            if time.monotonic() - last_progress > progress_timeout:
+                raise TimeoutError(
+                    "no progress for {0}s (sent {1}/{2} bytes, received {3})".format(
+                        progress_timeout, sent, total, rcvd))
+            rlist = [sock] if not recv_done() else []
+            wlist = [sock] if sent < total else []
+            select.select(rlist, wlist, [], 0.5)
+    finally:
+        sock.setblocking(True)
+        sock.settimeout(TIMEOUT)
+    return rcvd, digest.hexdigest()
+
+
 class BackendServer:
     """Multi-connection TCP backend for load/stress tests.
 
@@ -338,10 +437,16 @@ class BackendServer:
     Tracks the number of accepted connections in self.accepted and
     collects handler exceptions in self.handler_errors (socket timeouts
     from idle/abandoned connections are recorded too; tests that expect
-    ugly disconnects should filter accordingly)."""
+    ugly disconnects should filter accordingly).
 
-    def __init__(self, port=None, handler=None, conn_timeout=None):
+    Pass unix_path to listen on a unix socket instead of a TCP port, and
+    ssl_context to serve TLS (the handshake runs on the handler thread)."""
+
+    def __init__(self, port=None, handler=None, conn_timeout=None,
+                 unix_path=None, ssl_context=None):
         self.port = port if port is not None else TARGET_PORT
+        self.unix_path = unix_path
+        self.ssl_context = ssl_context
         self.handler = handler if handler is not None else self.echo_handler
         self.conn_timeout = conn_timeout if conn_timeout is not None else TIMEOUT
         self.accepted = 0
@@ -359,11 +464,15 @@ class BackendServer:
             conn.sendall(data)
 
     def start(self):
-        self.listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        self.listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        if _SO_REUSEPORT is not None:
-            self.listener.setsockopt(socket.SOL_SOCKET, _SO_REUSEPORT, 1)
-        self.listener.bind((LOCALHOST, self.port))
+        if self.unix_path is not None:
+            self.listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            self.listener.bind(self.unix_path)
+        else:
+            self.listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            self.listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            if _SO_REUSEPORT is not None:
+                self.listener.setsockopt(socket.SOL_SOCKET, _SO_REUSEPORT, 1)
+            self.listener.bind((LOCALHOST, self.port))
         self.listener.listen(128)
         self._accept_thread = threading.Thread(
             target=self._accept_loop, daemon=True)
@@ -387,6 +496,8 @@ class BackendServer:
     def _run_handler(self, conn):
         try:
             conn.settimeout(self.conn_timeout)
+            if self.ssl_context is not None:
+                conn = self.ssl_context.wrap_socket(conn, server_side=True)
             self.handler(conn)
         except Exception as e:
             self.handler_errors.append(e)
@@ -421,12 +532,22 @@ class BackendServer:
                 # shutdown() didn't wake accept() on this platform; poke it
                 # with a throwaway connection (harmlessly bumps .accepted).
                 try:
-                    poke = socket.create_connection(
-                        (LOCALHOST, self.port), timeout=1)
+                    if self.unix_path is not None:
+                        poke = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+                        poke.settimeout(1)
+                        poke.connect(self.unix_path)
+                    else:
+                        poke = socket.create_connection(
+                            (LOCALHOST, self.port), timeout=1)
                     poke.close()
                 except OSError:
                     pass  # nothing accepting anymore; the join below still bounds exit
                 thread.join(timeout=5)
+        if self.unix_path is not None:
+            try:
+                os.remove(self.unix_path)
+            except OSError:
+                pass  # already removed
 
 
 class RootCert:
