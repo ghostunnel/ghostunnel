@@ -41,7 +41,7 @@ func decodePkcs8ShroudedKeyBag(asn1Data, password []byte) (privateKey interface{
 		return nil, errors.New("pkcs12: error unmarshaling decrypted private key: " + err.Error())
 	}
 
-	if privateKey, err = x509.ParsePKCS8PrivateKey(pkData); err != nil {
+	if privateKey, err = x509.ParsePKCS8PrivateKey(fixPKCS8PrivateKey(pkData)); err != nil {
 		return nil, errors.New("pkcs12: error parsing PKCS#8 private key: " + err.Error())
 	}
 
