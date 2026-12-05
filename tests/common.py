@@ -189,6 +189,35 @@ def assert_not_zero(ghostunnel):
             'ghostunnel terminated with zero, but expected otherwise')
     print_ok("OK (terminated)")
 
+def run_mldsa_peer(mode, listen_port, target_port):
+    """Run a second ghostunnel with the ML-DSA fixture identity (see
+    copy_mldsa_fixtures) as the TLS peer of the ghostunnel under test, and
+    wait for it to start. In 'client' mode it listens for plain TCP on
+    listen_port and connects to target_port as pqclient, expecting pqserver.
+    In 'server' mode it listens for TLS on listen_port as pqserver, expects
+    pqclient, and forwards to target_port. Either way it trusts only the
+    ML-DSA root, so the other side has to present a chain under it.
+
+    Python's ssl module cannot play this part: Go does not list ML-DSA in
+    the signature_algorithms_cert extension (https://go.dev/issue/82536),
+    and OpenSSL then refuses to send a certificate with an ML-DSA signature.
+    It still verifies one, so Python peers work where only ghostunnel
+    presents an ML-DSA certificate."""
+    status_port = get_free_port()
+    name, access = {'client': ('pqclient', '--verify-ou=pqserver'),
+                    'server': ('pqserver', '--allow-ou=pqclient')}[mode]
+    peer = run_ghostunnel([mode,
+                           '--listen={0}:{1}'.format(LOCALHOST, listen_port),
+                           '--target={0}:{1}'.format(LOCALHOST, target_port),
+                           '--cert={0}.crt'.format(name),
+                           '--key={0}.key'.format(name),
+                           '--cacert=pqroot.crt',
+                           access,
+                           '--status={0}:{1}'.format(LOCALHOST, status_port)])
+    TcpClient(status_port).connect(20)
+    return peer
+
+
 def terminate(ghostunnel):
     """Gracefully terminate ghostunnel (with timeout)"""
     print_ok("terminating ghostunnel instance")
@@ -598,6 +627,29 @@ def check_ed25519_support():
     except Exception:
         print("OpenSSL does not support ED25519", file=sys.stderr)
         sys.exit(2)
+
+_MLDSA_FIXTURES = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'testdata', 'mldsa')
+
+
+def check_mldsa_support():
+    """Skip the test (exit 2) unless the Python ssl module can use ML-DSA
+    certificates (OpenSSL 3.5+)."""
+    if ssl.OPENSSL_VERSION_INFO[:2] < (3, 5):
+        print("Python ssl module is linked against {0}, ML-DSA needs OpenSSL 3.5+".format(
+            ssl.OPENSSL_VERSION), file=sys.stderr)
+        sys.exit(2)
+
+
+def copy_mldsa_fixtures():
+    """Copy the checked-in ML-DSA-65 certificates and keys into the current
+    directory: the root pqroot.crt, and the identities pqserver and pqclient as
+    .crt, .key, .p12 and .jceks, plus -seed-priv.{key,p12,jceks} with the key
+    in OpenSSL's default encoding. The keystore password is 'changeit'. See
+    tests/testdata/mldsa/README.md."""
+    for name in os.listdir(_MLDSA_FIXTURES):
+        if name != 'README.md':
+            shutil.copyfile(os.path.join(_MLDSA_FIXTURES, name), name)
+
 
 def check_keytool():
     """Skip the test if keytool is not available."""
