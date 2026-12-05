@@ -70,36 +70,22 @@ An ML-DSA private key can be stored in three PKCS#8 encodings:
 | Encoding | Content | Accepted |
 |----------|---------|----------|
 | seed-only | The 32-byte seed. The full key is computed from it. This is the default in Java's keytool. | Everywhere |
-| `seed-priv` | The seed and the expanded key. This is the default in OpenSSL 3.5. | PEM files and JCEKS |
+| `seed-priv` | The seed and the expanded key. This is the default in OpenSSL 3.5. | Everywhere |
 | `priv` | The expanded key alone. | No |
 
-Go's `crypto/x509` only reads seed-only keys. In PEM files (`--key` and a
-combined PEM `--keystore`) and in JCEKS keystores, Ghostunnel also accepts
-`seed-priv`. It checks that
-the expanded key matches the public key of the seed, then keeps only the seed. So a key created
-by OpenSSL works as is:
+Go's `crypto/x509` only reads seed-only keys, so Ghostunnel keeps the seed of
+a `seed-priv` key and drops the expanded key. In PEM files (`--key` and a
+combined PEM `--keystore`) and in JCEKS keystores, it first checks that the
+expanded key matches the public key of the seed. In PKCS#12 keystores, the
+expanded key is ignored without this check. So a key created by OpenSSL works
+as is, and so does a keystore from `openssl pkcs12 -export`:
 
 ```bash
 openssl genpkey -algorithm ML-DSA-65 -out server-key.pem
 ```
 
 The `priv` encoding is rejected, because the seed cannot be recovered from the
-expanded key. Inside a PKCS#12 keystore, the key must be seed-only (see
-[PKCS#12](#pkcs12)). To create a seed-only key with OpenSSL, ask for it:
-
-```bash
-openssl genpkey -algorithm ML-DSA-65 \
-    -provparam ml-dsa.output_formats=seed-only \
-    -out server-key.pem
-```
-
-To convert an existing key, export it again with the same option:
-
-```bash
-openssl pkey -in server-key.pem \
-    -provparam ml-dsa.output_formats=seed-only \
-    -out server-key-seed.pem
-```
+expanded key. If a key only exists in that encoding, create a new one.
 
 Create certificates and CSRs for the key with the usual `openssl req` and
 `openssl x509` commands. OpenSSL picks the ML-DSA signature algorithm from the
@@ -165,17 +151,11 @@ openssl pkcs12 -export \
 
 See the [openssl-pkcs12][openssl-pkcs12] man page for all options.
 
-{{% since "v1.13.0" %}}
-PKCS#12 keystores may hold ML-DSA keys, but only in the seed-only encoding
-(see [ML-DSA Keys](#ml-dsa-keys)). The PKCS#12 library that Ghostunnel uses
-decodes the key with Go's `crypto/x509` before Ghostunnel sees it. So the
-conversion that works for PEM files is not possible here.
-
-`openssl pkcs12 -export` writes ML-DSA keys in OpenSSL's default `seed-priv`
-encoding, so its output is rejected. Use PEM files for ML-DSA keys from
-OpenSSL. Or build the keystore with a tool that writes seed-only keys, such as
-Go's `crypto/x509` with `software.sslmate.com/src/go-pkcs12`. This is how
-`go tool mage test:keys` creates its ML-DSA keystores.
+{{% since "v1.12.0" %}}
+PKCS#12 keystores may hold ML-DSA keys, in the seed-only encoding or in
+OpenSSL's default `seed-priv` encoding (see [ML-DSA Keys](#ml-dsa-keys)). The
+`openssl pkcs12 -export` command above works for ML-DSA keys with OpenSSL 3.5
+or later.
 {{% /since %}}
 
 [openssl-pkcs12]: https://docs.openssl.org/master/man1/openssl-pkcs12/

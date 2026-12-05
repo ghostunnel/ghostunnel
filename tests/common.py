@@ -27,7 +27,7 @@ IS_WINDOWS = platform.system() == 'Windows'
 from crypto import (  # noqa: E402,F401
     RootCert, cert_public_key_algorithm, check_ed25519_support, check_keytool,
     check_mldsa_support, convert_p12_to_jceks, get_spki_pin, make_keystore,
-    make_seed_priv_key, print_ok,
+    make_openssl_p12, make_seed_priv_key, print_ok,
 )
 TIMEOUT = int(os.environ.get('GHOSTUNNEL_TEST_TIMEOUT', '10'))
 

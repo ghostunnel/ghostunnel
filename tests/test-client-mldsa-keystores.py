@@ -4,13 +4,14 @@
 Tests that ghostunnel client mode presents an ML-DSA-65 client certificate
 from every format that supports ML-DSA: --cert/--key, a combined PEM
 keystore, PKCS#12 and JCEKS. It also checks a key in OpenSSL's default
-"seed-priv" encoding, as --cert/--key and inside JCEKS (the same as keytool's
-"both" encoding). The client requires a post-quantum
-server chain, so each run also checks ML-DSA server authentication.
+"seed-priv" encoding, as --cert/--key, inside JCEKS (the same as keytool's
+"both" encoding) and, with the openssl CLI 3.5+, inside a PKCS#12 keystore
+written by openssl. The client requires a post-quantum server chain, so each
+run also checks ML-DSA server authentication.
 Requires an ML-DSA capable certificate issuer and OpenSSL 3.5+ in Python.
 """
 
-from common import LOCALHOST, RootCert, SocketPair, TcpClient, TlsServer, check_mldsa_support, make_keystore, make_seed_priv_key, print_ok, run_ghostunnel, terminate, wait_for_log, LISTEN_PORT, STATUS_PORT, TARGET_PORT
+from common import LOCALHOST, RootCert, SocketPair, TcpClient, TlsServer, check_mldsa_support, make_keystore, make_openssl_p12, make_seed_priv_key, print_ok, run_ghostunnel, terminate, wait_for_log, LISTEN_PORT, STATUS_PORT, TARGET_PORT
 from tempfile import mkstemp
 import os
 
@@ -22,7 +23,7 @@ def identity_flags(fmt):
         return ['--cert=client.crt', '--key=client.key']
     if fmt == 'combined-pem':
         return ['--keystore=client-combined.pem']
-    if fmt == 'pkcs12':
+    if fmt in ('pkcs12', 'pkcs12-openssl'):
         return ['--keystore=client.p12', '--storepass=' + PASSWORD]
     if fmt in ('jceks', 'jceks-both'):
         return ['--keystore=client.jceks', '--storepass=' + PASSWORD]
@@ -85,6 +86,12 @@ try:
     make_seed_priv_key('client', 'root')
     for fmt in ['pem-seed-priv', 'jceks-both']:
         check_format(fmt)
+
+    # A PKCS#12 keystore written by openssl, which also uses that encoding
+    if make_openssl_p12('client', PASSWORD, chain=['root']):
+        check_format('pkcs12-openssl')
+    else:
+        print_ok("skipping pkcs12-openssl: needs the openssl CLI 3.5+")
 
     print_ok("OK")
 finally:

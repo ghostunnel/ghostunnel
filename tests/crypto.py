@@ -140,10 +140,10 @@ class RootCert:
         'ecdsa':   'openssl ecparam -name prime256v1 -genkey -noout -out {0}.key',
         'rsa':     'openssl genrsa -out {0}.key 2048',
         'ed25519': 'openssl genpkey -algorithm ed25519 -out {0}.key',
-        # seed-only is the one PKCS#8 encoding of an ML-DSA private key that
-        # Go's crypto/x509 accepts. Ghostunnel converts OpenSSL's default
-        # (seed-priv) in PEM files itself, but not inside PKCS#12 keystores,
-        # which the tests also export these keys to.
+        # seed-only is the PKCS#8 encoding of an ML-DSA private key that every
+        # tool here reads (Go's crypto/x509 and the Python cryptography
+        # package included). OpenSSL's default (seed-priv) is covered
+        # separately, see make_seed_priv_key and make_openssl_p12.
         'mldsa65': 'openssl genpkey -algorithm ML-DSA-65 -provparam ml-dsa.output_formats=seed-only -out {0}.key',
     }
 
@@ -252,14 +252,9 @@ class RootCert:
             print_ok("generating {0}.key, {0}.crt, {0}.p12".format(cn_and_ou))
         else:
             print_ok("generating {0}.key, {0}.crt".format(cn_and_ou))
-        if self.algorithm == 'mldsa65' and p12_password is not None:
-            # Neither issuer can produce a PKCS#12 that Ghostunnel accepts
-            # (make_keystore can):
-            # cryptography cannot serialize ML-DSA keys to PKCS#12 at all, and
-            # "openssl pkcs12 -export" re-encodes the key in OpenSSL's default
-            # seed-priv form, which Go's crypto/x509 rejects.
-            raise ValueError("openssl cannot write a PKCS#12 keystore with an ML-DSA key that Go "
-                             "reads; pass p12_password=None and use make_keystore()")
+        if self._cryptography and p12_password is not None:
+            raise ValueError("the cryptography package cannot write a PKCS#12 keystore with an "
+                             "ML-DSA key; pass p12_password=None and use make_keystore()")
         if self._cryptography:
             self._cryptography_leaf(cn_and_ou, san)
             self.leaf_certs.append(cn_and_ou)
@@ -359,9 +354,9 @@ def _mkkeystore(args):
 def make_keystore(name, fmt, password, chain=()):
     """Pack {name}.crt and {name}.key into {name}.p12 (fmt 'pkcs12') or
     {name}.jceks (fmt 'jceks'), followed by the certificates {c}.crt for each
-    c in chain. openssl and keytool cannot write every ML-DSA keystore, so
-    this uses tests/mkkeystore. The JCEKS key keeps the PKCS#8 encoding of
-    {name}.key."""
+    c in chain. This uses tests/mkkeystore, so it works for ML-DSA keys
+    without the openssl CLI 3.5+ or JDK 27. The PKCS#12 key is seed-only; the
+    JCEKS key keeps the PKCS#8 encoding of {name}.key."""
     ext = {'pkcs12': 'p12', 'jceks': 'jceks'}[fmt]
     fd, chain_path = mkstemp(dir='.')
     try:
@@ -377,6 +372,24 @@ def make_keystore(name, fmt, password, chain=()):
             os.close(fd)
         os.remove(chain_path)
     print_ok("generating {0}.{1}".format(name, ext))
+
+
+def make_openssl_p12(name, password, chain=()):
+    """Pack {name}.crt, {name}.key and the certificates {c}.crt for each c in
+    chain into {name}.p12 with "openssl pkcs12 -export", which stores an ML-DSA
+    key in OpenSSL's default "seed-priv" encoding. Returns False, writing
+    nothing, if the openssl CLI is older than 3.5 and cannot read ML-DSA
+    keys."""
+    if not _OPENSSL_CLI_HAS_MLDSA:
+        return False
+    certfiles = ''.join(' -certfile {0}.crt'.format(c) for c in chain)
+    check_call(
+        "openssl pkcs12 -export -out {0}_temp.p12 -in {0}.crt -inkey {0}.key{1} -password pass:{2}".format(
+            name, certfiles, password),
+        shell=True)
+    os.replace('{0}_temp.p12'.format(name), '{0}.p12'.format(name))
+    print_ok("generating {0}.p12 (openssl)".format(name))
+    return True
 
 
 _SEED_PRIV_FIXTURE = os.path.join(_ROOT_DIR, 'internal', 'mldsakey', 'testdata', 'ml-dsa-65-seed-priv.pem')

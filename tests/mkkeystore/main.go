@@ -17,10 +17,10 @@
 
 // Command mkkeystore packs a PEM certificate chain and private key into a
 // keystore, for the integration tests. It exists because the tools the tests
-// otherwise use cannot write ML-DSA keys into every format Ghostunnel reads:
-// "openssl pkcs12 -export" re-encodes them in a form Go cannot read, the
-// Python cryptography package cannot write them to PKCS#12 at all, and only
-// JDK 26 or later can put them in a JCEKS keystore.
+// otherwise use cannot always write ML-DSA keys into the formats Ghostunnel
+// reads: "openssl pkcs12 -export" needs OpenSSL 3.5 or later, the Python
+// cryptography package cannot write them to PKCS#12 at all, and only JDK 27
+// or later can put them in a JCEKS keystore that Ghostunnel accepts.
 //
 // Usage:
 //
@@ -28,9 +28,10 @@
 //	mkkeystore -format cert -key key.pem -ca root.crt -cakey root.key -name server -out server.crt
 //
 // The chain file holds the leaf first, then any intermediates and roots to
-// include. For JCEKS, the private key is stored with the PKCS#8 encoding it
-// has in the key file, so an OpenSSL "seed-priv" key gives the same keystore
-// as keytool with -J-Djdk.mldsa.pkcs8.encoding=both.
+// include. For PKCS#12, an ML-DSA key is always stored seed-only. For JCEKS,
+// the private key is stored with the PKCS#8 encoding it has in the key file,
+// so an OpenSSL "seed-priv" key gives the same keystore as keytool with
+// -J-Djdk.mldsa.pkcs8.encoding=both.
 //
 // The cert format issues a leaf certificate for an existing key, signed by
 // the given CA, with the same names the Python harness uses (CN and OU set

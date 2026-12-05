@@ -1021,7 +1021,7 @@ func mergeProfiles(inputs []string, output string) error {
 //
 // Private keys are unencrypted PKCS#8 ("PRIVATE KEY"); -pkcs8.pem is the same
 // key again under the name the SoftHSM import and the PKCS#11 docs use. ML-DSA
-// keys use the seed-only encoding, the only one crypto/x509 accepts.
+// keys use the seed-only encoding, the one crypto/x509 reads and writes.
 func (Test) Keys(context.Context) error {
 	if err := os.MkdirAll("test-keys", 0755); err != nil {
 		return err

@@ -160,14 +160,20 @@ Go 1.27 or later can load ML-DSA certificates and keys from PEM files and use
 them in TLS 1.3 handshakes. They can also verify peers with ML-DSA
 certificates. No extra configuration is needed.
 
+{{% since "v1.12.0" %}}
+ML-DSA keys also work in PKCS#12 keystores (`--keystore`), including keys in
+the seed-and-expanded-key encoding that OpenSSL writes by default. X509-SVIDs
+and trust bundles from the SPIFFE Workload API can use ML-DSA too.
+{{% /since %}}
+
 {{% since "v1.13.0" %}}
-ML-DSA keys also work in PKCS#12 keystores (`--keystore`). ML-DSA client
-certificates can be passed to backends with `--proxy-protocol-mode=tls-full`,
-like any other certificate.
+ML-DSA keys also work in JCEKS keystores. ML-DSA client certificates can be
+passed to backends with `--proxy-protocol-mode=tls-full`, like any other
+certificate.
 
 ML-DSA private keys have several encodings, and Go only reads the
-*seed-only* one. In PEM files, Ghostunnel also accepts OpenSSL's default
-encoding and converts it. In PKCS#12 keystores, the key must be seed-only. See
+*seed-only* one. Ghostunnel also accepts OpenSSL's default encoding, which
+holds the seed and the expanded key, in PEM files and in keystores. See
 [Certificate Formats]({{< ref "formats.md#ml-dsa-keys" >}}) for how to create
 keys.
 
@@ -296,7 +302,7 @@ and platforms behind it. The status as of this release:
 |---------|----------------------|
 | Key exchange | Hybrid ML-KEM by default. Pure `MLKEM1024` with `--require-pq-kex` or `--key-exchanges`. |
 | PEM `--cert`/`--key`, combined PEM `--keystore` | ML-DSA, seed-only or OpenSSL default encoding |
-| PKCS#12 `--keystore` | ML-DSA, seed-only encoding only. Keystores from `openssl pkcs12 -export` are rejected. |
+| PKCS#12 `--keystore` | ML-DSA, seed-only or OpenSSL default encoding (as written by `openssl pkcs12 -export`) |
 | JCEKS `--keystore` | ML-DSA, keytool default (`seed`) or `both` encoding. `expandedkey` is rejected. |
 | PKCS#11 (`--pkcs11-module`) | Not supported |
 | Keychain (`--keychain-identity`, macOS and Windows) | Not supported. ML-DSA identities are refused at startup. |
@@ -315,10 +321,6 @@ Known gaps, mostly outside Ghostunnel:
   platform support that Ghostunnel does not use yet.
 * **ACME.** The ACME library only creates classical keys. Public ACME CAs do
   not issue ML-DSA certificates.
-* **PKCS#12 encoding.** The PKCS#12 library decodes keys with Go's
-  `crypto/x509`, which only reads seed-only ML-DSA keys. OpenSSL writes
-  keystores with its default encoding, which also contains the expanded key,
-  so they are rejected. PEM files do not have this limitation.
 * **SPIFFE.** Ghostunnel accepts ML-DSA SVIDs. The SPIFFE server that issues
   them, such as SPIRE, must support ML-DSA too.
 * **Go's TLS stack.** Go does not support SLH-DSA, composite (hybrid
