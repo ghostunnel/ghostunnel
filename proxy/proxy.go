@@ -27,6 +27,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/ghostunnel/ghostunnel/internal/tlsinfo"
 	"github.com/ghostunnel/ghostunnel/metrics"
 	sem "golang.org/x/sync/semaphore"
 )
@@ -319,6 +320,7 @@ func (p *Proxy) Accept() {
 			}
 
 			p.metrics.SuccessCounter.Inc(1)
+			p.recordHandshake(conn, backend)
 			p.fuse(conn, backend)
 		}()
 	}
@@ -495,10 +497,29 @@ func (p *Proxy) copyData(dst net.Conn, src net.Conn, w *pairWatchdog) (written i
 	return written
 }
 
-// Log information message about connection
+// recordHandshake counts the connection under the key exchange group and peer key
+// algorithm negotiated on its TLS end (see
+// metrics.Metrics). It runs once per connection that was established end to
+// end, so each counter adds up to accept.success in server mode.
+func (p *Proxy) recordHandshake(client, backend net.Conn) {
+	state, ok := tlsConnectionState(client, backend)
+	if !ok {
+		return
+	}
+	p.metrics.KeyExchangeCounter.Inc(state.CurveID.String())
+	p.metrics.PeerKeyAlgorithmCounter.Inc(tlsinfo.PeerKeyAlgorithmName(&state))
+}
+
+// Log information message about connection. The trailing field carries the
+// transfer statistics when a pipe is closed, and the negotiated TLS parameters
+// (see handshakeString) when it is opened.
 func (p *Proxy) logConnectionMessage(action string, dst net.Conn, src net.Conn, forwarded, returned int64, start time.Time) {
 	if (p.loggerFlags & LogConnections) == 0 {
 		return
+	}
+	trailer := connStatsString(forwarded, returned, time.Since(start))
+	if trailer == "" {
+		trailer = handshakeString(dst, src)
 	}
 	p.Logger.Printf(
 		"%s pipe: %s:%s [%s] <-> %s:%s [%s] %s",
@@ -509,7 +530,7 @@ func (p *Proxy) logConnectionMessage(action string, dst net.Conn, src net.Conn, 
 		src.RemoteAddr().Network(),
 		src.RemoteAddr().String(),
 		peerCertificatesString(src),
-		connStatsString(forwarded, returned, time.Since(start)),
+		trailer,
 	)
 }
 

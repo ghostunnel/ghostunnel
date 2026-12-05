@@ -56,6 +56,16 @@ type Timer interface {
 	UpdateSince(time.Time)
 }
 
+// LabeledCounter is the hot-path handle for a counter partitioned by a single
+// label, such as the negotiated key exchange group. Each distinct label value
+// becomes its own series on the Prometheus endpoint and its own dotted name
+// (<metric>.<value>) on the JSON and Graphite sinks. Callers must only pass
+// values from a small, fixed set: the TLS parameters Ghostunnel itself
+// negotiates qualify, anything a peer can choose freely does not.
+type LabeledCounter interface {
+	Inc(label string)
+}
+
 // Metrics holds the instrument handles updated on the connection hot path.
 // Injecting the handles (instead of reading package globals) lets the caller
 // decide, once at startup, whether to collect at all: pass LiveMetrics to
@@ -72,6 +82,15 @@ type Metrics struct {
 	HandshakeTimeoutCounter Counter // accept.timeout
 	HandshakeTimer          Timer   // conn.handshake
 	ConnTimer               Timer   // conn.lifetime
+
+	// KeyExchangeCounter counts proxied connections by the TLS key exchange
+	// negotiated on the TLS side (conn.key_exchange.<group>),
+	// and PeerKeyAlgorithmCounter by the public key algorithm of the peer's
+	// certificate (conn.peer_key_algorithm.<algorithm>). Together they show how much
+	// traffic is post-quantum protected (e.g. X25519MLKEM768 and ML-DSA-65)
+	// versus classical.
+	KeyExchangeCounter      LabeledCounter
+	PeerKeyAlgorithmCounter LabeledCounter
 }
 
 // Duration histogram bucket boundaries, in nanoseconds. Two presets cover the
@@ -109,9 +128,10 @@ const (
 type legacyKind int
 
 const (
-	kindCounter legacyKind = iota // Graphite ".count"
-	kindGauge                     // Graphite ".value"
-	kindTimer                     // expanded to count/mean/percentiles
+	kindCounter        legacyKind = iota // Graphite ".count"
+	kindGauge                            // Graphite ".value"
+	kindTimer                            // expanded to count/mean/percentiles
+	kindLabeledCounter                   // one ".count" per label value seen
 )
 
 // descriptor records everything the adapters need about one registered metric:
@@ -191,6 +211,8 @@ func LiveMetrics(r *Registry) *Metrics {
 		HandshakeTimeoutCounter: r.registerCounter("accept.timeout"),
 		HandshakeTimer:          r.registerTimer("conn.handshake", shortDurationBuckets),
 		ConnTimer:               r.registerTimer("conn.lifetime", longDurationBuckets),
+		KeyExchangeCounter:      r.registerLabeledCounter("conn.key_exchange", "group"),
+		PeerKeyAlgorithmCounter: r.registerLabeledCounter("conn.peer_key_algorithm", "algorithm"),
 	}
 }
 
@@ -208,7 +230,24 @@ func NilMetrics() *Metrics {
 		HandshakeTimeoutCounter: nopCounter{},
 		HandshakeTimer:          nopTimer{},
 		ConnTimer:               nopTimer{},
+		KeyExchangeCounter:      nopLabeledCounter{},
+		PeerKeyAlgorithmCounter: nopLabeledCounter{},
 	}
+}
+
+// registerLabeledCounter registers a prometheus.CounterVec with a single label
+// and records its descriptor. On the legacy sinks every label value that has
+// been observed is rendered as its own counter named <dotted>.<value>; values
+// that were never observed do not appear at all.
+func (r *Registry) registerLabeledCounter(dotted, label string) LabeledCounter {
+	c := prometheus.NewCounterVec(prometheus.CounterOpts{
+		Namespace: r.namespace,
+		Name:      flatten(dotted),
+		Help:      dotted,
+	}, []string{label})
+	r.prom.MustRegister(c)
+	r.addDescriptor(&descriptor{dotted: dotted, promName: fqName(r.namespace, dotted), kind: kindLabeledCounter})
+	return promLabeledCounter{c}
 }
 
 // registerCounter registers a monotonic prometheus.Counter, always rendered as a
@@ -323,13 +362,30 @@ func (r *Registry) snapshot() snap {
 	var s snap
 	for _, d := range descriptors {
 		fam := byName[d.promName]
-		if d.kind == kindTimer {
+		switch d.kind {
+		case kindTimer:
 			s.timers = append(s.timers, readTimer(d, fam))
-			continue
+		case kindLabeledCounter:
+			s.singles = append(s.singles, readLabeled(d, fam)...)
+		default:
+			s.singles = append(s.singles, readSingle(d, fam))
 		}
-		s.singles = append(s.singles, readSingle(d, fam))
 	}
 	return s
+}
+
+// readLabeled expands a labeled counter family into one single per observed
+// label value, named <dotted>.<value>.
+func readLabeled(d *descriptor, fam *dto.MetricFamily) []single {
+	var out []single
+	for _, m := range fam.GetMetric() {
+		out = append(out, single{
+			dotted: d.dotted + "." + m.GetLabel()[0].GetValue(),
+			kind:   kindCounter,
+			value:  m.GetCounter().GetValue(),
+		})
+	}
+	return out
 }
 
 func readSingle(d *descriptor, fam *dto.MetricFamily) single {
@@ -465,7 +521,14 @@ type promGauge struct{ g prometheus.Gauge }
 func (p promGauge) Inc(n int64) { p.g.Add(float64(n)) }
 func (p promGauge) Dec(n int64) { p.g.Sub(float64(n)) }
 
-// nopCounter / nopTimer are the no-op handles returned by NilMetrics.
+// promLabeledCounter adapts a single-label prometheus.CounterVec to the
+// LabeledCounter interface.
+type promLabeledCounter struct{ c *prometheus.CounterVec }
+
+func (p promLabeledCounter) Inc(label string) { p.c.WithLabelValues(label).Inc() }
+
+// nopCounter / nopTimer / nopLabeledCounter are the no-op handles returned by
+// NilMetrics.
 type nopCounter struct{}
 
 func (nopCounter) Inc(int64) {}
@@ -474,6 +537,10 @@ func (nopCounter) Dec(int64) {}
 type nopTimer struct{}
 
 func (nopTimer) UpdateSince(time.Time) {}
+
+type nopLabeledCounter struct{}
+
+func (nopLabeledCounter) Inc(string) {}
 
 // flatten maps a dotted/dashed metric name to a Prometheus-legal name,
 // reproducing the deathowl bridge's flattenKey so existing Prometheus names are

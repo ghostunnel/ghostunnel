@@ -4,7 +4,10 @@ import (
 	"crypto/tls"
 	"fmt"
 	"net"
+	"strings"
 	"time"
+
+	"github.com/ghostunnel/ghostunnel/internal/tlsinfo"
 )
 
 var byteUnits []string = []string{
@@ -50,4 +53,33 @@ func peerCertificatesString(conn net.Conn) string {
 	}
 
 	return "no tls"
+}
+
+// tlsConnectionState returns the connection state of whichever of the two
+// ends of a proxied pair is a TLS connection. Exactly one end is TLS: the
+// accepted connection in server mode, the backend in client mode.
+func tlsConnectionState(a, b net.Conn) (tls.ConnectionState, bool) {
+	for _, conn := range []net.Conn{a, b} {
+		if tlsConn, ok := conn.(*tls.Conn); ok {
+			return tlsConn.ConnectionState(), true
+		}
+	}
+	return tls.ConnectionState{}, false
+}
+
+// handshakeString summarizes the negotiated TLS parameters of a proxied pair
+// for the "opening pipe" log line, e.g. "[TLS 1.3, key exchange
+// X25519MLKEM768, peer key ML-DSA-65]". This is what makes a silent fallback
+// to a classical key exchange or certificate visible to an operator. Returns
+// the empty string if neither end is a TLS connection.
+func handshakeString(a, b net.Conn) string {
+	state, ok := tlsConnectionState(a, b)
+	if !ok {
+		return ""
+	}
+	return "[" + strings.Join([]string{
+		tls.VersionName(state.Version),
+		"key exchange " + state.CurveID.String(),
+		"peer key " + tlsinfo.PeerKeyAlgorithmName(&state),
+	}, ", ") + "]"
 }

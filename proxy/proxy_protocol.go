@@ -17,11 +17,17 @@
 package proxy
 
 import (
+	"crypto/ecdsa"
+	"crypto/ed25519"
+	"crypto/mldsa"
+	"crypto/rsa"
 	"crypto/tls"
+	"crypto/x509"
 	"encoding/binary"
 	"fmt"
 	"net"
 
+	"github.com/ghostunnel/ghostunnel/internal/tlsinfo"
 	proxyproto "github.com/pires/go-proxyproto"
 )
 
@@ -117,16 +123,87 @@ func buildTLVs(state *tls.ConnectionState, mode ProxyProtocolMode) ([]proxyproto
 	return tlvs, nil
 }
 
+// opensslCipherSuiteNames maps the TLS 1.2 cipher suites crypto/tls can
+// negotiate to their OpenSSL names. The PROXY protocol specification gives
+// PP2_SUBTYPE_SSL_CIPHER as "the US-ASCII string name of the used cipher, for
+// example ECDHE-RSA-AES128-GCM-SHA256", which is the OpenSSL spelling that
+// HAProxy emits, so backends match on that form. TLS 1.3 suites have the same
+// name in both namings and need no entry.
+var opensslCipherSuiteNames = map[uint16]string{
+	tls.TLS_RSA_WITH_RC4_128_SHA:                      "RC4-SHA",
+	tls.TLS_RSA_WITH_3DES_EDE_CBC_SHA:                 "DES-CBC3-SHA",
+	tls.TLS_RSA_WITH_AES_128_CBC_SHA:                  "AES128-SHA",
+	tls.TLS_RSA_WITH_AES_256_CBC_SHA:                  "AES256-SHA",
+	tls.TLS_RSA_WITH_AES_128_CBC_SHA256:               "AES128-SHA256",
+	tls.TLS_RSA_WITH_AES_128_GCM_SHA256:               "AES128-GCM-SHA256",
+	tls.TLS_RSA_WITH_AES_256_GCM_SHA384:               "AES256-GCM-SHA384",
+	tls.TLS_ECDHE_ECDSA_WITH_RC4_128_SHA:              "ECDHE-ECDSA-RC4-SHA",
+	tls.TLS_ECDHE_ECDSA_WITH_AES_128_CBC_SHA:          "ECDHE-ECDSA-AES128-SHA",
+	tls.TLS_ECDHE_ECDSA_WITH_AES_256_CBC_SHA:          "ECDHE-ECDSA-AES256-SHA",
+	tls.TLS_ECDHE_RSA_WITH_RC4_128_SHA:                "ECDHE-RSA-RC4-SHA",
+	tls.TLS_ECDHE_RSA_WITH_3DES_EDE_CBC_SHA:           "ECDHE-RSA-DES-CBC3-SHA",
+	tls.TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA:            "ECDHE-RSA-AES128-SHA",
+	tls.TLS_ECDHE_RSA_WITH_AES_256_CBC_SHA:            "ECDHE-RSA-AES256-SHA",
+	tls.TLS_ECDHE_ECDSA_WITH_AES_128_CBC_SHA256:       "ECDHE-ECDSA-AES128-SHA256",
+	tls.TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA256:         "ECDHE-RSA-AES128-SHA256",
+	tls.TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256:         "ECDHE-RSA-AES128-GCM-SHA256",
+	tls.TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256:       "ECDHE-ECDSA-AES128-GCM-SHA256",
+	tls.TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384:         "ECDHE-RSA-AES256-GCM-SHA384",
+	tls.TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384:       "ECDHE-ECDSA-AES256-GCM-SHA384",
+	tls.TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256:   "ECDHE-RSA-CHACHA20-POLY1305",
+	tls.TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256: "ECDHE-ECDSA-CHACHA20-POLY1305",
+}
+
+// opensslCipherSuiteName returns the OpenSSL name of a cipher suite for the
+// PP2_SUBTYPE_SSL_CIPHER sub-TLV, falling back to crypto/tls's IANA name for
+// a suite without a known OpenSSL spelling.
+func opensslCipherSuiteName(id uint16) string {
+	if name, ok := opensslCipherSuiteNames[id]; ok {
+		return name
+	}
+	return tls.CipherSuiteName(id)
+}
+
 // buildSSLTLV constructs the PP2_TYPE_SSL TLV with its 5-byte sub-header
 // and nested sub-TLVs containing TLS connection metadata.
 func buildSSLTLV(state *tls.ConnectionState, mode ProxyProtocolMode) (proxyproto.TLV, error) {
 	var subTLVs []proxyproto.TLV
 
-	// Always include TLS version
+	// Always include TLS version and cipher suite
 	subTLVs = append(subTLVs, proxyproto.TLV{
 		Type:  proxyproto.PP2_SUBTYPE_SSL_VERSION,
 		Value: []byte(tls.VersionName(state.Version)),
 	})
+	subTLVs = append(subTLVs, proxyproto.TLV{
+		Type:  proxyproto.PP2_SUBTYPE_SSL_CIPHER,
+		Value: []byte(opensslCipherSuiteName(state.CipherSuite)),
+	})
+
+	// Key exchange group (e.g. X25519MLKEM768), which lets a backend tell
+	// post-quantum protected connections from classical ones. Omitted for the
+	// legacy RSA key exchange, which has no group.
+	if state.CurveID != 0 {
+		subTLVs = append(subTLVs, proxyproto.TLV{
+			Type:  proxyproto.PP2_SUBTYPE_SSL_GROUP,
+			Value: []byte(state.CurveID.String()),
+		})
+	}
+
+	// Algorithms of the certificate Ghostunnel presented, which with several
+	// configured identities shows which one this client got (e.g. ML-DSA or
+	// a classical fallback). crypto/tls only reports it for full handshakes,
+	// so both are omitted on resumed connections.
+	if local := tlsinfo.LocalCertificate(state); local != nil {
+		subTLVs = append(subTLVs,
+			proxyproto.TLV{
+				Type:  proxyproto.PP2_SUBTYPE_SSL_SIG_ALG,
+				Value: []byte(opensslSignatureAlgorithmName(local.SignatureAlgorithm)),
+			},
+			proxyproto.TLV{
+				Type:  proxyproto.PP2_SUBTYPE_SSL_KEY_ALG,
+				Value: []byte(keyAlgorithmName(local)),
+			})
+	}
 
 	// Client certificate fields (only in TLSFull mode and if a cert was presented)
 	if mode == ProxyProtocolTLSFull && len(state.PeerCertificates) > 0 {
@@ -169,4 +246,56 @@ func buildSSLTLV(state *tls.ConnectionState, mode ProxyProtocolMode) (proxyproto
 	copy(value[len(header):], subTLVBytes)
 
 	return proxyproto.TLV{Type: proxyproto.PP2_TYPE_SSL, Value: value}, nil
+}
+
+// opensslSignatureAlgorithmNames maps certificate signature algorithms to
+// their OpenSSL short names. PP2_SUBTYPE_SSL_SIG_ALG is "the US-ASCII string
+// name of the algorithm used to sign the certificate presented by the
+// frontend"; HAProxy fills it with the OpenSSL name, so that is the form
+// backends match on.
+var opensslSignatureAlgorithmNames = map[x509.SignatureAlgorithm]string{
+	x509.SHA1WithRSA:      "RSA-SHA1",
+	x509.SHA256WithRSA:    "RSA-SHA256",
+	x509.SHA384WithRSA:    "RSA-SHA384",
+	x509.SHA512WithRSA:    "RSA-SHA512",
+	x509.SHA256WithRSAPSS: "RSASSA-PSS",
+	x509.SHA384WithRSAPSS: "RSASSA-PSS",
+	x509.SHA512WithRSAPSS: "RSASSA-PSS",
+	x509.ECDSAWithSHA1:    "ecdsa-with-SHA1",
+	x509.ECDSAWithSHA256:  "ecdsa-with-SHA256",
+	x509.ECDSAWithSHA384:  "ecdsa-with-SHA384",
+	x509.ECDSAWithSHA512:  "ecdsa-with-SHA512",
+	x509.PureEd25519:      "ED25519",
+	x509.MLDSA44:          "ML-DSA-44",
+	x509.MLDSA65:          "ML-DSA-65",
+	x509.MLDSA87:          "ML-DSA-87",
+}
+
+// opensslSignatureAlgorithmName returns the OpenSSL name of a certificate
+// signature algorithm, falling back to crypto/x509's name.
+func opensslSignatureAlgorithmName(alg x509.SignatureAlgorithm) string {
+	if name, ok := opensslSignatureAlgorithmNames[alg]; ok {
+		return name
+	}
+	return alg.String()
+}
+
+// keyAlgorithmName names the key of a certificate for
+// PP2_SUBTYPE_SSL_KEY_ALG ("the algorithm used to generate the key of the
+// certificate presented by the frontend"), in HAProxy's form: the algorithm
+// and its size for RSA and ECDSA ("RSA2048", "EC256"), the OpenSSL name
+// otherwise ("ED25519", "ML-DSA-65").
+func keyAlgorithmName(cert *x509.Certificate) string {
+	switch pub := cert.PublicKey.(type) {
+	case *rsa.PublicKey:
+		return fmt.Sprintf("RSA%d", pub.N.BitLen())
+	case *ecdsa.PublicKey:
+		return fmt.Sprintf("EC%d", pub.Curve.Params().BitSize)
+	case ed25519.PublicKey:
+		return "ED25519"
+	case *mldsa.PublicKey:
+		return pub.Parameters().String()
+	default:
+		return cert.PublicKeyAlgorithm.String()
+	}
 }

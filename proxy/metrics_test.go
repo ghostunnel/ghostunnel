@@ -18,13 +18,17 @@ package proxy
 
 import (
 	"context"
+	"crypto/tls"
+	"fmt"
 	"io"
 	"net"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/ghostunnel/ghostunnel/metrics"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 // TestNilMetricsAreNoOps verifies that the no-op metrics handles record
@@ -78,6 +82,66 @@ func TestLiveMetricsRegisterCanonicalNames(t *testing.T) {
 	v, ok := registry.SingleValue("accept.total")
 	assert.True(t, ok)
 	assert.Equal(t, int64(1), v, "live counter must record")
+}
+
+// TestHandshakeLoggedAndCounted checks that a proxied TLS connection is
+// counted under the key exchange and peer key algorithm it negotiated, and
+// that the "opening pipe" log line reports them.
+func TestHandshakeLoggedAndCounted(t *testing.T) {
+	tlsCert, _ := selfSignedCert(t)
+	clientCert, _ := selfSignedCert(t)
+	registry := metrics.NewRegistry("ghostunnel")
+
+	tcpLn, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	incoming := tls.NewListener(tcpLn, &tls.Config{
+		Certificates: []tls.Certificate{tlsCert},
+		ClientAuth:   tls.RequireAnyClientCert,
+		MinVersion:   tls.VersionTLS12,
+	})
+	target, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	defer target.Close()
+	dialer := func(ctx context.Context) (net.Conn, error) {
+		var d net.Dialer
+		return d.DialContext(ctx, "tcp", target.Addr().String())
+	}
+	lines := make(chan string, 16)
+	logger := &callbackLogger{callback: func(format string, v ...any) {
+		lines <- fmt.Sprintf(format, v...)
+	}}
+	p := New(incoming, Timeouts{Connect: 5 * time.Second, Close: 5 * time.Second, MaxLifetime: 5 * time.Second}, 1, dialer, logger, LogEverything, ProxyProtocolOff, metrics.LiveMetrics(registry))
+	go p.Accept()
+	defer p.Shutdown()
+
+	src, err := tls.Dial("tcp", incoming.Addr().String(), &tls.Config{
+		InsecureSkipVerify: true, //nolint:gosec // G402: self-signed test certificate.
+		Certificates:       []tls.Certificate{clientCert},
+		MinVersion:         tls.VersionTLS12,
+	})
+	require.NoError(t, err)
+	defer src.Close()
+	dst, err := target.Accept()
+	require.NoError(t, err)
+	defer dst.Close()
+	_, _ = src.Write([]byte("A"))
+	_, err = io.ReadFull(dst, make([]byte, 1))
+	require.NoError(t, err)
+
+	for _, name := range []string{"conn.key_exchange.X25519MLKEM768", "conn.peer_key_algorithm.ECDSA"} {
+		v, ok := registry.SingleValue(name)
+		assert.True(t, ok, name)
+		assert.Equal(t, int64(1), v, name)
+	}
+	assert.Eventually(t, func() bool {
+		select {
+		case line := <-lines:
+			return strings.HasPrefix(line, "opening pipe:") &&
+				strings.HasSuffix(line, "[TLS 1.3, key exchange X25519MLKEM768, peer key ECDSA]")
+		default:
+			return false
+		}
+	}, 5*time.Second, 10*time.Millisecond)
 }
 
 // TestNewMetricsWiring pins the injection seam New relies on: passing nil keeps
