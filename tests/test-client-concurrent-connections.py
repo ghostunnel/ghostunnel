@@ -4,14 +4,22 @@
 Ensures that multiple servers can communicate.
 """
 
-from multiprocessing import Process
+from concurrent.futures import ThreadPoolExecutor
 from common import LOCALHOST, RootCert, STATUS_PORT, SocketPair, TcpClient, TlsServer, print_ok, run_ghostunnel, terminate, LISTEN_PORT, TARGET_PORT
+import threading
 import time
 import random
 
 
+# Backend listeners share a port via SO_REUSEPORT, so the kernel may hand a
+# connection to any open listener. Set up one pair at a time so each
+# connection reaches its own listener; traffic still runs concurrently.
+connect_lock = threading.Lock()
+
+
 def send_data(i):
-    p = SocketPair(TcpClient(LISTEN_PORT), TlsServer("server{0}".format(i), 'root', TARGET_PORT))
+    with connect_lock:
+        p = SocketPair(TcpClient(LISTEN_PORT), TlsServer("server{0}".format(i), 'root', TARGET_PORT))
     counter = 0
     while counter < 100:
         r = random.random()
@@ -53,13 +61,8 @@ try:
                                  '--cacert=root.crt'])
 
     # servers should be able to communicate all at the same time.
-    procs = []
-    for n in range(1, n_clients):
-        proc = Process(target=send_data, args=(n,))
-        proc.start()
-        procs.append(proc)
-    for proc in procs:
-        proc.join()
+    with ThreadPoolExecutor(max_workers=n_clients) as pool:
+        list(pool.map(send_data, range(1, n_clients)))
 
     print_ok("OK")
 finally:

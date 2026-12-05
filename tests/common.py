@@ -1,12 +1,10 @@
 import subprocess
-from subprocess import call, check_call, check_output, Popen, DEVNULL
-from tempfile import mkstemp, mkdtemp
+from subprocess import call, check_call, Popen, DEVNULL
+from tempfile import mkdtemp
 import atexit
-import base64
 import contextlib
 import io
 import json
-import hashlib
 import shutil
 import sys
 import threading
@@ -23,6 +21,13 @@ import urllib.request
 
 LOCALHOST = '127.0.0.1'
 IS_WINDOWS = platform.system() == 'Windows'
+
+# Certificate issuing and inspection live in crypto.py; re-exported here so
+# tests keep importing everything from common.
+from crypto import (  # noqa: E402,F401
+    RootCert, check_ed25519_support, check_keytool, convert_p12_to_jceks,
+    get_spki_pin, print_ok,
+)
 TIMEOUT = int(os.environ.get('GHOSTUNNEL_TEST_TIMEOUT', '10'))
 
 
@@ -429,79 +434,6 @@ class BackendServer:
                 thread.join(timeout=5)
 
 
-class RootCert:
-    """Helper class to create root + signed certs"""
-    _KEYGEN = {
-        'ecdsa':   'openssl ecparam -name prime256v1 -genkey -noout -out {0}.key',
-        'rsa':     'openssl genrsa -out {0}.key 2048',
-        'ed25519': 'openssl genpkey -algorithm ed25519 -out {0}.key',
-    }
-
-    def __init__(self, name, algorithm='ecdsa'):
-        self.name = name
-        self.algorithm = algorithm
-        self.leaf_certs = []
-        print_ok("generating {0}.key, {0}.crt".format(name))
-        check_call(
-            self._KEYGEN[algorithm].format(name),
-            shell=True,
-            stderr=DEVNULL)
-        check_call(
-            'openssl req -x509 -new -key {0}.key -days 5 -out {0}_temp.crt -addext "keyUsage = digitalSignature, cRLSign, keyCertSign" -subj /C=US/ST=CA/O=ghostunnel/OU={0}'.format(name),
-            shell=True)
-        os.replace("{0}_temp.crt".format(name), "{0}.crt".format(name))
-
-    def create_signed_cert(self, cn_and_ou, san="IP:127.0.0.1,IP:::1,DNS:localhost", p12_password=''):
-        if p12_password is not None:
-            print_ok("generating {0}.key, {0}.crt, {0}.p12".format(cn_and_ou))
-        else:
-            print_ok("generating {0}.key, {0}.crt".format(cn_and_ou))
-        fd, openssl_config = mkstemp(dir='.')
-        os.write(fd, b"extendedKeyUsage=clientAuth,serverAuth\n")
-        os.write(fd, "subjectAltName = {0},DNS:{1}".format(san, cn_and_ou).encode('utf-8'))
-        check_call(self._KEYGEN[self.algorithm].format(cn_and_ou),
-             shell=True, stderr=DEVNULL)
-        check_call(
-            "openssl req -new -key {0}.key -out {0}.csr -subj /CN={0}/C=US/ST=CA/O=ghostunnel/OU={0}".format(cn_and_ou),
-            shell=True,
-            stderr=DEVNULL)
-        check_call(
-            "openssl x509 -req -in {0}.csr -CA {1}.crt -CAkey {1}.key -CAcreateserial -out {0}_temp.crt -days 5 -extfile {2}".format(
-                cn_and_ou,
-                self.name,
-                openssl_config),
-            shell=True,
-            stderr=DEVNULL)
-        os.replace("{0}_temp.crt".format(cn_and_ou), "{0}.crt".format(cn_and_ou))
-        if p12_password is not None:
-            check_call(
-                "openssl pkcs12 -export -out {0}_temp.p12 -in {0}.crt -inkey {0}.key -password pass:{1}".format(cn_and_ou, p12_password),
-                shell=True)
-            os.replace("{0}_temp.p12".format(cn_and_ou), "{0}.p12".format(cn_and_ou))
-        os.close(fd)
-        os.remove(openssl_config)
-        self.leaf_certs.append(cn_and_ou)
-
-    def cleanup(self):
-        """Explicitly clean up all cert files created by this RootCert."""
-        RootCert.cleanup_certs([self.name])
-        RootCert.cleanup_certs(self.leaf_certs)
-        self.name = None
-        self.leaf_certs = []
-
-    def __del__(self):
-        if self.name is not None:
-            self.cleanup()
-
-    @staticmethod
-    def cleanup_certs(names):
-        for name in names:
-            for ext in ["crt", "key", "csr", "srl", "p12", "jceks"]:
-                try:
-                    os.remove('{0}.{1}'.format(name, ext))
-                except OSError:
-                    pass  # file may not exist
-
 def assert_connection_rejected(client, server, name, timeout_ok=True, timeout=2):
     """Assert that a SocketPair connection is rejected.
 
@@ -588,22 +520,6 @@ EXPECTED_SERVER_METRICS = [
     "ghostunnel.conn.handshake.99-percentile",
 ]
 
-
-def check_ed25519_support():
-    """Skip the test if OpenSSL does not support ED25519."""
-    devnull = 'NUL' if IS_WINDOWS else '/dev/null'
-    try:
-        check_output('openssl genpkey -algorithm ed25519 -out {0}'.format(devnull),
-                     shell=True, stderr=DEVNULL)
-    except Exception:
-        print("OpenSSL does not support ED25519", file=sys.stderr)
-        sys.exit(2)
-
-def check_keytool():
-    """Skip the test if keytool is not available."""
-    if not shutil.which('keytool'):
-        print("keytool not available", file=sys.stderr)
-        sys.exit(2)
 
 def require_pebble():
     """Skip the test unless the Pebble ACME test server is available.
@@ -828,41 +744,6 @@ def write_opa_bundle(path, rego):
             {"revision": "", "roots": [""], "rego_version": 1}).encode())
         add(tar, '/data.json', b'{}')
         add(tar, '/policy/policy.rego', rego.encode())
-
-def convert_p12_to_jceks(p12_name, jceks_name, password):
-    """Convert a PKCS#12 keystore to JCEKS format using keytool.
-    Skips the test (sys.exit(2)) if the conversion fails."""
-    try:
-        os.remove('{0}.jceks'.format(jceks_name))
-    except OSError:
-        pass  # file may not exist from a previous run
-    ret = call('keytool -importkeystore '
-               '-srckeystore {0}.p12 -srcstoretype PKCS12 -srcstorepass {2} '
-               '-destkeystore {1}.jceks -deststoretype JCEKS -deststorepass {2} '
-               '-noprompt'.format(p12_name, jceks_name, password),
-               shell=True, stderr=DEVNULL)
-    if ret != 0:
-        print("keytool -importkeystore failed", file=sys.stderr)
-        sys.exit(2)
-
-def get_spki_pin(cert_file, algo):
-    """Extract the SPKI pin from a cert file as '<algo>:<base64-digest>'."""
-    der = check_output(
-        'openssl x509 -in {0} -pubkey -noout | openssl pkey -pubin -outform DER'.format(cert_file),
-        shell=True,
-    )
-    if algo == "sha256":
-        digest = hashlib.sha256(der).digest()
-    elif algo == "sha384":
-        digest = hashlib.sha384(der).digest()
-    elif algo == "sha512":
-        digest = hashlib.sha512(der).digest()
-    else:
-        raise ValueError("unsupported pin algorithm: {0}".format(algo))
-    return "{0}:{1}".format(algo, base64.b64encode(digest).decode())
-
-def print_ok(msg):
-    print("\033[92m{0}\033[0m".format(msg))
 
 def wrap_socket(socket, keyfile=None, certfile=None, ca_certs=None, cert_reqs=ssl.CERT_REQUIRED, server_side=False, alpn=None):
     ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
