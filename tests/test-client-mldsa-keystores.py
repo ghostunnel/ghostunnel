@@ -6,11 +6,13 @@ from every format that supports ML-DSA: --cert/--key, a combined PEM
 keystore, PKCS#12 and JCEKS, with the key in the seed-only encoding and in
 OpenSSL's default "seed-priv" encoding (the same as keytool's "both"
 encoding). The client requires a post-quantum server chain, so each run also
-checks ML-DSA server authentication. Requires OpenSSL 3.5+ in Python.
+checks ML-DSA server authentication. The server is a second
+ghostunnel, see run_mldsa_peer.
 """
 
-from common import LOCALHOST, SocketPair, TcpClient, TlsServer, check_mldsa_support, copy_mldsa_fixtures, print_ok, run_ghostunnel, terminate, LISTEN_PORT, STATUS_PORT, TARGET_PORT
+from common import LOCALHOST, SocketPair, TcpClient, TcpServer, copy_mldsa_fixtures, get_free_port, print_ok, run_ghostunnel, run_mldsa_peer, terminate, LISTEN_PORT, STATUS_PORT, TARGET_PORT
 
+PEER_PORT = get_free_port()
 PASSWORD = 'changeit'
 STOREPASS = '--storepass=' + PASSWORD
 FORMATS = {
@@ -29,32 +31,34 @@ def check_format(fmt):
     try:
         ghostunnel = run_ghostunnel(['client',
                                      '--listen={0}:{1}'.format(LOCALHOST, LISTEN_PORT),
-                                     '--target={0}:{1}'.format(LOCALHOST, TARGET_PORT),
+                                     '--target={0}:{1}'.format(LOCALHOST, PEER_PORT),
                                      '--cacert=pqroot.crt',
                                      '--require-pq-auth',
                                      '--status={0}:{1}'.format(LOCALHOST, STATUS_PORT)]
                                     + FORMATS[fmt])
 
-        pair = SocketPair(TcpClient(LISTEN_PORT), TlsServer('pqserver', 'pqroot', TARGET_PORT))
+        pair = SocketPair(TcpClient(LISTEN_PORT), TcpServer(TARGET_PORT))
         pair.validate_can_send_from_client("hello", "{0}: client -> server".format(fmt))
         pair.validate_can_send_from_server("world", "{0}: server -> client".format(fmt))
-        pair.validate_client_cert("pqclient", "{0}: client cert -> ou=pqclient".format(fmt))
-        if pair.server.peer_key_algorithm() != 'ML-DSA':
-            raise Exception("{0}: ghostunnel did not present an ML-DSA client certificate".format(fmt))
         pair.validate_closing_client_closes_server("{0}: client close -> server close".format(fmt))
         print_ok("{0}: ML-DSA-65 client identity, ML-DSA-65 server accepted".format(fmt))
     finally:
         terminate(ghostunnel)
 
 
-check_mldsa_support()
 copy_mldsa_fixtures()
 with open('combined.pem', 'wb') as out:
     for name in ['pqclient.crt', 'pqclient.key']:
         with open(name, 'rb') as f:
             out.write(f.read())
 
-for fmt in FORMATS:
-    check_format(fmt)
+peer = None
+try:
+    # verifies that the client presents an ML-DSA chain with ou=pqclient
+    peer = run_mldsa_peer('server', PEER_PORT, TARGET_PORT)
+    for fmt in FORMATS:
+        check_format(fmt)
+finally:
+    terminate(peer)
 
 print_ok("OK")

@@ -124,8 +124,17 @@ Go's TLS stack does not support SLH-DSA or composite certificates. TLS 1.3
 cipher suites and the signature algorithms offered in the handshake cannot be
 configured, so a peer that has a classical certificate may still send it with
 `--require-pq-auth` set, and is then rejected.
+
+Peers that use OpenSSL do not send an ML-DSA certificate to Ghostunnel. Since
+Go 1.27.4, Go leaves ML-DSA out of the `signature_algorithms_cert` extension
+to avoid broken middleboxes ([Go issue 82536][go-82536]), and OpenSSL will not
+send a certificate whose signature algorithm is missing from that extension.
+The handshake fails, or an OpenSSL client connects without a certificate. The
+other direction works: OpenSSL peers verify Ghostunnel's ML-DSA certificate.
+Go peers, including other Ghostunnel instances, are not affected.
 {{% /since %}}
 
 [crypto-tls]: https://pkg.go.dev/crypto/tls
 [curve-prefs]: https://pkg.go.dev/crypto/tls#Config.CurvePreferences
+[go-82536]: https://go.dev/issue/82536
 [go127-mldsa]: https://go.dev/doc/go1.27#crypto_mldsa

@@ -6,11 +6,12 @@ format that supports ML-DSA: --cert/--key, a combined PEM keystore, PKCS#12
 and JCEKS, with the key in the seed-only encoding and in OpenSSL's default
 "seed-priv" encoding (the same as keytool's "both" encoding). The server
 requires a post-quantum client chain, so each run also checks ML-DSA client
-authentication. Requires OpenSSL 3.5+ in Python.
+authentication. The client is a second ghostunnel, see run_mldsa_peer.
 """
 
-from common import LOCALHOST, SocketPair, TcpServer, TlsClient, check_mldsa_support, copy_mldsa_fixtures, print_ok, run_ghostunnel, terminate, LISTEN_PORT, STATUS_PORT, TARGET_PORT
+from common import LOCALHOST, SocketPair, TcpClient, TcpServer, copy_mldsa_fixtures, get_free_port, print_ok, run_ghostunnel, run_mldsa_peer, terminate, LISTEN_PORT, STATUS_PORT, TARGET_PORT
 
+PEER_PORT = get_free_port()
 PASSWORD = 'changeit'
 STOREPASS = '--storepass=' + PASSWORD
 FORMATS = {
@@ -36,26 +37,30 @@ def check_format(fmt):
                                      '--status={0}:{1}'.format(LOCALHOST, STATUS_PORT)]
                                     + FORMATS[fmt])
 
-        pair = SocketPair(TlsClient('pqclient', 'pqroot', LISTEN_PORT), TcpServer(TARGET_PORT))
+        TcpClient(STATUS_PORT).connect(20)
+
+        pair = SocketPair(TcpClient(PEER_PORT), TcpServer(TARGET_PORT))
         pair.validate_can_send_from_client("hello", "{0}: client -> server".format(fmt))
         pair.validate_can_send_from_server("world", "{0}: server -> client".format(fmt))
-        pair.validate_tunnel_ou("pqserver", "{0}: ou=pqserver".format(fmt))
-        if pair.client.peer_key_algorithm() != 'ML-DSA':
-            raise Exception("{0}: server did not present an ML-DSA certificate".format(fmt))
         pair.validate_closing_client_closes_server("{0}: client close -> server close".format(fmt))
         print_ok("{0}: ML-DSA-65 server identity, ML-DSA-65 client accepted".format(fmt))
     finally:
         terminate(ghostunnel)
 
 
-check_mldsa_support()
 copy_mldsa_fixtures()
 with open('combined.pem', 'wb') as out:
     for name in ['pqserver.crt', 'pqserver.key']:
         with open(name, 'rb') as f:
             out.write(f.read())
 
-for fmt in FORMATS:
-    check_format(fmt)
+peer = None
+try:
+    # verifies that the server presents an ML-DSA chain with ou=pqserver
+    peer = run_mldsa_peer('client', PEER_PORT, LISTEN_PORT)
+    for fmt in FORMATS:
+        check_format(fmt)
+finally:
+    terminate(peer)
 
 print_ok("OK")

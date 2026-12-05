@@ -5,10 +5,11 @@ Tests that --require-pq-auth applies to an HTTPS CONNECT proxy like to any
 other verified peer: a proxy with a classical (ECDSA) certificate is refused
 before any CONNECT request reaches it, and a proxy with an ML-DSA certificate
 is accepted. The tunnel target is ML-DSA as well, since the flag applies to it
-too. Requires OpenSSL 3.5+ in Python.
+too. The ML-DSA proxy and target are ghostunnel servers (see run_mldsa_peer),
+the proxy one in front of a plain fake proxy.
 """
 
-from common import LOCALHOST, RootCert, STATUS_PORT, SocketPair, TcpClient, TlsServer, check_mldsa_support, copy_mldsa_fixtures, print_ok, run_ghostunnel, terminate, wait_for_status, LISTEN_PORT, TARGET_PORT
+from common import LOCALHOST, RootCert, STATUS_PORT, SocketPair, TcpClient, TcpServer, copy_mldsa_fixtures, get_free_port, print_ok, run_ghostunnel, run_mldsa_peer, terminate, wait_for_status, LISTEN_PORT, TARGET_PORT
 from connect_proxy import FAKE_TARGET, FakeConnectProxy
 
 BASE_ARGS = ['client',
@@ -21,11 +22,15 @@ BASE_ARGS = ['client',
              '--connect-timeout=5s',
              '--status={0}:{1}'.format(LOCALHOST, STATUS_PORT)]
 
+BACKEND_PORT = get_free_port()
+PROXY_TLS_PORT = get_free_port()
+PROXY_STATUS_PORT = get_free_port()
+
 ghostunnel = None
+target = None
+proxy_tls = None
 proxies = []
 try:
-    check_mldsa_support()
-
     # pqserver is valid for FAKE_TARGET and for localhost, so it serves as
     # the tunnel target and as the ML-DSA proxy.
     copy_mldsa_fixtures()
@@ -42,7 +47,7 @@ try:
         raise Exception('expected the classical proxy to be rejected, got: ' + str(info))
     print_ok("classical proxy rejected: " + info['backend_error'])
     try:
-        SocketPair(TcpClient(LISTEN_PORT), TlsServer('pqserver', 'pqroot', TARGET_PORT), timeout=5)
+        SocketPair(TcpClient(LISTEN_PORT), TcpServer(TARGET_PORT), timeout=5)
         raise Exception('tunnel connection should not have reached the target')
     except TimeoutError:
         print_ok("tunnel connection did not reach the target")
@@ -52,11 +57,20 @@ try:
     ghostunnel = None
 
     # an ML-DSA proxy certificate is accepted and the tunnel works end to end
-    proxy = FakeConnectProxy(certfile='pqserver.crt', keyfile='pqserver.key')
+    proxy = FakeConnectProxy()
     proxies.append(proxy)
-    ghostunnel = run_ghostunnel(BASE_ARGS + ['--proxy=' + proxy.url(),
+    proxy_tls = run_ghostunnel(['server',
+                                '--listen={0}:{1}'.format(LOCALHOST, PROXY_TLS_PORT),
+                                '--target={0}:{1}'.format(LOCALHOST, proxy.port),
+                                '--cert=pqserver.crt',
+                                '--key=pqserver.key',
+                                '--disable-authentication',
+                                '--status={0}:{1}'.format(LOCALHOST, PROXY_STATUS_PORT)])
+    TcpClient(PROXY_STATUS_PORT).connect(20)
+    target = run_mldsa_peer('server', TARGET_PORT, BACKEND_PORT)
+    ghostunnel = run_ghostunnel(BASE_ARGS + ['--proxy=https://{0}:{1}'.format(LOCALHOST, PROXY_TLS_PORT),
                                              '--proxy-cacert=pqroot.crt'])
-    pair = SocketPair(TcpClient(LISTEN_PORT), TlsServer('pqserver', 'pqroot', TARGET_PORT))
+    pair = SocketPair(TcpClient(LISTEN_PORT), TcpServer(BACKEND_PORT))
     pair.validate_can_send_from_client('hello', 'client -> server')
     pair.validate_can_send_from_server('world', 'server -> client')
     pair.validate_closing_client_closes_server('client close -> server close')
@@ -65,5 +79,7 @@ try:
     print_ok("OK")
 finally:
     terminate(ghostunnel)
+    terminate(target)
+    terminate(proxy_tls)
     for proxy in proxies:
         proxy.shutdown()
