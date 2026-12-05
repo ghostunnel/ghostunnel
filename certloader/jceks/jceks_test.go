@@ -33,9 +33,11 @@ import (
 	"errors"
 	"io"
 	"math/big"
+	"os"
 	"testing"
 	"time"
 
+	"github.com/ghostunnel/ghostunnel/internal/mldsakey"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -1701,4 +1703,16 @@ func TestRecoverJKSKeyProtectorUnsupported(t *testing.T) {
 	// The Option-B fix must surface an actionable hint pointing users at
 	// converting the JKS keystore to PKCS#12 (e.g. via keytool -importkeystore).
 	assert.Contains(t, err.Error(), "PKCS#12")
+}
+
+// TestRecoverMLDSAExpandedOnly checks that an ML-DSA key written by keytool
+// with jdk.mldsa.pkcs8.encoding=expandedkey, which has no seed, is rejected
+// with a clear error (see testdata/README.md).
+func TestRecoverMLDSAExpandedOnly(t *testing.T) {
+	data, err := os.ReadFile("testdata/ml-dsa-65-expandedkey.jceks")
+	require.NoError(t, err)
+	ks, err := LoadFromReader(bytes.NewReader(data), []byte("changeit"))
+	require.NoError(t, err)
+	_, _, err = ks.GetPrivateKeyAndCerts("server", []byte("changeit"))
+	assert.ErrorIs(t, err, mldsakey.ErrExpandedOnly)
 }

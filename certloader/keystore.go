@@ -22,6 +22,7 @@ import (
 	"crypto/x509"
 	"encoding/pem"
 	"fmt"
+	"github.com/ghostunnel/ghostunnel/internal/mldsakey"
 )
 
 type keystoreCertificate struct {
@@ -38,28 +39,22 @@ type keystoreCertificate struct {
 
 // CertificateFromPEMFiles creates a reloadable certificate from a set of PEM files.
 func CertificateFromPEMFiles(certificatePath, keyPath, caBundlePath string) (Certificate, error) {
-	c := keystoreCertificate{
-		keystorePaths: []string{certificatePath, keyPath},
-		caBundlePath:  caBundlePath,
-		format:        "PEM",
-	}
-	err := c.Reload()
-	if err != nil {
-		return nil, err
-	}
-	return &c, nil
+	return newKeystoreCertificate([]string{certificatePath, keyPath}, "", caBundlePath, "PEM")
 }
 
 // CertificateFromKeystore creates a reloadable certificate from a PKCS#12 keystore.
 func CertificateFromKeystore(keystorePath, keystorePassword, caBundlePath string) (Certificate, error) {
+	return newKeystoreCertificate([]string{keystorePath}, keystorePassword, caBundlePath, "")
+}
+
+func newKeystoreCertificate(paths []string, password, caBundlePath, format string) (Certificate, error) {
 	c := keystoreCertificate{
-		keystorePaths:    []string{keystorePath},
-		keystorePassword: keystorePassword,
+		keystorePaths:    paths,
+		keystorePassword: password,
 		caBundlePath:     caBundlePath,
-		format:           "",
+		format:           format,
 	}
-	err := c.Reload()
-	if err != nil {
+	if err := c.Reload(); err != nil {
 		return nil, err
 	}
 	return &c, nil
@@ -75,9 +70,16 @@ func (c *keystoreCertificate) Reload() error {
 		}
 		pemBlocks = append(pemBlocks, blocks...)
 	}
-
 	var pemBytes []byte
 	for _, block := range pemBlocks {
+		if block.Type == "PRIVATE KEY" {
+			// crypto/x509 accepts ML-DSA keys in the seed-only encoding only.
+			der, err := mldsakey.Normalize(block.Bytes)
+			if err != nil {
+				return fmt.Errorf("reading private key: %w", err)
+			}
+			block = &pem.Block{Type: block.Type, Headers: block.Headers, Bytes: der}
+		}
 		pemBytes = append(pemBytes, pem.EncodeToMemory(block)...)
 	}
 

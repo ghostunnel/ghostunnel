@@ -18,8 +18,10 @@
 package main
 
 import (
+	"crypto/mldsa"
 	"crypto/tls"
 	"encoding/base64"
+	"io"
 	"log"
 	"os"
 	"runtime"
@@ -27,6 +29,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 var testCertificate = `
@@ -664,4 +667,32 @@ func TestBuildConfigSystemRoots(t *testing.T) {
 	assert.NoError(t, err, "should be able to build certificate")
 
 	c.Reload()
+}
+
+// The proxy client certificate goes through the same loaders as the tunnel
+// identity, so ML-DSA keys in OpenSSL's default seed-priv encoding (seed and
+// expanded key) must load in every file format.
+func TestBuildProxyCertificateMLDSASeedPriv(t *testing.T) {
+	const dir = "tests/testdata/mldsa/"
+	logger := log.New(io.Discard, "", 0)
+
+	for _, tc := range []struct {
+		name                      string
+		keystore, cert, key, pass string
+	}{
+		{name: "pem", cert: dir + "pqclient.crt", key: dir + "pqclient-seed-priv.key"},
+		{name: "pkcs12", keystore: dir + "pqclient-seed-priv.p12", pass: "changeit"},
+		{name: "jceks", keystore: dir + "pqclient-seed-priv.jceks", pass: "changeit"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			source, err := buildProxyCertificate(tc.keystore, tc.cert, tc.key, tc.pass, dir+"pqroot.crt", logger)
+			require.NoError(t, err)
+
+			cert, err := source.GetClientCertificate(nil)
+			require.NoError(t, err)
+			require.NotNil(t, cert.Leaf)
+			assert.Equal(t, "pqclient", cert.Leaf.Subject.CommonName)
+			assert.IsType(t, &mldsa.PrivateKey{}, cert.PrivateKey)
+		})
+	}
 }
