@@ -59,7 +59,7 @@ does not handle them, nor the PKCS#11 3.2 ML-DSA mechanisms. A PKCS#11
 identity also cannot be combined with file-based identities in a
 [certificate list]({{< ref "formats.md#multiple-certificates" >}}). Use PEM or
 PKCS#12 files for ML-DSA identities. See
-[Post-Quantum Cryptography]({{< ref "general.md#support-matrix-and-known-limitations" >}}).
+[Post-Quantum Cryptography]({{< ref "post-quantum.md#support-matrix-and-known-limitations" >}}).
 
 ## Using a YubiKey
 

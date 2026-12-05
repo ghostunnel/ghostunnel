@@ -139,7 +139,7 @@ example `ghostunnel.conn.key_exchange.X25519MLKEM768` and
 
 Use them to see how much traffic is already post-quantum before you turn on
 `--require-pq-kex` or `--require-pq-auth`. See
-[Post-Quantum Cryptography]({{< ref "general.md#post-quantum-cryptography" >}}).
+[Post-Quantum Cryptography]({{< ref "post-quantum.md" >}}).
 {{% /since %}}
 
 {{% since "v1.12.0" %}}

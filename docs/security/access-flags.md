@@ -105,7 +105,7 @@ an ML-DSA key. In server mode the flag cannot be combined with
 ghostunnel server [...] --cacert roots.pem --allow-ou backend --require-pq-auth
 ```
 
-See [Post-Quantum Cryptography]({{< ref "general.md#post-quantum-cryptography" >}})
+See [Post-Quantum Cryptography]({{< ref "post-quantum.md" >}})
 for details.
 {{% /since %}}
 

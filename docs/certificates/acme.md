@@ -49,7 +49,7 @@ ACME certificates use classical (ECDSA) keys. Post-quantum (ML-DSA)
 certificates are not available through ACME. The ACME library does not create
 ML-DSA keys, and public ACME CAs do not issue ML-DSA certificates. The key
 exchange is still post-quantum when the client supports it. See
-[Post-Quantum Cryptography]({{< ref "general.md#support-matrix-and-known-limitations" >}}).
+[Post-Quantum Cryptography]({{< ref "post-quantum.md#support-matrix-and-known-limitations" >}}).
 
 ## Certificate Storage and Renewal
 
