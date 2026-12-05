@@ -163,23 +163,8 @@ func setupLandlock() error {
 		}
 	}
 
-	// Process string flags containing file paths.
-	for _, path := range []*string{
-		serverAllowPolicy,
-		clientAllowPolicy,
-		keystorePath,
-		certPath,
-		keyPath,
-		caBundlePath,
-		clientProxyKeystorePath,
-		clientProxyCertPath,
-		clientProxyKeyPath,
-		clientProxyCABundlePath,
-	} {
-		if path == nil || len(*path) == 0 {
-			continue
-		}
-		fsRules = append(fsRules, rulesFromFile(*path)...)
+	for _, path := range landlockFilePaths() {
+		fsRules = append(fsRules, rulesFromFile(path)...)
 	}
 
 	// Process net.TCPAddr flags.
@@ -371,6 +356,37 @@ func ruleFromURL(u *url.URL, ruleFromPort portRuleFunc) (landlock.Rule, error) {
 		return nil, errors.New("unable to extract port number from address")
 	}
 	return ruleFromPort(uint16(numericPort)), nil
+}
+
+// landlockFilePaths returns every file path given through flags that the
+// sandbox must keep readable: policy bundles, CA bundles, and every identity
+// in the repeatable --keystore/--cert/--key lists. Empty values are dropped.
+func landlockFilePaths() []string {
+	var paths []string
+	for _, path := range []*string{
+		serverAllowPolicy,
+		clientAllowPolicy,
+		caBundlePath,
+		clientProxyKeystorePath,
+		clientProxyCertPath,
+		clientProxyKeyPath,
+		clientProxyCABundlePath,
+	} {
+		if path != nil && *path != "" {
+			paths = append(paths, *path)
+		}
+	}
+	for _, list := range []*[]string{keystorePaths, certPaths, keyPaths} {
+		if list == nil {
+			continue
+		}
+		for _, path := range *list {
+			if path != "" {
+				paths = append(paths, path)
+			}
+		}
+	}
+	return paths
 }
 
 // proxyURLsFromEnv returns deduplicated proxy URLs that Go's net/http would

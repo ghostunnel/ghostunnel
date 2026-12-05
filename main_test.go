@@ -168,9 +168,10 @@ func TestServerFlagValidation(t *testing.T) {
 		*serverAllowSpkiPin = nil
 		*serverDisableAuth = false
 		*useWorkloadAPI = false
-		*keystorePath = "file"
-		*certPath = ""
-		*keyPath = ""
+		*keystorePaths = []string{"file"}
+		*keystorePasses = nil
+		*certPaths = nil
+		*keyPaths = nil
 		keychainIdentity = nil
 		keychainIssuer = nil
 		*serverAutoACMEFQDN = ""
@@ -186,6 +187,16 @@ func TestServerFlagValidation(t *testing.T) {
 	// Sanity: the baseline itself is valid.
 	reset()
 	assert.NoError(t, serverValidateFlags(), "baseline server config should be valid")
+
+	// Several identities are served in order of preference ...
+	reset()
+	*keystorePaths = []string{"pq.p12", "classical.p12"}
+	assert.NoError(t, serverValidateFlags(), "two keystores should be valid")
+
+	// ... but not alongside ACME, which manages its own certificate.
+	reset()
+	*serverAutoACMEFQDN = "example.com"
+	assert.Error(t, serverValidateFlags(), "keystore with --auto-acme-cert should be rejected")
 
 	// No access control mechanism at all is rejected.
 	reset()
@@ -258,24 +269,24 @@ func TestServerFlagValidation(t *testing.T) {
 
 	// Credential validation.
 	reset()
-	*keystorePath = ""
+	*keystorePaths = nil
 	err := serverValidateFlags()
 	assert.Error(t, err, "at least one credential source is required")
 	assert.Contains(t, err.Error(), "at least one of")
 
 	reset()
-	*keystorePath = ""
-	*keyPath = "file"
+	*keystorePaths = nil
+	*keyPaths = []string{"file"}
 	assert.Error(t, serverValidateFlags(), "--key without --cert should be rejected")
 
 	reset()
-	*keystorePath = ""
-	*certPath = "file"
+	*keystorePaths = nil
+	*certPaths = []string{"file"}
 	assert.Error(t, serverValidateFlags(), "--cert without --key should be rejected")
 
 	reset()
-	*certPath = "file"
-	*keyPath = "file"
+	*certPaths = []string{"file"}
+	*keyPaths = []string{"file"}
 	assert.Error(t, serverValidateFlags(), "--keystore and --cert/--key are mutually exclusive")
 
 	reset()
@@ -312,9 +323,10 @@ func TestClientFlagValidation(t *testing.T) {
 	// reset establishes a fully valid client config (keystore credential, safe
 	// listen, valid target) so each case toggles exactly one thing.
 	reset := func() {
-		*keystorePath = "file"
-		*certPath = ""
-		*keyPath = ""
+		*keystorePaths = []string{"file"}
+		*keystorePasses = nil
+		*certPaths = nil
+		*keyPaths = nil
 		keychainIdentity = nil
 		keychainIssuer = nil
 		*clientDisableAuth = false
@@ -340,6 +352,50 @@ func TestClientFlagValidation(t *testing.T) {
 	reset()
 	assert.NoError(t, clientValidateFlags(), "baseline client config should be valid")
 
+	// The shape of the repeatable identity flags (one --key per --cert, at
+	// most one --storepass per --keystore) is checked by the credential
+	// validators of both modes; exercise it against the client baseline.
+	reset()
+	*keystorePaths = nil
+	*certPaths = []string{"pq.crt", "classical.crt"}
+	*keyPaths = []string{"pq.key", "classical.key"}
+	assert.NoError(t, clientValidateFlags(), "two cert/key pairs should be valid")
+
+	reset()
+	*keystorePaths = nil
+	*certPaths = []string{"pq.crt", "classical.crt"}
+	*keyPaths = []string{"pq.key"}
+	assert.Error(t, clientValidateFlags(), "two --cert with one --key should be rejected")
+
+	reset()
+	*keystorePaths = nil
+	*certPaths = []string{"pq.crt"}
+	assert.Error(t, clientValidateFlags(), "--cert without --key should be rejected")
+
+	reset()
+	*certPaths = []string{"pq.crt"}
+	*keyPaths = []string{"pq.key"}
+	assert.Error(t, clientValidateFlags(), "--keystore with --cert/--key should be rejected")
+
+	reset()
+	*keystorePaths = []string{"pq.p12", "classical.p12"}
+	*keystorePasses = []string{"pq-secret"}
+	assert.NoError(t, clientValidateFlags(), "fewer --storepass than --keystore should be valid")
+	*keystorePasses = []string{"pq-secret", "classical-secret", "extra"}
+	assert.Error(t, clientValidateFlags(), "more --storepass than --keystore should be rejected")
+
+	reset()
+	*keystorePaths = nil
+	*clientDisableAuth = true
+	*keystorePasses = []string{"secret"}
+	assert.NoError(t, clientValidateFlags(), "a single --storepass without --keystore is tolerated")
+
+	reset()
+	*keystorePaths = nil
+	*useWorkloadAPI = true
+	*keystorePaths = []string{"a.p12"}
+	assert.Error(t, clientValidateFlags(), "keystore with --use-workload-api should be rejected")
+
 	reset()
 	*clientListenAddress = "0.0.0.0:8080"
 	assert.Error(t, clientValidateFlags(), "unsafe listen should be rejected")
@@ -351,15 +407,15 @@ func TestClientFlagValidation(t *testing.T) {
 	assert.Error(t, clientValidateFlags(), "--keystore can't be used with --disable-authentication")
 
 	reset()
-	*keystorePath = ""
-	*certPath = "file"
-	*keyPath = "file"
+	*keystorePaths = nil
+	*certPaths = []string{"file"}
+	*keyPaths = []string{"file"}
 	*clientDisableAuth = true
 	assert.Error(t, clientValidateFlags(), "--cert/--key can't be used with --disable-authentication")
 
 	reset()
-	*certPath = "file"
-	*keyPath = "file"
+	*certPaths = []string{"file"}
+	*keyPaths = []string{"file"}
 	assert.Error(t, clientValidateFlags(), "--keystore can't be used with --cert/--key")
 
 	reset()
@@ -368,17 +424,17 @@ func TestClientFlagValidation(t *testing.T) {
 	assert.Error(t, clientValidateFlags(), "--keystore can't be used with --keychain-identity")
 
 	reset()
-	*keystorePath = ""
+	*keystorePaths = nil
 	assert.Error(t, clientValidateFlags(), "one of --keystore or --disable-authentication is required")
 
 	reset()
-	*keystorePath = ""
-	*certPath = "file"
+	*keystorePaths = nil
+	*certPaths = []string{"file"}
 	assert.Error(t, clientValidateFlags(), "--cert without --key should be rejected")
 
 	reset()
-	*keystorePath = ""
-	*keyPath = "file"
+	*keystorePaths = nil
+	*keyPaths = []string{"file"}
 	assert.Error(t, clientValidateFlags(), "--key without --cert should be rejected")
 
 	reset()
@@ -452,9 +508,9 @@ func TestValidateServerSpkiPinParsing(t *testing.T) {
 	// access control flags (pin mode is mutually exclusive with them).
 	reset := func() {
 		*serverAllowSpkiPin = nil
-		*certPath = "server.crt"
-		*keyPath = "server.key"
-		*keystorePath = ""
+		*certPaths = []string{"server.crt"}
+		*keyPaths = []string{"server.key"}
+		*keystorePaths = nil
 		*useWorkloadAPI = false
 		*serverAutoACMEFQDN = ""
 		*serverForwardAddress = "localhost:8080"
@@ -882,16 +938,16 @@ func TestGetTLSConfigSourceCertPath(t *testing.T) {
 	defer os.Remove(caFile)
 
 	// Save and restore global flag state
-	origKeystorePath := *keystorePath
-	origCertPath := *certPath
-	origKeyPath := *keyPath
+	origKeystorePath := *keystorePaths
+	origCertPath := *certPaths
+	origKeyPath := *keyPaths
 	origCaBundlePath := *caBundlePath
 	origUseWorkloadAPI := *useWorkloadAPI
 	origServerAutoACMEFQDN := *serverAutoACMEFQDN
 	defer func() {
-		*keystorePath = origKeystorePath
-		*certPath = origCertPath
-		*keyPath = origKeyPath
+		*keystorePaths = origKeystorePath
+		*certPaths = origCertPath
+		*keyPaths = origKeyPath
 		*caBundlePath = origCaBundlePath
 		*useWorkloadAPI = origUseWorkloadAPI
 		*serverAutoACMEFQDN = origServerAutoACMEFQDN
@@ -899,9 +955,9 @@ func TestGetTLSConfigSourceCertPath(t *testing.T) {
 
 	*useWorkloadAPI = false
 	*serverAutoACMEFQDN = ""
-	*keystorePath = ""
-	*certPath = certFile
-	*keyPath = keyFile
+	*keystorePaths = nil
+	*certPaths = []string{certFile}
+	*keyPaths = []string{keyFile}
 	*caBundlePath = caFile
 
 	source, err := getTLSConfigSource(false)
@@ -915,30 +971,30 @@ func TestGetTLSConfigSourceKeystore(t *testing.T) {
 	caFile := writeTempFile(t, "test-ca-*.pem", []byte(testCertificate))
 	defer os.Remove(caFile)
 
-	origKeystorePath := *keystorePath
-	origCertPath := *certPath
-	origKeyPath := *keyPath
+	origKeystorePath := *keystorePaths
+	origCertPath := *certPaths
+	origKeyPath := *keyPaths
 	origCaBundlePath := *caBundlePath
 	origUseWorkloadAPI := *useWorkloadAPI
 	origServerAutoACMEFQDN := *serverAutoACMEFQDN
-	origKeystorePass := *keystorePass
+	origKeystorePass := *keystorePasses
 	defer func() {
-		*keystorePath = origKeystorePath
-		*certPath = origCertPath
-		*keyPath = origKeyPath
+		*keystorePaths = origKeystorePath
+		*certPaths = origCertPath
+		*keyPaths = origKeyPath
 		*caBundlePath = origCaBundlePath
 		*useWorkloadAPI = origUseWorkloadAPI
 		*serverAutoACMEFQDN = origServerAutoACMEFQDN
-		*keystorePass = origKeystorePass
+		*keystorePasses = origKeystorePass
 	}()
 
 	*useWorkloadAPI = false
 	*serverAutoACMEFQDN = ""
-	*keystorePath = ksFile
-	*certPath = ""
-	*keyPath = ""
+	*keystorePaths = []string{ksFile}
+	*certPaths = nil
+	*keyPaths = nil
 	*caBundlePath = caFile
-	*keystorePass = testKeystorePassword
+	*keystorePasses = []string{testKeystorePassword}
 
 	source, err := getTLSConfigSource(false)
 	assert.NoError(t, err, "should be able to create TLS config source from keystore")
@@ -946,16 +1002,16 @@ func TestGetTLSConfigSourceKeystore(t *testing.T) {
 }
 
 func TestGetTLSConfigSourceInvalidCert(t *testing.T) {
-	origKeystorePath := *keystorePath
-	origCertPath := *certPath
-	origKeyPath := *keyPath
+	origKeystorePath := *keystorePaths
+	origCertPath := *certPaths
+	origKeyPath := *keyPaths
 	origCaBundlePath := *caBundlePath
 	origUseWorkloadAPI := *useWorkloadAPI
 	origServerAutoACMEFQDN := *serverAutoACMEFQDN
 	defer func() {
-		*keystorePath = origKeystorePath
-		*certPath = origCertPath
-		*keyPath = origKeyPath
+		*keystorePaths = origKeystorePath
+		*certPaths = origCertPath
+		*keyPaths = origKeyPath
 		*caBundlePath = origCaBundlePath
 		*useWorkloadAPI = origUseWorkloadAPI
 		*serverAutoACMEFQDN = origServerAutoACMEFQDN
@@ -966,9 +1022,9 @@ func TestGetTLSConfigSourceInvalidCert(t *testing.T) {
 
 	*useWorkloadAPI = false
 	*serverAutoACMEFQDN = ""
-	*keystorePath = "nonexistent-keystore.p12"
-	*certPath = ""
-	*keyPath = ""
+	*keystorePaths = []string{"nonexistent-keystore.p12"}
+	*certPaths = nil
+	*keyPaths = nil
 	*caBundlePath = caFile
 
 	_, err := getTLSConfigSource(false)
@@ -976,16 +1032,16 @@ func TestGetTLSConfigSourceInvalidCert(t *testing.T) {
 }
 
 func TestGetTLSConfigSourceNoCert(t *testing.T) {
-	origKeystorePath := *keystorePath
-	origCertPath := *certPath
-	origKeyPath := *keyPath
+	origKeystorePath := *keystorePaths
+	origCertPath := *certPaths
+	origKeyPath := *keyPaths
 	origCaBundlePath := *caBundlePath
 	origUseWorkloadAPI := *useWorkloadAPI
 	origServerAutoACMEFQDN := *serverAutoACMEFQDN
 	defer func() {
-		*keystorePath = origKeystorePath
-		*certPath = origCertPath
-		*keyPath = origKeyPath
+		*keystorePaths = origKeystorePath
+		*certPaths = origCertPath
+		*keyPaths = origKeyPath
 		*caBundlePath = origCaBundlePath
 		*useWorkloadAPI = origUseWorkloadAPI
 		*serverAutoACMEFQDN = origServerAutoACMEFQDN
@@ -996,9 +1052,9 @@ func TestGetTLSConfigSourceNoCert(t *testing.T) {
 
 	*useWorkloadAPI = false
 	*serverAutoACMEFQDN = ""
-	*keystorePath = ""
-	*certPath = ""
-	*keyPath = ""
+	*keystorePaths = nil
+	*certPaths = nil
+	*keyPaths = nil
 	*caBundlePath = caFile
 
 	source, err := getTLSConfigSource(false)
@@ -1010,9 +1066,9 @@ func TestServerValidateFlagsACMEMissingEmail(t *testing.T) {
 	origServerAutoACMEFQDN := *serverAutoACMEFQDN
 	origServerAutoACMEEmail := *serverAutoACMEEmail
 	origServerAutoACMEAgreedTOS := *serverAutoACMEAgreedTOS
-	origKeystorePath := *keystorePath
-	origCertPath := *certPath
-	origKeyPath := *keyPath
+	origKeystorePath := *keystorePaths
+	origCertPath := *certPaths
+	origKeyPath := *keyPaths
 	origServerDisableAuth := *serverDisableAuth
 	origServerAllowAll := *serverAllowAll
 	origServerAllowedCNs := *serverAllowedCNs
@@ -1029,9 +1085,9 @@ func TestServerValidateFlagsACMEMissingEmail(t *testing.T) {
 		*serverAutoACMEFQDN = origServerAutoACMEFQDN
 		*serverAutoACMEEmail = origServerAutoACMEEmail
 		*serverAutoACMEAgreedTOS = origServerAutoACMEAgreedTOS
-		*keystorePath = origKeystorePath
-		*certPath = origCertPath
-		*keyPath = origKeyPath
+		*keystorePaths = origKeystorePath
+		*certPaths = origCertPath
+		*keyPaths = origKeyPath
 		*serverDisableAuth = origServerDisableAuth
 		*serverAllowAll = origServerAllowAll
 		*serverAllowedCNs = origServerAllowedCNs
@@ -1047,9 +1103,9 @@ func TestServerValidateFlagsACMEMissingEmail(t *testing.T) {
 	}()
 
 	// ACME is the only credential source
-	*keystorePath = ""
-	*certPath = ""
-	*keyPath = ""
+	*keystorePaths = nil
+	*certPaths = nil
+	*keyPaths = nil
 	*serverAutoACMEFQDN = "example.com"
 	*serverAutoACMEEmail = ""
 	*serverAutoACMEAgreedTOS = true
@@ -1076,9 +1132,9 @@ func TestServerValidateFlagsACMEMissingTOS(t *testing.T) {
 	origServerAutoACMEFQDN := *serverAutoACMEFQDN
 	origServerAutoACMEEmail := *serverAutoACMEEmail
 	origServerAutoACMEAgreedTOS := *serverAutoACMEAgreedTOS
-	origKeystorePath := *keystorePath
-	origCertPath := *certPath
-	origKeyPath := *keyPath
+	origKeystorePath := *keystorePaths
+	origCertPath := *certPaths
+	origKeyPath := *keyPaths
 	origServerDisableAuth := *serverDisableAuth
 	origServerAllowAll := *serverAllowAll
 	origServerAllowedCNs := *serverAllowedCNs
@@ -1095,9 +1151,9 @@ func TestServerValidateFlagsACMEMissingTOS(t *testing.T) {
 		*serverAutoACMEFQDN = origServerAutoACMEFQDN
 		*serverAutoACMEEmail = origServerAutoACMEEmail
 		*serverAutoACMEAgreedTOS = origServerAutoACMEAgreedTOS
-		*keystorePath = origKeystorePath
-		*certPath = origCertPath
-		*keyPath = origKeyPath
+		*keystorePaths = origKeystorePath
+		*certPaths = origCertPath
+		*keyPaths = origKeyPath
 		*serverDisableAuth = origServerDisableAuth
 		*serverAllowAll = origServerAllowAll
 		*serverAllowedCNs = origServerAllowedCNs
@@ -1113,9 +1169,9 @@ func TestServerValidateFlagsACMEMissingTOS(t *testing.T) {
 	}()
 
 	// ACME is the only credential source
-	*keystorePath = ""
-	*certPath = ""
-	*keyPath = ""
+	*keystorePaths = nil
+	*certPaths = nil
+	*keyPaths = nil
 	*serverAutoACMEFQDN = "example.com"
 	*serverAutoACMEEmail = "test@example.com"
 	*serverAutoACMEAgreedTOS = false
@@ -1143,9 +1199,9 @@ func TestClientBackendDialerWithOPA(t *testing.T) {
 		t.Skip("skipping on windows")
 	}
 
-	origKeystorePath := *keystorePath
-	origCertPath := *certPath
-	origKeyPath := *keyPath
+	origKeystorePath := *keystorePaths
+	origCertPath := *certPaths
+	origKeyPath := *keyPaths
 	origCaBundlePath := *caBundlePath
 	origClientServerName := *clientServerName
 	origClientAllowedURIs := *clientAllowedURIs
@@ -1154,9 +1210,9 @@ func TestClientBackendDialerWithOPA(t *testing.T) {
 	origConnectTimeout := *connectTimeout
 	origEnabledCipherSuites := *enabledCipherSuites
 	defer func() {
-		*keystorePath = origKeystorePath
-		*certPath = origCertPath
-		*keyPath = origKeyPath
+		*keystorePaths = origKeystorePath
+		*certPaths = origCertPath
+		*keyPaths = origKeyPath
 		*caBundlePath = origCaBundlePath
 		*clientServerName = origClientServerName
 		*clientAllowedURIs = origClientAllowedURIs
@@ -1186,9 +1242,9 @@ default allow := true
 	policyFile.Sync()
 	policyFile.Close()
 
-	*keystorePath = ""
-	*certPath = certFile
-	*keyPath = keyFile
+	*keystorePaths = nil
+	*certPaths = []string{certFile}
+	*keyPaths = []string{keyFile}
 	*caBundlePath = caFile
 	*clientServerName = "localhost"
 	*clientAllowedURIs = []string{"spiffe://ghostunnel/*"}
@@ -1207,9 +1263,9 @@ default allow := true
 }
 
 func TestClientBackendDialerWithServerNameOverride(t *testing.T) {
-	origKeystorePath := *keystorePath
-	origCertPath := *certPath
-	origKeyPath := *keyPath
+	origKeystorePath := *keystorePaths
+	origCertPath := *certPaths
+	origKeyPath := *keyPaths
 	origCaBundlePath := *caBundlePath
 	origClientServerName := *clientServerName
 	origClientAllowedURIs := *clientAllowedURIs
@@ -1218,9 +1274,9 @@ func TestClientBackendDialerWithServerNameOverride(t *testing.T) {
 	origConnectTimeout := *connectTimeout
 	origEnabledCipherSuites := *enabledCipherSuites
 	defer func() {
-		*keystorePath = origKeystorePath
-		*certPath = origCertPath
-		*keyPath = origKeyPath
+		*keystorePaths = origKeystorePath
+		*certPaths = origCertPath
+		*keyPaths = origKeyPath
 		*caBundlePath = origCaBundlePath
 		*clientServerName = origClientServerName
 		*clientAllowedURIs = origClientAllowedURIs
@@ -1237,9 +1293,9 @@ func TestClientBackendDialerWithServerNameOverride(t *testing.T) {
 	caFile := writeTempFile(t, "test-ca-*.pem", []byte(testCertificate))
 	defer os.Remove(caFile)
 
-	*keystorePath = ""
-	*certPath = certFile
-	*keyPath = keyFile
+	*keystorePaths = nil
+	*certPaths = []string{certFile}
+	*keyPaths = []string{keyFile}
 	*caBundlePath = caFile
 	*clientServerName = "override.example.com"
 	*clientAllowedURIs = nil
@@ -1258,9 +1314,9 @@ func TestClientBackendDialerWithServerNameOverride(t *testing.T) {
 }
 
 func TestClientBackendDialerInvalidURI(t *testing.T) {
-	origKeystorePath := *keystorePath
-	origCertPath := *certPath
-	origKeyPath := *keyPath
+	origKeystorePath := *keystorePaths
+	origCertPath := *certPaths
+	origKeyPath := *keyPaths
 	origCaBundlePath := *caBundlePath
 	origClientServerName := *clientServerName
 	origClientAllowedURIs := *clientAllowedURIs
@@ -1269,9 +1325,9 @@ func TestClientBackendDialerInvalidURI(t *testing.T) {
 	origConnectTimeout := *connectTimeout
 	origEnabledCipherSuites := *enabledCipherSuites
 	defer func() {
-		*keystorePath = origKeystorePath
-		*certPath = origCertPath
-		*keyPath = origKeyPath
+		*keystorePaths = origKeystorePath
+		*certPaths = origCertPath
+		*keyPaths = origKeyPath
 		*caBundlePath = origCaBundlePath
 		*clientServerName = origClientServerName
 		*clientAllowedURIs = origClientAllowedURIs
@@ -1288,9 +1344,9 @@ func TestClientBackendDialerInvalidURI(t *testing.T) {
 	caFile := writeTempFile(t, "test-ca-*.pem", []byte(testCertificate))
 	defer os.Remove(caFile)
 
-	*keystorePath = ""
-	*certPath = certFile
-	*keyPath = keyFile
+	*keystorePaths = nil
+	*certPaths = []string{certFile}
+	*keyPaths = []string{keyFile}
 	*caBundlePath = caFile
 	*clientServerName = ""
 	// An empty string is the only invalid URI pattern for the wildcard compiler
@@ -1308,9 +1364,9 @@ func TestClientBackendDialerInvalidURI(t *testing.T) {
 }
 
 func TestClientBackendDialerInvalidOPAPolicy(t *testing.T) {
-	origKeystorePath := *keystorePath
-	origCertPath := *certPath
-	origKeyPath := *keyPath
+	origKeystorePath := *keystorePaths
+	origCertPath := *certPaths
+	origKeyPath := *keyPaths
 	origCaBundlePath := *caBundlePath
 	origClientServerName := *clientServerName
 	origClientAllowedURIs := *clientAllowedURIs
@@ -1319,9 +1375,9 @@ func TestClientBackendDialerInvalidOPAPolicy(t *testing.T) {
 	origConnectTimeout := *connectTimeout
 	origEnabledCipherSuites := *enabledCipherSuites
 	defer func() {
-		*keystorePath = origKeystorePath
-		*certPath = origCertPath
-		*keyPath = origKeyPath
+		*keystorePaths = origKeystorePath
+		*certPaths = origCertPath
+		*keyPaths = origKeyPath
 		*caBundlePath = origCaBundlePath
 		*clientServerName = origClientServerName
 		*clientAllowedURIs = origClientAllowedURIs
@@ -1338,9 +1394,9 @@ func TestClientBackendDialerInvalidOPAPolicy(t *testing.T) {
 	caFile := writeTempFile(t, "test-ca-*.pem", []byte(testCertificate))
 	defer os.Remove(caFile)
 
-	*keystorePath = ""
-	*certPath = certFile
-	*keyPath = keyFile
+	*keystorePaths = nil
+	*certPaths = []string{certFile}
+	*keyPaths = []string{keyFile}
 	*caBundlePath = caFile
 	*clientServerName = ""
 	*clientAllowedURIs = nil
@@ -1357,17 +1413,17 @@ func TestClientBackendDialerInvalidOPAPolicy(t *testing.T) {
 }
 
 func TestGetTLSConfigSourceWorkloadAPI(t *testing.T) {
-	origKeystorePath := *keystorePath
-	origCertPath := *certPath
-	origKeyPath := *keyPath
+	origKeystorePath := *keystorePaths
+	origCertPath := *certPaths
+	origKeyPath := *keyPaths
 	origCaBundlePath := *caBundlePath
 	origUseWorkloadAPI := *useWorkloadAPI
 	origUseWorkloadAPIAddr := *useWorkloadAPIAddr
 	origServerAutoACMEFQDN := *serverAutoACMEFQDN
 	defer func() {
-		*keystorePath = origKeystorePath
-		*certPath = origCertPath
-		*keyPath = origKeyPath
+		*keystorePaths = origKeystorePath
+		*certPaths = origCertPath
+		*keyPaths = origKeyPath
 		*caBundlePath = origCaBundlePath
 		*useWorkloadAPI = origUseWorkloadAPI
 		*useWorkloadAPIAddr = origUseWorkloadAPIAddr
@@ -1379,9 +1435,9 @@ func TestGetTLSConfigSourceWorkloadAPI(t *testing.T) {
 	*useWorkloadAPI = true
 	*useWorkloadAPIAddr = "tcp://127.0.0.1:1"
 	*serverAutoACMEFQDN = ""
-	*keystorePath = ""
-	*certPath = ""
-	*keyPath = ""
+	*keystorePaths = nil
+	*certPaths = nil
+	*keyPaths = nil
 
 	source, err := getTLSConfigSource(false)
 	assert.NoError(t, err, "SPIFFE source creation should succeed (lazy connection)")
@@ -1432,16 +1488,16 @@ func TestGetTLSConfigSourceSpiffeError(t *testing.T) {
 	origUse := *useWorkloadAPI
 	origAddr := *useWorkloadAPIAddr
 	origACME := *serverAutoACMEFQDN
-	origKeystore := *keystorePath
-	origCert := *certPath
-	origKey := *keyPath
+	origKeystore := *keystorePaths
+	origCert := *certPaths
+	origKey := *keyPaths
 	defer func() {
 		*useWorkloadAPI = origUse
 		*useWorkloadAPIAddr = origAddr
 		*serverAutoACMEFQDN = origACME
-		*keystorePath = origKeystore
-		*certPath = origCert
-		*keyPath = origKey
+		*keystorePaths = origKeystore
+		*certPaths = origCert
+		*keyPaths = origKey
 	}()
 
 	*useWorkloadAPI = true
@@ -1449,9 +1505,9 @@ func TestGetTLSConfigSourceSpiffeError(t *testing.T) {
 	// spiffeApi.New -> setAddress -> parseTargetFromURLAddr.
 	*useWorkloadAPIAddr = "tcp://example.com:8081"
 	*serverAutoACMEFQDN = ""
-	*keystorePath = ""
-	*certPath = ""
-	*keyPath = ""
+	*keystorePaths = nil
+	*certPaths = nil
+	*keyPaths = nil
 
 	source, err := getTLSConfigSource(false)
 	assert.Error(t, err, "expected SPIFFE init failure on invalid address")
@@ -1588,9 +1644,9 @@ func (d *fakeNonContextDialer) Dial(network, addr string) (net.Conn, error) {
 // netproxy.FromURL does not implement netproxy.ContextDialer, producing the
 // "did not implement context dialing" error before any actual dialing.
 func TestClientBackendDialerProxyNotContextDialer(t *testing.T) {
-	origKeystorePath := *keystorePath
-	origCertPath := *certPath
-	origKeyPath := *keyPath
+	origKeystorePath := *keystorePaths
+	origCertPath := *certPaths
+	origKeyPath := *keyPaths
 	origCaBundlePath := *caBundlePath
 	origClientServerName := *clientServerName
 	origClientAllowedURIs := *clientAllowedURIs
@@ -1600,9 +1656,9 @@ func TestClientBackendDialerProxyNotContextDialer(t *testing.T) {
 	origEnabledCipherSuites := *enabledCipherSuites
 	origClientProxy := *clientProxy
 	defer func() {
-		*keystorePath = origKeystorePath
-		*certPath = origCertPath
-		*keyPath = origKeyPath
+		*keystorePaths = origKeystorePath
+		*certPaths = origCertPath
+		*keyPaths = origKeyPath
 		*caBundlePath = origCaBundlePath
 		*clientServerName = origClientServerName
 		*clientAllowedURIs = origClientAllowedURIs
@@ -1620,9 +1676,9 @@ func TestClientBackendDialerProxyNotContextDialer(t *testing.T) {
 	caFile := writeTempFile(t, "test-ca-*.pem", []byte(testCertificate))
 	defer os.Remove(caFile)
 
-	*keystorePath = ""
-	*certPath = certFile
-	*keyPath = keyFile
+	*keystorePaths = nil
+	*certPaths = []string{certFile}
+	*keyPaths = []string{keyFile}
 	*caBundlePath = caFile
 	*clientServerName = "localhost"
 	*clientAllowedURIs = nil
@@ -1954,9 +2010,10 @@ func TestClientProxyFlagValidation(t *testing.T) {
 	// reset establishes a fully valid client config (see TestClientFlagValidation)
 	// with no proxy, so each case toggles only the proxy-related flags.
 	reset := func() {
-		*keystorePath = "file"
-		*certPath = ""
-		*keyPath = ""
+		*keystorePaths = []string{"file"}
+		*keystorePasses = nil
+		*certPaths = nil
+		*keyPaths = nil
 		keychainIdentity = nil
 		keychainIssuer = nil
 		*clientDisableAuth = false
@@ -2122,9 +2179,9 @@ func TestBuildProxyCertificate(t *testing.T) {
 }
 
 func TestClientBackendDialerWithHTTPSProxy(t *testing.T) {
-	origKeystorePath := *keystorePath
-	origCertPath := *certPath
-	origKeyPath := *keyPath
+	origKeystorePath := *keystorePaths
+	origCertPath := *certPaths
+	origKeyPath := *keyPaths
 	origCaBundlePath := *caBundlePath
 	origClientProxy := *clientProxy
 	origClientProxyKeystorePath := *clientProxyKeystorePath
@@ -2135,9 +2192,9 @@ func TestClientBackendDialerWithHTTPSProxy(t *testing.T) {
 	origConnectTimeout := *connectTimeout
 	origEnabledCipherSuites := *enabledCipherSuites
 	t.Cleanup(func() {
-		*keystorePath = origKeystorePath
-		*certPath = origCertPath
-		*keyPath = origKeyPath
+		*keystorePaths = origKeystorePath
+		*certPaths = origCertPath
+		*keyPaths = origKeyPath
 		*caBundlePath = origCaBundlePath
 		*clientProxy = origClientProxy
 		*clientProxyKeystorePath = origClientProxyKeystorePath
@@ -2154,9 +2211,9 @@ func TestClientBackendDialerWithHTTPSProxy(t *testing.T) {
 	ksFile := writeTempFile(t, "test-ks-*.p12", testKeystore)
 	caFile := writeTempFile(t, "test-ca-*.pem", []byte(testCertificate))
 
-	*keystorePath = ""
-	*certPath = certFile
-	*keyPath = keyFile
+	*keystorePaths = nil
+	*certPaths = []string{certFile}
+	*keyPaths = []string{keyFile}
 	*caBundlePath = caFile
 	*connectTimeout = 5 * time.Second
 	*enabledCipherSuites = "AES,CHACHA"

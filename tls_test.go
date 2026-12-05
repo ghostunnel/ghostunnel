@@ -294,27 +294,27 @@ func TestBuildConfig(t *testing.T) {
 	assert.Contains(t, err.Error(), "acme-tls/1", "error should mention the reserved protocol")
 
 	logger := log.New(os.Stdout, "", log.LstdFlags|log.Lmicroseconds)
-	cert, err := buildCertificate("", "", "", "", tmpKeystoreSeparateCert.Name(), logger)
+	cert, err := buildCertificate(nil, nil, nil, nil, tmpKeystoreSeparateCert.Name(), logger)
 	assert.NotNil(t, cert, "cert with empty keystorePath should not be nil")
 	assert.NoError(t, err, "empty keystorePath should not raise an error")
 
-	cert, err = buildCertificate(tmpKeystore.Name(), "", "", "totes invalid", tmpKeystoreSeparateCert.Name(), logger)
+	cert, err = buildCertificate([]string{tmpKeystore.Name()}, nil, nil, []string{"totes invalid"}, tmpKeystoreSeparateCert.Name(), logger)
 	assert.Nil(t, cert, "cert with invalid params should be nil")
 	assert.Error(t, err, "should reject invalid keystore pass")
 
-	cert, err = buildCertificate("does-not-exist", "", "", testKeystorePassword, tmpKeystoreSeparateCert.Name(), logger)
+	cert, err = buildCertificate([]string{"does-not-exist"}, nil, nil, []string{testKeystorePassword}, tmpKeystoreSeparateCert.Name(), logger)
 	assert.Nil(t, cert, "cert with invalid params should be nil")
 	assert.Error(t, err, "should reject missing keystore (not found)")
 
-	cert, err = buildCertificate(tmpKeystoreNoPrivKey.Name(), "", "", "", tmpKeystoreSeparateCert.Name(), logger)
+	cert, err = buildCertificate([]string{tmpKeystoreNoPrivKey.Name()}, nil, nil, nil, tmpKeystoreSeparateCert.Name(), logger)
 	assert.Nil(t, cert, "cert with invalid params should be nil")
 	assert.Error(t, err, "should reject invalid keystore (no private key)")
 
-	cert, err = buildCertificate("/dev/null", "", "", "", tmpKeystoreSeparateCert.Name(), logger)
+	cert, err = buildCertificate([]string{"/dev/null"}, nil, nil, nil, tmpKeystoreSeparateCert.Name(), logger)
 	assert.Nil(t, cert, "cert with invalid params should be nil")
 	assert.Error(t, err, "should reject invalid keystore (empty)")
 
-	cert, err = buildCertificate("", tmpKeystoreSeparateCert.Name(), tmpKeystoreSeparateKey.Name(), "", tmpKeystoreSeparateCert.Name(), logger)
+	cert, err = buildCertificate(nil, []string{tmpKeystoreSeparateCert.Name()}, []string{tmpKeystoreSeparateKey.Name()}, nil, tmpKeystoreSeparateCert.Name(), logger)
 	assert.NotNil(t, cert, "cert with separate key should not be nil")
 	assert.NoError(t, err, "cert with separate key should be ok")
 }
@@ -365,7 +365,7 @@ func TestBuildCertificateKeystore(t *testing.T) {
 	logger := log.New(os.Stdout, "", log.LstdFlags|log.Lmicroseconds)
 
 	// Test the keystore branch
-	cert, err := buildCertificate(tmpKeystore.Name(), "", "", testKeystorePassword, tmpCaBundle.Name(), logger)
+	cert, err := buildCertificate([]string{tmpKeystore.Name()}, nil, nil, []string{testKeystorePassword}, tmpCaBundle.Name(), logger)
 	assert.NotNil(t, cert, "cert from keystore should not be nil")
 	assert.NoError(t, err, "should load cert from keystore")
 }
@@ -380,7 +380,7 @@ func TestBuildCertificateNoCert(t *testing.T) {
 	logger := log.New(os.Stdout, "", log.LstdFlags|log.Lmicroseconds)
 
 	// Test the no-cert fallback
-	cert, err := buildCertificate("", "", "", "", tmpCaBundle.Name(), logger)
+	cert, err := buildCertificate(nil, nil, nil, nil, tmpCaBundle.Name(), logger)
 	assert.NotNil(t, cert, "no-cert certificate should not be nil")
 	assert.NoError(t, err, "no-cert should not raise an error")
 }
@@ -541,7 +541,7 @@ func TestReload(t *testing.T) {
 	defer os.Remove(tmpKeystore.Name())
 
 	logger := log.New(os.Stdout, "", log.LstdFlags|log.Lmicroseconds)
-	c, err := buildCertificate(tmpKeystore.Name(), "", "", testKeystorePassword, tmpCaBundle.Name(), logger)
+	c, err := buildCertificate([]string{tmpKeystore.Name()}, nil, nil, []string{testKeystorePassword}, tmpCaBundle.Name(), logger)
 	assert.NoError(t, err, "should be able to build certificate")
 
 	c.Reload()
@@ -570,7 +570,7 @@ func TestBuildCertificateHasPKCS11WithKeystorePath(t *testing.T) {
 	defer os.Remove(tmpCaBundle.Name())
 
 	// Test PKCS#11 branch with keystorePath set (line 60-61)
-	_, err = buildCertificate("keystore.p12", "", "", "", tmpCaBundle.Name(), logger)
+	_, err = buildCertificate([]string{"keystore.p12"}, nil, nil, nil, tmpCaBundle.Name(), logger)
 	assert.Error(t, err, "should fail with non-existent PKCS11 module via keystorePath")
 }
 
@@ -603,7 +603,7 @@ func TestBuildCertificateHasPKCS11WithCertPath(t *testing.T) {
 	defer os.Remove(tmpCert.Name())
 
 	// Test PKCS#11 branch with certPath set (line 63)
-	_, err = buildCertificate("", tmpCert.Name(), "", "", tmpCaBundle.Name(), logger)
+	_, err = buildCertificate(nil, []string{tmpCert.Name()}, nil, nil, tmpCaBundle.Name(), logger)
 	assert.Error(t, err, "should fail with non-existent PKCS11 module via certPath")
 }
 
@@ -643,7 +643,7 @@ func TestBuildCertificateHasKeychainIdentityError(t *testing.T) {
 	defer os.Remove(tmpCaBundle.Name())
 
 	// Test keychain branch (line 66-68)
-	_, err = buildCertificate("", "", "", "", tmpCaBundle.Name(), logger)
+	_, err = buildCertificate(nil, nil, nil, nil, tmpCaBundle.Name(), logger)
 	assert.Error(t, err, "should fail with non-existent keychain identity")
 }
 
@@ -663,7 +663,7 @@ func TestBuildConfigSystemRoots(t *testing.T) {
 	defer os.Remove(tmpKeystore.Name())
 
 	logger := log.New(os.Stdout, "", log.LstdFlags|log.Lmicroseconds)
-	c, err := buildCertificate(tmpKeystore.Name(), "", "", testKeystorePassword, "", logger)
+	c, err := buildCertificate([]string{tmpKeystore.Name()}, nil, nil, []string{testKeystorePassword}, "", logger)
 	assert.NoError(t, err, "should be able to build certificate")
 
 	c.Reload()

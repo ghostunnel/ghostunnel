@@ -746,9 +746,12 @@ def write_opa_bundle(path, rego):
         add(tar, '/data.json', b'{}')
         add(tar, '/policy/policy.rego', rego.encode())
 
-def wrap_socket(socket, keyfile=None, certfile=None, ca_certs=None, cert_reqs=ssl.CERT_REQUIRED, server_side=False, alpn=None):
+def wrap_socket(socket, keyfile=None, certfile=None, ca_certs=None, cert_reqs=ssl.CERT_REQUIRED, server_side=False, alpn=None,
+                min_version=None, max_version=None):
     ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-    ctx.minimum_version = ssl.TLSVersion.TLSv1_2
+    ctx.minimum_version = min_version if min_version is not None else ssl.TLSVersion.TLSv1_2
+    if max_version is not None:
+        ctx.maximum_version = max_version
     if certfile is not None and keyfile is not None:
         ctx.load_cert_chain(certfile, keyfile)
     if ca_certs is not None:
@@ -886,6 +889,10 @@ class TlsClient(MySocket):
         raise Exception("connection failed after {0} attempts".format(
             attempts)) from last_error
 
+    def peer_key_algorithm(self):
+        """Public key algorithm of the server certificate, see cert_public_key_algorithm."""
+        return cert_public_key_algorithm(self.socket.getpeercert(binary_form=True))
+
 
 def resumable_client_context(cert, ca, version=None):
     """Build an ssl.SSLContext for use with ResumableTlsClient.
@@ -946,13 +953,17 @@ class TlsServer(MySocket):
             ca,
             port,
             cert_reqs=ssl.CERT_REQUIRED,
-            alpn=None):
+            alpn=None,
+            min_version=None,
+            max_version=None):
         super().__init__()
         self.cert = cert
         self.ca = ca
         self.port = port
         self.cert_reqs = cert_reqs
         self.alpn = alpn
+        self.min_version = min_version
+        self.max_version = max_version
         self.tls_listener = None
 
     def listen(self):
@@ -971,7 +982,9 @@ class TlsServer(MySocket):
                                                 self.cert),
                                             ca_certs='{0}.crt'.format(self.ca),
                                             cert_reqs=self.cert_reqs,
-                                            alpn=self.alpn)
+                                            alpn=self.alpn,
+                                            min_version=self.min_version,
+                                            max_version=self.max_version)
 
     def accept(self):
         self.socket, _ = self.tls_listener.accept()
@@ -985,6 +998,10 @@ class TlsServer(MySocket):
             return
         raise Exception("did not connect to expected peer: got {}, wanted: {}".format(
                         actual, ou))
+
+    def peer_key_algorithm(self):
+        """Public key algorithm of the client certificate, see cert_public_key_algorithm."""
+        return cert_public_key_algorithm(self.socket.getpeercert(binary_form=True))
 
     def cleanup(self):
         super().cleanup()

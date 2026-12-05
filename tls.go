@@ -21,6 +21,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"slices"
 	"strings"
 
 	"github.com/ghostunnel/ghostunnel/certloader"
@@ -54,29 +55,57 @@ var cipherSuites = map[string][]uint16{
 	},
 }
 
-// Build reloadable certificate
-func buildCertificate(keystorePath, certPath, keyPath, keystorePass, caBundlePath string, logger *log.Logger) (certloader.Certificate, error) {
+// buildCertificate builds the reloadable certificate source from the identity
+// flags. PKCS#11 tokens and keychain identities are single identities; the
+// file-based sources (--keystore or --cert/--key, both repeatable) are served
+// as an ordered certloader.CertificateList that offers each peer the first
+// identity it supports. The flags are positional: keyPaths[i] belongs to
+// certPaths[i] and keystorePasses[i] to keystorePaths[i], with missing
+// trailing passwords read as empty (validateIdentityFlags checks the shape).
+func buildCertificate(keystorePaths, certPaths, keyPaths, keystorePasses []string, caBundlePath string, logger *log.Logger) (certloader.Certificate, error) {
 	if hasPKCS11() {
 		logger.Printf("using PKCS#11 module as certificate source")
-		if keystorePath != "" {
-			return buildCertificateFromPKCS11(keystorePath, caBundlePath, logger)
-		}
-		return buildCertificateFromPKCS11(certPath, caBundlePath, logger)
+		// validateIdentityFlags guarantees exactly one of the two.
+		return buildCertificateFromPKCS11(slices.Concat(keystorePaths, certPaths)[0], caBundlePath, logger)
 	}
 	if hasKeychainIdentity() {
 		logger.Printf("using operating system keychain as certificate source")
 		return certloader.CertificateFromKeychainIdentity(*keychainIdentity, *keychainIssuer, caBundlePath, *keychainRequireToken, logger)
 	}
-	if keyPath != "" && certPath != "" {
+
+	var identities []certloader.Certificate
+	for i, certPath := range certPaths {
+		identity, err := certloader.CertificateFromPEMFiles(certPath, keyPaths[i], caBundlePath)
+		if err != nil {
+			return nil, err
+		}
+		identities = append(identities, identity)
+	}
+	for i, keystorePath := range keystorePaths {
+		var password string
+		if i < len(keystorePasses) {
+			password = keystorePasses[i]
+		}
+		identity, err := certloader.CertificateFromKeystore(keystorePath, password, caBundlePath)
+		if err != nil {
+			return nil, err
+		}
+		identities = append(identities, identity)
+	}
+
+	switch {
+	case len(identities) == 0:
+		logger.Printf("no cert source configured -- running without certificate")
+		return certloader.NoCertificate(caBundlePath)
+	case len(certPaths) > 0:
 		logger.Printf("using cert/key files on disk as certificate source")
-		return certloader.CertificateFromPEMFiles(certPath, keyPath, caBundlePath)
-	}
-	if keystorePath != "" {
+	default:
 		logger.Printf("using keystore file on disk as certificate source")
-		return certloader.CertificateFromKeystore(keystorePath, keystorePass, caBundlePath)
 	}
-	logger.Printf("no cert source configured -- running without certificate")
-	return certloader.NoCertificate(caBundlePath)
+	if len(identities) == 1 {
+		return identities[0], nil
+	}
+	return certloader.CertificateList(identities...)
 }
 
 // Build reloadable certificate for authenticating to an HTTPS proxy. Unlike

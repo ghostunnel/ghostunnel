@@ -125,10 +125,10 @@ var (
 	clientProxyCABundlePath = clientCommand.Flag("proxy-cacert", "Path to CA bundle file (PEM/X509) for verifying an HTTPS proxy. Uses --cacert by default.").PlaceHolder("PATH").Envar("PROXY_CACERT_PATH").String()
 
 	// TLS options
-	keystorePath          = app.Flag("keystore", "Path to keystore (combined PEM with cert/key, PKCS#12 keystore, or JCEKS keystore).").PlaceHolder("PATH").Envar("KEYSTORE_PATH").String()
-	certPath              = app.Flag("cert", "Path to certificate (PEM with certificate chain).").PlaceHolder("PATH").Envar("CERT_PATH").String()
-	keyPath               = app.Flag("key", "Path to certificate private key (PEM with private key).").PlaceHolder("PATH").Envar("KEY_PATH").String()
-	keystorePass          = app.Flag("storepass", "Password for keystore (PKCS#12 or JCEKS; optional for PKCS#12).").PlaceHolder("PASS").Envar("KEYSTORE_PASS").String()
+	keystorePaths         = app.Flag("keystore", "Path to keystore (combined PEM with cert/key, PKCS#12 keystore, or JCEKS keystore). May be repeated to serve several identities, in order of preference: a peer gets the first one it supports (e.g. an ML-DSA certificate first and a classical one for peers that cannot use it).").PlaceHolder("PATH").Envar("KEYSTORE_PATH").Strings()
+	certPaths             = app.Flag("cert", "Path to certificate (PEM with certificate chain). May be repeated, together with --key, to serve several identities in order of preference (see --keystore).").PlaceHolder("PATH").Envar("CERT_PATH").Strings()
+	keyPaths              = app.Flag("key", "Path to certificate private key (PEM with private key). Repeat once per --cert, in the same order.").PlaceHolder("PATH").Envar("KEY_PATH").Strings()
+	keystorePasses        = app.Flag("storepass", "Password for keystore (PKCS#12 or JCEKS; optional for PKCS#12). With several keystores, repeat in the same order as --keystore; trailing keystores without a password may be left out. In the KEYSTORE_PASS environment variable, one password per line.").PlaceHolder("PASS").Envar("KEYSTORE_PASS").Strings()
 	caBundlePath          = app.Flag("cacert", "Path to CA bundle file (PEM/X509). Uses system trust store by default.").Envar("CACERT_PATH").String()
 	useWorkloadAPI        = app.Flag("use-workload-api", "If true, certificate and root CAs are retrieved via the SPIFFE Workload API").Bool()
 	useWorkloadAPIAddr    = app.Flag("use-workload-api-addr", "If set, certificates and root CAs are retrieved via the SPIFFE Workload API at the specified address (implies --use-workload-api)").Envar("SPIFFE_ENDPOINT_SOCKET").PlaceHolder("ADDR").String()
@@ -301,6 +301,38 @@ func validateFlags(app *kingpin.Application) error {
 	return nil
 }
 
+// hasKeystore and hasCertKey report whether the file-based identity flags
+// were given at all; the per-identity shape is checked by validateIdentityFlags,
+// which validateServerCredentials and validateClientCredentials run last.
+func hasKeystore() bool { return len(*keystorePaths) > 0 }
+func hasCertKey() bool  { return len(*certPaths) > 0 || len(*keyPaths) > 0 }
+
+// validateIdentityFlags checks the shape of the repeatable --keystore,
+// --cert/--key and --storepass flags, which are positional: the n-th --key and
+// --storepass belong to the n-th --cert and --keystore respectively. Several
+// identities are served in the order given (see certloader.CertificateList),
+// which only file-based sources support: a PKCS#11 token or keychain identity
+// is always a single identity.
+func validateIdentityFlags() error {
+	if hasPKCS11() {
+		if *useWorkloadAPI || *serverAutoACMEFQDN != "" {
+			return errors.New("--pkcs11-module cannot be used with --use-workload-api or --auto-acme-cert, which provide the private key themselves")
+		}
+		if len(*keystorePaths)+len(*certPaths) != 1 {
+			return errors.New("PKCS#11 requires exactly one --keystore or --cert for the certificate chain")
+		}
+		if len(*keyPaths) > 0 {
+			return errors.New("--key cannot be used with PKCS#11, which holds the private key")
+		}
+	} else if len(*certPaths) != len(*keyPaths) {
+		return errors.New("--cert/--key must be set together (once per identity), unless using PKCS#11 for the private key")
+	}
+	if len(*keystorePasses) > max(len(*keystorePaths), 1) {
+		return errors.New("more --storepass values than --keystore paths")
+	}
+	return nil
+}
+
 // validateStatusAddress enforces the supported shapes of --status: TLS may
 // only be served on TCP, so the http:// and https:// scheme prefixes are
 // rejected for unix/systemd/launchd listeners (which always serve plain HTTP).
@@ -366,19 +398,11 @@ func validateALPN() error {
 	return nil
 }
 
-func validateCertKeyPair() error {
-	if (*keyPath != "" && *certPath == "") || (*certPath != "" && *keyPath == "" && !hasPKCS11()) {
-		return errors.New("--cert/--key must be set together, unless using PKCS11 for private key")
-	}
-	return nil
-}
-
 func validateServerCredentials() error {
 	count := validateCredentials([]bool{
-		*keystorePath != "",
+		hasKeystore(),
 		hasKeychainIdentity(),
-		(*certPath != "" && *keyPath != ""),
-		(*certPath != "" && hasPKCS11()),
+		hasCertKey(),
 		*useWorkloadAPI,
 		*serverAutoACMEFQDN != "",
 	})
@@ -388,7 +412,7 @@ func validateServerCredentials() error {
 	if count > 1 {
 		return errors.New("--keystore, --cert/--key, --auto-acme-cert, and --keychain-identity/issuer flags are mutually exclusive")
 	}
-	return validateCertKeyPair()
+	return validateIdentityFlags()
 }
 
 func validateServerAccessControl(hasAccessFlags, hasPinFlag, hasOPAFlags bool) error {
@@ -532,10 +556,9 @@ func validateClientCredentials() error {
 	// may be combined with --use-workload-api for server verification only.
 	disableAuthCounts := *clientDisableAuth && !*useWorkloadAPI
 	count := validateCredentials([]bool{
-		*keystorePath != "",
+		hasKeystore(),
 		hasKeychainIdentity(),
-		(*certPath != "" && *keyPath != ""),
-		(*certPath != "" && hasPKCS11()),
+		hasCertKey(),
 		*useWorkloadAPI,
 		disableAuthCounts,
 	})
@@ -545,7 +568,7 @@ func validateClientCredentials() error {
 	if count > 1 {
 		return errors.New("--keystore, --cert/--key, --keychain-identity/issuer, --use-workload-api and --disable-authentication flags are mutually exclusive")
 	}
-	return validateCertKeyPair()
+	return validateIdentityFlags()
 }
 
 func validateClientListen() error {
@@ -1407,7 +1430,7 @@ func getTLSConfigSource(disableAuth bool) (certloader.TLSConfigSource, error) {
 		return source, nil
 	}
 
-	cert, err := buildCertificate(*keystorePath, *certPath, *keyPath, *keystorePass, *caBundlePath, logger)
+	cert, err := buildCertificate(*keystorePaths, *certPaths, *keyPaths, *keystorePasses, *caBundlePath, logger)
 	if err != nil {
 		return nil, fmt.Errorf("unable to load certificates: %w", err)
 	}
