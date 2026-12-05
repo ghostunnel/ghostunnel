@@ -115,8 +115,32 @@ Ghostunnel exports the following base metrics:
 | `conn.handshake` | Timer | TLS handshake duration (server mode only) |
 | `conn.lifetime` | Timer | Total connection lifetime |
 {{% since "v1.12.0" %}}| `conn.error` | Counter | I/O errors during data transfer (counted per direction, so one connection can add up to two) |{{% /since %}}
+{{% since "v1.13.0" %}}| `conn.key_exchange` | Counter, by `group` | Connections by key exchange group, for example `X25519MLKEM768`, `X25519` or `CurveP256` |
+| `conn.peer_key_algorithm` | Counter, by `algorithm` | Connections by the key algorithm of the peer's certificate: `RSA`, `ECDSA`, `Ed25519`, `ML-DSA-44`, `ML-DSA-65` or `ML-DSA-87`. `none` if the peer sent no certificate. |{{% /since %}}
 
 All durations are in nanoseconds.
+
+{{% since "v1.13.0" %}}
+`conn.key_exchange` and `conn.peer_key_algorithm` are counted once per proxied
+connection, in both modes. They describe the TLS side of the connection: the
+accepted connection in server mode, the connection to the target in client
+mode. A label value only shows up after it has been seen once.
+
+On the Prometheus endpoint, these are counters with a label:
+
+```
+ghostunnel_conn_key_exchange{group="X25519MLKEM768"} 1520
+ghostunnel_conn_peer_key_algorithm{algorithm="ML-DSA-65"} 1203
+```
+
+In JSON and Graphite output, the label value is added to the name, for
+example `ghostunnel.conn.key_exchange.X25519MLKEM768` and
+`ghostunnel.conn.peer_key_algorithm.ML-DSA-65`.
+
+Use them to see how much traffic is already post-quantum before you turn on
+`--require-pq-kex` or `--require-pq-auth`. See
+[Post-Quantum Cryptography]({{< ref "post-quantum.md" >}}).
+{{% /since %}}
 
 {{% since "v1.12.0" %}}
 `conn.handshake` covers resumed handshakes as well as full ones. A resumed

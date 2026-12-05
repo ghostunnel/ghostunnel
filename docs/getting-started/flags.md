@@ -19,10 +19,10 @@ supported file formats and chain ordering.
 
 | Flag | Description |
 |------|-------------|
-| `--keystore PATH` | Path to keystore (combined PEM with cert/key, PKCS#12 keystore, or JCEKS keystore). |
-| `--cert PATH` | Path to certificate (PEM with certificate chain). |
-| `--key PATH` | Path to certificate private key (PEM with private key). |
-| `--storepass PASS` | Password for keystore (PKCS#12 or JCEKS; optional for PKCS#12). |
+| `--keystore PATH` | Path to keystore (combined PEM with cert/key, PKCS#12 keystore, or JCEKS keystore). {{% since "v1.13.0" %}}Repeat to serve several identities, in order of preference. See [Multiple Certificates]({{< ref "formats.md#multiple-certificates" >}}).{{% /since %}} |
+| `--cert PATH` | Path to certificate (PEM with certificate chain). {{% since "v1.13.0" %}}Repeat together with `--key` to serve several identities, in order of preference.{{% /since %}} |
+| `--key PATH` | Path to certificate private key (PEM with private key). {{% since "v1.13.0" %}}Repeat once per `--cert`, in the same order.{{% /since %}} |
+| `--storepass PASS` | Password for keystore (PKCS#12 or JCEKS; optional for PKCS#12). {{% since "v1.13.0" %}}With several keystores, repeat in the same order as `--keystore`. Keystores at the end of the list without a password need no `--storepass`. In the `KEYSTORE_PASS` environment variable, put one password per line.{{% /since %}} |
 | `--cacert CACERT` | Path to CA bundle file (PEM/X509). Uses system trust store by default. |
 | `--use-workload-api` | Certificate and root CAs are retrieved via the SPIFFE Workload API. See [SPIFFE]({{< ref "spiffe-workload-api.md" >}}). |
 | `--use-workload-api-addr ADDR` | Retrieve certificates and root CAs via the SPIFFE Workload API at the specified address (implies `--use-workload-api`). See [SPIFFE]({{< ref "spiffe-workload-api.md" >}}). |
@@ -33,6 +33,9 @@ supported file formats and chain ordering.
 | Flag | Description |
 |------|-------------|
 | `--alpn PROTOS` | Set of protocols to negotiate via [ALPN](https://datatracker.ietf.org/doc/html/rfc7301), comma-separated, in order of preference (e.g. `h2,http/1.1`). Unset by default, which disables ALPN. See [Security]({{< ref "general.md#alpn" >}}) for negotiation behavior and caveats. |
+| `--min-tls-version VERSION` | {{% since "v1.13.0" %}}Minimum TLS version to negotiate (`TLS1.2` or `TLS1.3`). Defaults to `TLS1.2`. See [Security]({{< ref "general.md#minimum-tls-version" >}}).{{% /since %}} |
+| `--require-pq-kex` | {{% since "v1.13.0" %}}Only use post-quantum key exchange (ML-KEM hybrids or pure ML-KEM). Applies to every TLS connection, including the status port and an HTTPS proxy. Implies `--min-tls-version=TLS1.3`. See [Security]({{< ref "post-quantum.md#post-quantum-key-exchange" >}}).{{% /since %}} |
+| `--require-pq-auth` | {{% since "v1.13.0" %}}Require the peer's certificate chain to use only post-quantum (ML-DSA) keys and signatures. Applies on top of the access control flags, to every verified peer, including an HTTPS `--proxy`. Cannot be used with `--disable-authentication` in server mode. See [Access Control Flags]({{< ref "access-flags.md#post-quantum-authentication" >}}).{{% /since %}} |
 
 ### Keychain
 
@@ -276,6 +279,9 @@ Several flags can also be set via environment variables.
 | `PKCS11_MODULE` | `--pkcs11-module` |
 | `PKCS11_TOKEN_LABEL` | `--pkcs11-token-label` |
 | `PKCS11_PIN` | `--pkcs11-pin` |
+
+{{% since "v1.13.0" %}}For the repeatable flags (`--keystore`, `--cert`, `--key`, `--storepass`), the
+environment variable holds one value per line.{{% /since %}}
 
 {{% since "v1.12.0" %}}
 The [proxy TLS flags](#proxy-tls) for an `https://` proxy can also be set

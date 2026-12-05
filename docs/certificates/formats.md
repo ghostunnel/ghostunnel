@@ -55,7 +55,27 @@ itself is not included — the client must already have it.
 ```
 
 The key file must contain a single PEM-encoded private key (RSA, ECDSA,
-or Ed25519).
+Ed25519{{% since "v1.13.0" %}} or ML-DSA{{% /since %}}).
+
+{{% since "v1.13.0" %}}
+### ML-DSA Keys
+
+ML-DSA (FIPS 204) keys and certificates work in every file format:
+`--cert`/`--key`, combined PEM, PKCS#12 and JCEKS. ML-DSA needs TLS 1.3.
+
+An ML-DSA private key has three PKCS#8 encodings:
+
+| Encoding | Written by | Accepted |
+|----------|------------|----------|
+| seed-only | Go, Java's keytool (JDK 27) | Yes |
+| seed and expanded key (`seed-priv`) | OpenSSL 3.5 (default), keytool with `jdk.mldsa.pkcs8.encoding=both` | Yes; the seed is used |
+| expanded key only (`priv`) | keytool from JDK 24 to 26, or with `jdk.mldsa.pkcs8.encoding=expandedkey` | No; create the key again |
+
+So a key from `openssl genpkey -algorithm ML-DSA-65` works as is. Ready-made
+ML-DSA test files in all formats are in `tests/testdata/mldsa/`, and
+`go tool mage test:keys` creates an ML-DSA-65 root, server and client in
+`test-keys/` (files named `*-mldsa-*`).
+{{% /since %}}
 
 ## PEM Keystore (Combined File)
 
@@ -108,6 +128,13 @@ openssl pkcs12 -export \
 
 See the [openssl-pkcs12][openssl-pkcs12] man page for all options.
 
+{{% since "v1.12.0" %}}
+PKCS#12 keystores may hold ML-DSA keys, in the seed-only encoding or in
+OpenSSL's default `seed-priv` encoding (see [ML-DSA Keys](#ml-dsa-keys)). The
+`openssl pkcs12 -export` command above works for ML-DSA keys with OpenSSL 3.5
+or later.
+{{% /since %}}
+
 [openssl-pkcs12]: https://docs.openssl.org/master/man1/openssl-pkcs12/
 
 ## JCEKS
@@ -124,6 +151,12 @@ ghostunnel server \
     --allow-cn client
 ```
 
+{{% since "v1.13.0" %}}
+JCEKS keystores may hold ML-DSA keys (see [ML-DSA Keys](#ml-dsa-keys)). The
+key and store password must be the same, because `--storepass` is used for
+both.
+{{% /since %}}
+
 If you have a JKS keystore, support is limited. You can convert it to PKCS#12  like this:
 
 ```bash
@@ -131,6 +164,42 @@ keytool -importkeystore \
     -srckeystore server.jks -srcstoretype JKS \
     -destkeystore server.p12 -deststoretype PKCS12
 ```
+
+{{% since "v1.13.0" %}}
+## Multiple Certificates
+
+You can serve several certificates, in order of preference, by repeating
+`--keystore`, or `--cert` and `--key`. The flags are matched by position: the
+first `--key` belongs to the first `--cert`, and the first `--storepass` to the
+first `--keystore`. Keystores at the end of the list that have no password
+need no `--storepass`.
+
+For each handshake, Ghostunnel offers the first certificate the peer can use,
+judged the same way Go's `crypto/tls` picks from a list of certificates: by
+the peer's signature algorithms and TLS versions, for a server certificate
+also the server name the client asked for, and for a client certificate also
+the CAs the server lists in its certificate request. If the peer can use none
+of them, the first one is sent.
+
+The main use is a post-quantum migration: list an ML-DSA certificate first and
+a classical one after it. Peers that support ML-DSA get the post-quantum
+certificate, and older peers keep working.
+
+```bash
+ghostunnel server \
+    --cert server-mldsa.pem --key server-mldsa-key.pem \
+    --cert server-ecdsa.pem --key server-ecdsa-key.pem \
+    --listen localhost:8443 \
+    --target localhost:8080 \
+    --cacert cacert.pem \
+    --allow-cn client
+```
+
+All certificates share the trust store from `--cacert` and are reloaded
+together. Client mode works the same way. Only file-based identities can be
+listed: a PKCS#11 token or a keychain identity is always a single certificate,
+and `--use-workload-api` and `--auto-acme-cert` manage their own.
+{{% /since %}}
 
 ## CA Bundle
 

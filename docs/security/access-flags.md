@@ -90,6 +90,25 @@ For more information, see the Open Policy Agent section below.
 Disable client authentication entirely, no client certificate is required.
 Anyone can connect. Mutually exclusive with other access control flags.
 
+{{% since "v1.13.0" %}}
+## Post-Quantum Authentication
+
+The `--require-pq-auth` flag requires the peer's verified certificate chain to
+use ML-DSA keys and signatures throughout. It works in both modes and applies
+on top of the access control flags above: a peer with a classical key or
+signature anywhere in its chain is rejected, even if its certificate matches
+an `--allow-*` or `--verify-*` flag. With SPKI pins, the pinned leaf must have
+an ML-DSA key. In server mode the flag cannot be combined with
+`--disable-authentication`.
+
+```bash
+ghostunnel server [...] --cacert roots.pem --allow-ou backend --require-pq-auth
+```
+
+See [Post-Quantum Cryptography]({{< ref "post-quantum.md" >}})
+for details.
+{{% /since %}}
+
 ### Passing Client Identity to Backends
 
 Ghostunnel verifies client certificates before forwarding connections, but

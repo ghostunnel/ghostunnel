@@ -26,6 +26,10 @@ connections are not affected.
 A reload re-reads from disk:
 
 * The certificate and private key (`--keystore` or `--cert`/`--key`).
+  {{% since "v1.13.0" %}}With several identities, all are reloaded. If one
+  fails to load, the others are still reloaded, and the error says which one
+  failed (by position). See
+  [Multiple Certificates]({{< ref "formats.md#multiple-certificates" >}}).{{% /since %}}
 * The CA bundle (`--cacert`).
 * OPA policy bundles (`--allow-policy` / `--verify-policy`), if configured.
   See [Access Control Flags]({{< ref "access-flags.md" >}}).

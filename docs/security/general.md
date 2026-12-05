@@ -12,6 +12,23 @@ Ghostunnel enforces a minimum TLS version of TLS 1.2, and TLS 1.3 is supported
 and will be negotiated when both sides support it. Earlier versions of TLS are
 not supported.
 
+{{% since "v1.13.0" %}}
+### Minimum TLS Version
+
+The `--min-tls-version` flag sets the lowest TLS version Ghostunnel accepts.
+Set it to `TLS1.3` to refuse TLS 1.2 peers. Post-quantum key exchange and
+post-quantum certificates both need TLS 1.3, so this is a good first step for
+a deployment that plans to use either. `--require-pq-kex` sets it for you.
+
+The minimum applies to every TLS connection Ghostunnel makes or accepts: the
+tunnel, the status port (`--status`), an HTTPS `--proxy` and the
+`--metrics-url` receiver.
+
+```bash
+ghostunnel server --min-tls-version=TLS1.3 ...
+```
+{{% /since %}}
+
 ### Cipher Suites
 
 In TLS 1.3, cipher suite selection is handled by Go's [`crypto/tls`][crypto-tls]
@@ -19,28 +36,11 @@ and cannot be configured by the application. For TLS 1.2, the configured cipher
 suites all use authenticated encryption (AEAD). Older CBC-mode ciphers are not
 enabled.
 
-### Post-Quantum Key Exchange
+### Post-Quantum Cryptography
 
-Since Go 1.24 and Ghostunnel v1.11.0, TLS handshakes negotiate the hybrid
-post-quantum key exchange X25519MLKEM768 when both peers support it.
-Ghostunnel inherits this behavior from Go's [`crypto/tls`][crypto-tls]
-defaults; no configuration is required to enable it. To disable hybrid PQ key
-exchange, set the environment variable `GODEBUG=tlsmlkem=0`. See Go's
-[`CurvePreferences`][curve-prefs] documentation for the authoritative list of
-currently-supported key exchanges and the `GODEBUG` knobs that control them.
-
-### Post-Quantum Certificates
-
-Go 1.27 [added support][go127-mldsa] for the post-quantum signature scheme
-ML-DSA (FIPS 204) to `crypto/x509` and `crypto/tls`. Ghostunnel builds using
-Go 1.27 or later inherit this: certificates and private keys using ML-DSA can
-be loaded from PEM files and used in TLS 1.3 handshakes, and peers presenting
-ML-DSA certificates can be verified, with no extra configuration.
-
-*Available since v1.12.0:* ML-DSA keys are also supported in PKCS#12
-keystores, including private keys in the seed-and-expanded-key format that
-OpenSSL writes by default, and in X509-SVIDs and trust bundles obtained from
-the SPIFFE Workload API.
+Ghostunnel negotiates hybrid post-quantum key exchange by default and supports
+post-quantum (ML-DSA) certificates. See
+[Post-Quantum Cryptography]({{< ref "post-quantum.md" >}}).
 
 ### ALPN
 
@@ -177,7 +177,5 @@ libraries that may require access to arbitrary files and sockets.
 
 [crypto-tls]: https://pkg.go.dev/crypto/tls
 [rfc7301]: https://datatracker.ietf.org/doc/html/rfc7301
-[curve-prefs]: https://pkg.go.dev/crypto/tls#Config.CurvePreferences
-[go127-mldsa]: https://go.dev/doc/go1.27#crypto_mldsa
 [landlock]: https://docs.kernel.org/userspace-api/landlock.html
 [tn3165]: https://developer.apple.com/documentation/technotes/tn3165-packet-filter-is-not-api
