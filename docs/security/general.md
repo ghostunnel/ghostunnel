@@ -35,16 +35,10 @@ classical client that sends only an X25519 key share therefore still gets
 X25519, even if it also supports P-384. Ghostunnel accepts RSA, ECDSA, Ed25519 and
 ML-DSA certificates.
 
-P-384 and P-521 rank ahead of X25519 and P-256 since Go 1.27.5
-([Go issue 83641][go-83641]). In December 2026 the NSA [advised][nsa-advisory]
-an immediate transition to post-quantum cryptography and, where classical
-algorithms remain, P-384 or P-521 rather than 256-bit elliptic curves, with
-P-384 or RSA 3072 as the minimum for roots. [Chrome][chrome-p256]
-intends to stop trusting P-256 CA keys on March 15, 2027.
-[Mozilla][mozilla-pq] recommends X25519MLKEM768 for key exchange, or P-384
-where that is not available, and [Let's Encrypt][le-algorithms] recommends
-P-384 for ECDSA certificates. Go moved the 256-bit curves down and added
-policy settings that exclude them entirely ([Go issue 83640][go-83640]):
+P-384 and P-521 rank ahead of X25519 and P-256 since Go 1.27.5, which moved
+the 256-bit curves down as a precaution ([Go issue 83641][go-83641]). Go also
+added policy settings that exclude them entirely
+([Go issue 83640][go-83640]):
 
 | Setting | Effect |
 |---------|--------|
@@ -200,14 +194,10 @@ your deployment. This is not recommended. Landlock is also automatically
 disabled when PKCS#11 is in use, since PKCS#11 modules are opaque shared
 libraries that may require access to arbitrary files and sockets.
 
-[chrome-p256]: https://blog.google/security/keeping-https-connections-safe-in-chrome/
 [crypto-tls]: https://pkg.go.dev/crypto/tls
 [go-83640]: https://go.dev/issue/83640
 [go-83641]: https://go.dev/issue/83641
 [godebug-128]: https://go.dev/doc/godebug#go-128
-[le-algorithms]: https://letsencrypt.org/2026/12/03/crypto-algorithms
-[mozilla-pq]: https://blog.mozilla.org/en/mozilla/post-quantum-transition/
-[nsa-advisory]: https://www.nsa.gov/Press-Room/Press-Releases-Statements/Press-Release-View/Article/4662430/nsa-advises-immediate-transition-to-post-quantum-cryptography-to-protect-nation/
 [rfc7301]: https://datatracker.ietf.org/doc/html/rfc7301
 [landlock]: https://docs.kernel.org/userspace-api/landlock.html
 [tn3165]: https://developer.apple.com/documentation/technotes/tn3165-packet-filter-is-not-api

@@ -136,7 +136,7 @@ the log as handshake errors that name the setting, not as `unauthorized` access 
 | SPIFFE Workload API (`--use-workload-api`) | Yes, if the SPIFFE server issues ML-DSA SVIDs |
 | HTTPS proxy client certificate (`--proxy-cert`/`--proxy-keystore`) | Yes, same as above |
 | PKCS#11 (`--pkcs11-module`) | No. The signer only supports RSA and ECDSA keys. |
-| Keychain (`--keychain-identity`) | Not yet. Depends on ML-DSA support in the macOS and Windows keychain APIs. |
+| Keychain (`--keychain-identity`) | No. The macOS and Windows signers only support RSA and ECDSA keys. |
 | ACME (`--auto-acme-cert`) | No. The ACME library only creates classical keys; Ghostunnel requests ECDSA P-384. |
 
 Go's TLS stack does not support SLH-DSA or composite certificates. The
