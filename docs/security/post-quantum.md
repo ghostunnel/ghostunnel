@@ -119,7 +119,7 @@ the log as handshake errors that name the setting, not as `unauthorized` access 
 |--------------------|----------------|
 | PEM `--cert`/`--key`, combined PEM `--keystore` | Yes, with the private key in the [seed-only encoding]({{< ref "formats.md#ml-dsa-keys" >}}) |
 | PKCS#12 `--keystore` | Yes |
-| JCEKS `--keystore` | No |
+| JCEKS `--keystore` | Yes, with the private key in the [seed-only encoding]({{< ref "formats.md#ml-dsa-keys" >}}) |
 | SPIFFE Workload API (`--use-workload-api`) | Yes, if the SPIFFE server issues ML-DSA SVIDs |
 | HTTPS proxy client certificate (`--proxy-cert`/`--proxy-keystore`) | Yes, same as above |
 | PKCS#11 (`--pkcs11-module`) | No. The signer only supports RSA and ECDSA keys. |

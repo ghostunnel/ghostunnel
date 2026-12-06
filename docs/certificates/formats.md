@@ -60,14 +60,14 @@ Ed25519{{% since "v1.12.0" %}} or ML-DSA{{% /since %}}).
 {{% since "v1.12.0" %}}
 ### ML-DSA Keys
 
-ML-DSA (FIPS 204) keys and certificates work with `--cert`/`--key`, combined
-PEM and PKCS#12 keystores, in builds with Go 1.27 or later. ML-DSA needs
-TLS 1.3. JCEKS keystores cannot hold ML-DSA keys.
+ML-DSA (FIPS 204) keys and certificates work in every file format:
+`--cert`/`--key`, combined PEM, PKCS#12 and JCEKS, in builds with Go 1.27 or
+later. ML-DSA needs TLS 1.3.
 
 An ML-DSA private key has three PKCS#8 encodings:
 
-| Encoding | Written by | PEM | PKCS#12 |
-|----------|------------|-----|---------|
+| Encoding | Written by | PEM, JCEKS | PKCS#12 |
+|----------|------------|------------|---------|
 | seed-only | Go, OpenSSL with `ml-dsa.output_formats=seed-only` | Yes | Yes |
 | seed and expanded key (`seed-priv`) | OpenSSL 3.5 (default) | No | Yes; the seed is used |
 | expanded key only (`priv-only`) | OpenSSL without a retained seed | No | No |
