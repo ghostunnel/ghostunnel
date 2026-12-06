@@ -4,9 +4,9 @@
 Full post-quantum tunnel: a ghostunnel client and a ghostunnel server where
 every part of the handshake is post-quantum.
 
-* Key exchange: ML-KEM only (--require-pq-kex on both sides).
+* Key exchange: ML-KEM only (GODEBUG=tlskex=pq on both sides).
 * Authentication: ML-DSA-65 identities on both sides, issued by an ML-DSA-65
-  root, with --require-pq-auth on both sides.
+  root, with GODEBUG=tlsauth=pq on both sides.
 * Key storage: the server's identity is in a JCEKS keystore and the client's
   in a PKCS#12 keystore.
 
@@ -14,14 +14,15 @@ The tunnel must work under these restrictions. The server trusts a classical
 root too, as during a migration, and must still refuse a client with a
 classical certificate, and a client with an ML-DSA certificate that only
 offers classical key exchange.
-Requires OpenSSL 3.5+ in Python.
+Requires OpenSSL 3.5+ in Python and a ghostunnel built with Go 1.27.5+, which
+added the GODEBUG settings.
 """
 
-from common import LOCALHOST, RootCert, SocketPair, TcpClient, TcpServer, assert_connection_rejected, check_mldsa_support, copy_mldsa_fixtures, get_free_port, print_ok, run_ghostunnel, terminate, LISTEN_PORT, STATUS_PORT, TARGET_PORT
+from common import LOCALHOST, RootCert, SocketPair, TcpClient, TcpServer, assert_connection_rejected, check_mldsa_support, check_tls_policy_support, copy_mldsa_fixtures, get_free_port, print_ok, run_ghostunnel, terminate, LISTEN_PORT, STATUS_PORT, TARGET_PORT
 import os
 
 PASSWORD = 'changeit'
-PQ_ONLY = ['--require-pq-kex', '--require-pq-auth']
+PQ_ONLY = {'GODEBUG': 'tlskex=pq,tlsauth=pq'}
 
 SERVER_LISTEN_PORT = get_free_port()
 SERVER_STATUS_PORT = get_free_port()
@@ -32,6 +33,7 @@ server = None
 client = None
 other = None
 try:
+    check_tls_policy_support()
     check_mldsa_support()
 
     copy_mldsa_fixtures()
@@ -52,7 +54,8 @@ try:
                              '--cacert=roots.crt',
                              '--allow-ou=pqclient',
                              '--allow-ou=legacy',
-                             '--status={0}:{1}'.format(LOCALHOST, SERVER_STATUS_PORT)] + PQ_ONLY)
+                             '--status={0}:{1}'.format(LOCALHOST, SERVER_STATUS_PORT)],
+                            extra_env=PQ_ONLY)
 
     client = run_ghostunnel(['client',
                              '--listen={0}:{1}'.format(LOCALHOST, LISTEN_PORT),
@@ -60,7 +63,8 @@ try:
                              '--keystore=pqclient.p12',
                              '--storepass=' + PASSWORD,
                              '--cacert=pqroot.crt',
-                             '--status={0}:{1}'.format(LOCALHOST, STATUS_PORT)] + PQ_ONLY)
+                             '--status={0}:{1}'.format(LOCALHOST, STATUS_PORT)],
+                            extra_env=PQ_ONLY)
     TcpClient(SERVER_STATUS_PORT).connect(20)
 
     pair = SocketPair(TcpClient(LISTEN_PORT), TcpServer(TARGET_PORT))

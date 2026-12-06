@@ -13,6 +13,7 @@ import socket
 import ssl
 import os
 import platform
+import re
 import signal
 import struct
 import tarfile
@@ -198,14 +199,40 @@ def assert_not_zero(ghostunnel):
             'ghostunnel terminated with zero, but expected otherwise')
     print_ok("OK (terminated)")
 
+def ghostunnel_go_version():
+    """Return the Go version the ghostunnel binary under test was built with,
+    as a tuple such as (1, 27, 5), taken from its --version output."""
+    env = os.environ.copy()
+    env["GOCOVERDIR"] = coverage_pod_dir()
+    out = subprocess.run([_GHOSTUNNEL_BINARY, '--version'], env=env, check=True,
+                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT).stdout.decode()
+    m = re.search(r'built with (?:devel )?go(\d+)\.(\d+)(?:\.(\d+))?', out)
+    if not m:
+        raise Exception('unable to find the Go version in: ' + out)
+    return tuple(int(g or 0) for g in m.groups())
+
+
+def check_tls_policy_support():
+    """Fail the test unless ghostunnel was built with Go 1.27.5 or later, which
+    added the tlskex and tlsauth GODEBUG settings. Go ignores GODEBUG settings
+    it does not know, so on an older build the policies would silently not
+    apply. This is a failure, not a skip: the tests exist to enforce that the
+    toolchain is new enough for the policies to work."""
+    version = ghostunnel_go_version()
+    if version < (1, 27, 5):
+        print("FAIL: ghostunnel is built with Go {0}, the tlskex and tlsauth GODEBUG settings need Go 1.27.5+".format(
+            '.'.join(str(v) for v in version)), file=sys.stderr)
+        sys.exit(1)
+
+
 def run_mldsa_peer(mode, listen_port, target_port):
     """Run a second ghostunnel with the ML-DSA fixture identity (see
     copy_mldsa_fixtures) as the TLS peer of the ghostunnel under test, and
     wait for it to start. In 'client' mode it listens for plain TCP on
     listen_port and connects to target_port as pqclient, expecting pqserver.
     In 'server' mode it listens for TLS on listen_port as pqserver, expects
-    pqclient, and forwards to target_port. Either way it requires an ML-DSA
-    chain from the other side.
+    pqclient, and forwards to target_port. Either way it trusts only the
+    ML-DSA root, so the other side has to present a chain under it.
 
     Python's ssl module cannot play this part: Go does not list ML-DSA in
     the signature_algorithms_cert extension (https://go.dev/issue/82536),
@@ -221,7 +248,6 @@ def run_mldsa_peer(mode, listen_port, target_port):
                            '--cert={0}.crt'.format(name),
                            '--key={0}.key'.format(name),
                            '--cacert=pqroot.crt',
-                           '--require-pq-auth',
                            access,
                            '--status={0}:{1}'.format(LOCALHOST, status_port)])
     TcpClient(status_port).connect(20)

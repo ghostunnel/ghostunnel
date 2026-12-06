@@ -25,7 +25,6 @@ import (
 	"strings"
 
 	"github.com/ghostunnel/ghostunnel/certloader"
-	"github.com/ghostunnel/ghostunnel/internal/tlsinfo"
 )
 
 // Unsafe cipher suites available for compatibility reasons. To unlock these
@@ -241,10 +240,6 @@ type tlsOptions struct {
 	// values; empty leaves the default (TLS 1.2 minimum, no explicit maximum).
 	minVersion string
 	maxVersion string
-	// requirePQKeyExchange restricts key exchange to tlsinfo.PostQuantumKeyExchanges
-	// and, since none of those exist in TLS 1.2, raises the minimum version to
-	// TLS 1.3.
-	requirePQKeyExchange bool
 	// alpn is the --alpn spec; empty disables ALPN.
 	alpn string
 }
@@ -258,7 +253,6 @@ func tlsOptionsFromFlags() tlsOptions {
 		allowUnsafeCipherSuites: *allowUnsafeCipherSuites,
 		minVersion:              *minTLSVersion,
 		maxVersion:              *maxTLSVersion,
-		requirePQKeyExchange:    *requirePQKeyExchange,
 		alpn:                    *alpn,
 	}
 }
@@ -267,10 +261,9 @@ func tlsOptionsFromFlags() tlsOptions {
 // target: the status port, which always serves HTTPS (a tunnel configured for,
 // say, --alpn=postgresql would otherwise lock out monitoring clients), and the
 // HTTPS proxy, with which --alpn is not negotiated because it applies to the
-// target inside the tunnel. Everything else, --min-tls-version and
-// --require-pq-kex included, applies to these peers as it does to the tunnel:
-// a requirement is a requirement for every TLS connection Ghostunnel makes or
-// accepts.
+// target inside the tunnel. Everything else, --min-tls-version included,
+// applies to these peers as it does to the tunnel: a requirement is a
+// requirement for every TLS connection Ghostunnel makes or accepts.
 func (o tlsOptions) withoutALPN() tlsOptions {
 	o.alpn = ""
 	return o
@@ -279,11 +272,8 @@ func (o tlsOptions) withoutALPN() tlsOptions {
 // resolveTLSVersions turns the --min-tls-version/--max-tls-version flags into
 // crypto/tls version constants. An empty minimum means TLS 1.2 and an empty
 // maximum means "no explicit maximum" (returned as zero, which crypto/tls
-// treats as its own default). Post-quantum-only key exchange (requirePQ, from
-// --require-pq-kex) raises
-// the minimum to TLS 1.3, because TLS 1.2 has no post-quantum key exchange at
-// all. A maximum below the resulting minimum is rejected.
-func resolveTLSVersions(minVersion, maxVersion string, requirePQ bool) (uint16, uint16, error) {
+// treats as its own default). A maximum below the minimum is rejected.
+func resolveTLSVersions(minVersion, maxVersion string) (uint16, uint16, error) {
 	minVer := uint16(tls.VersionTLS12)
 	if minVersion != "" {
 		v, err := parseTLSVersion(minVersion)
@@ -291,9 +281,6 @@ func resolveTLSVersions(minVersion, maxVersion string, requirePQ bool) (uint16, 
 			return 0, 0, fmt.Errorf("invalid min TLS version: %w", err)
 		}
 		minVer = v
-	}
-	if requirePQ {
-		minVer = max(minVer, tls.VersionTLS13)
 	}
 
 	var maxVer uint16
@@ -322,26 +309,19 @@ func buildConfig(opts tlsOptions) (*tls.Config, error) {
 		return nil, err
 	}
 
-	// nil leaves the crypto/tls defaults, which prefer the ML-KEM hybrids
-	// but fall back to classical groups.
-	var groups []tls.CurveID
-	if opts.requirePQKeyExchange {
-		groups = tlsinfo.PostQuantumKeyExchanges
-	}
-
-	minVer, maxVer, err := resolveTLSVersions(opts.minVersion, opts.maxVersion, opts.requirePQKeyExchange)
+	minVer, maxVer, err := resolveTLSVersions(opts.minVersion, opts.maxVersion)
 	if err != nil {
 		return nil, err
 	}
 
+	// CurvePreferences is left nil: the crypto/tls defaults prefer the ML-KEM
+	// hybrids and fall back to classical groups. The GODEBUG settings tlskex
+	// and tlsauth (Go 1.27.5) restrict the key exchanges and certificates
+	// process-wide, see docs/security/post-quantum.md.
 	config := &tls.Config{
 		MinVersion:   minVer,
 		MaxVersion:   maxVer,
 		CipherSuites: suites,
-		// nil keeps the crypto/tls defaults. crypto/tls ignores the order of
-		// this list and applies its own preference order, which puts the
-		// hybrids first.
-		CurvePreferences: groups,
 	}
 
 	protos, err := parseALPN(opts.alpn)

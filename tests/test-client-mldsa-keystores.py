@@ -5,12 +5,13 @@ Tests that ghostunnel client mode presents an ML-DSA-65 client certificate
 from every format that supports ML-DSA: --cert/--key, a combined PEM
 keystore, PKCS#12 and JCEKS, with the key in the seed-only encoding and in
 OpenSSL's default "seed-priv" encoding (the same as keytool's "both"
-encoding). The client requires a post-quantum server chain, so each run also
-checks ML-DSA server authentication. The server is a second
-ghostunnel, see run_mldsa_peer.
+encoding). The client trusts only the ML-DSA root, so each run also
+exercises ML-DSA server authentication, and the peer key algorithm metric
+confirms it. The server is a second ghostunnel, see run_mldsa_peer.
 """
 
-from common import LOCALHOST, SocketPair, TcpClient, TcpServer, copy_mldsa_fixtures, get_free_port, print_ok, run_ghostunnel, run_mldsa_peer, terminate, LISTEN_PORT, STATUS_PORT, TARGET_PORT
+from common import LOCALHOST, SocketPair, TcpClient, TcpServer, copy_mldsa_fixtures, get_free_port, print_ok, run_ghostunnel, run_mldsa_peer, terminate, wait_for_metric, LISTEN_PORT, STATUS_PORT, TARGET_PORT
+import ssl
 
 PEER_PORT = get_free_port()
 PASSWORD = 'changeit'
@@ -33,7 +34,6 @@ def check_format(fmt):
                                      '--listen={0}:{1}'.format(LOCALHOST, LISTEN_PORT),
                                      '--target={0}:{1}'.format(LOCALHOST, PEER_PORT),
                                      '--cacert=pqroot.crt',
-                                     '--require-pq-auth',
                                      '--status={0}:{1}'.format(LOCALHOST, STATUS_PORT)]
                                     + FORMATS[fmt])
 
@@ -41,6 +41,10 @@ def check_format(fmt):
         pair.validate_can_send_from_client("hello", "{0}: client -> server".format(fmt))
         pair.validate_can_send_from_server("world", "{0}: server -> client".format(fmt))
         pair.validate_closing_client_closes_server("{0}: client close -> server close".format(fmt))
+        if ssl.OPENSSL_VERSION_INFO[:2] >= (3, 5):
+            # the status port serves the ML-DSA certificate, which Python
+            # can only verify with OpenSSL 3.5+
+            wait_for_metric('ghostunnel.conn.peer_key_algorithm.ML-DSA-65', lambda v: v >= 1)
         print_ok("{0}: ML-DSA-65 client identity, ML-DSA-65 server accepted".format(fmt))
     finally:
         terminate(ghostunnel)

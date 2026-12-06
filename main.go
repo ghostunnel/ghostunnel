@@ -135,9 +135,7 @@ var (
 	useWorkloadAPITimeout = app.Flag("use-workload-api-timeout", "Timeout for the initial certificate fetch from the SPIFFE Workload API at startup (set to 0 to wait indefinitely)").Default("10m").Duration()
 	alpn                  = app.Flag("alpn", "Set of protocols to negotiate via ALPN, comma-separated, in order of preference (e.g. h2,http/1.1).").PlaceHolder("PROTOS").String()
 
-	minTLSVersion        = app.Flag("min-tls-version", "Minimum TLS version to negotiate (TLS1.2, TLS1.3). Defaults to TLS1.2.").PlaceHolder("VERSION").String()
-	requirePQKeyExchange = app.Flag("require-pq-kex", "Only negotiate post-quantum (ML-KEM hybrid or pure ML-KEM) key exchange, on every TLS connection including the status port and HTTPS proxy. Implies a minimum TLS version of TLS1.3.").Default("false").Bool()
-	requirePQAuth        = app.Flag("require-pq-auth", "Require the peer's certificate chain to use post-quantum (ML-DSA) keys and signatures only, for every verified peer including an HTTPS proxy. Applies in addition to the access control flags.").Default("false").Bool()
+	minTLSVersion = app.Flag("min-tls-version", "Minimum TLS version to negotiate (TLS1.2, TLS1.3). Defaults to TLS1.2.").PlaceHolder("VERSION").String()
 
 	// Deprecated cipher suite flags
 	enabledCipherSuites     = app.Flag("cipher-suites", "Set of cipher suites to enable, comma-separated, in order of preference (AES, CHACHA).").Hidden().Default("AES,CHACHA").String()
@@ -337,12 +335,11 @@ func validateIdentityFlags() error {
 	return nil
 }
 
-// validateTLSVersions rejects malformed or contradictory --min-tls-version,
-// --max-tls-version and --require-pq-kex combinations at
-// flag-parse time. See resolveTLSVersions for the
-// rules.
+// validateTLSVersions rejects malformed or contradictory --min-tls-version
+// and --max-tls-version combinations at flag-parse time. See
+// resolveTLSVersions for the rules.
 func validateTLSVersions() error {
-	_, _, err := resolveTLSVersions(*minTLSVersion, *maxTLSVersion, *requirePQKeyExchange)
+	_, _, err := resolveTLSVersions(*minTLSVersion, *maxTLSVersion)
 	return err
 }
 
@@ -426,17 +423,6 @@ func validateServerCredentials() error {
 		return errors.New("--keystore, --cert/--key, --auto-acme-cert, and --keychain-identity/issuer flags are mutually exclusive")
 	}
 	return validateIdentityFlags()
-}
-
-// validateServerPostQuantum rejects --require-pq-auth together with
-// --disable-authentication in server mode: without a client certificate there
-// is nothing the requirement could apply to, so accepting the combination
-// would give a false sense of enforcement.
-func validateServerPostQuantum() error {
-	if *requirePQAuth && *serverDisableAuth {
-		return errors.New("--require-pq-auth requires client authentication and is incompatible with --disable-authentication")
-	}
-	return nil
 }
 
 func validateServerAccessControl(hasAccessFlags, hasPinFlag, hasOPAFlags bool) error {
@@ -546,9 +532,6 @@ func serverValidateFlags() error {
 		return err
 	}
 	if err := validateServerProxyProtocol(); err != nil {
-		return err
-	}
-	if err := validateServerPostQuantum(); err != nil {
 		return err
 	}
 	return validateCipherSuites()
@@ -819,8 +802,8 @@ func redactURL(raw string) (redacted string, ok bool) {
 // --metrics-url. The timeout bounds each POST to a single interval so a hung
 // receiver can't stall the push loop indefinitely (a request that outlives its
 // cycle is already stalling). The receiver is a TLS peer like any other, so
-// the protocol settings (--min-tls-version, --require-pq-kex) apply to it;
-// only --alpn does not, as it describes the tunnel target.
+// the protocol settings (--min-tls-version) apply to it; only --alpn does
+// not, as it describes the tunnel target.
 func newMetricsPostClient(ca *x509.CertPool, timeout time.Duration) (*http.Client, error) {
 	config, err := buildClientConfig(tlsOptionsFromFlags().withoutALPN())
 	if err != nil {
@@ -1040,16 +1023,15 @@ func serverListen(env *Environment, regoPolicy policy.Policy) error {
 	}
 
 	serverACL := auth.ACL{
-		AllowAll:           *serverAllowAll,
-		AllowedCNs:         *serverAllowedCNs,
-		AllowedOUs:         *serverAllowedOUs,
-		AllowedDNSs:        *serverAllowedDNSs,
-		AllowedIPs:         *serverAllowedIPs,
-		AllowOPAQuery:      regoPolicy,
-		AllowedURIs:        allowedURIs,
-		OPAQueryTimeout:    *connectTimeout,
-		AllowedPins:        decodedServerPins,
-		RequirePostQuantum: *requirePQAuth,
+		AllowAll:        *serverAllowAll,
+		AllowedCNs:      *serverAllowedCNs,
+		AllowedOUs:      *serverAllowedOUs,
+		AllowedDNSs:     *serverAllowedDNSs,
+		AllowedIPs:      *serverAllowedIPs,
+		AllowOPAQuery:   regoPolicy,
+		AllowedURIs:     allowedURIs,
+		OPAQueryTimeout: *connectTimeout,
+		AllowedPins:     decodedServerPins,
 	}
 
 	if *serverDisableAuth {
@@ -1237,7 +1219,7 @@ func (env *Environment) serveStatus() error {
 
 	if network == "tcp" && https && env.tlsConfigSource.CanServe() {
 		// The status port serves HTTPS without --alpn; the other TLS settings
-		// (--min-tls-version, --require-pq-kex) apply to it like to the tunnel.
+		// (--min-tls-version) apply to it like to the tunnel.
 		config, err := buildServerConfig(tlsOptionsFromFlags().withoutALPN())
 		if err != nil {
 			listener.Close()
@@ -1319,15 +1301,14 @@ func clientBackendDialer(
 	}
 
 	clientACL := auth.ACL{
-		AllowedCNs:         *clientAllowedCNs,
-		AllowedOUs:         *clientAllowedOUs,
-		AllowedDNSs:        *clientAllowedDNSs,
-		AllowedIPs:         *clientAllowedIPs,
-		AllowedURIs:        allowedURIs,
-		AllowOPAQuery:      regoPolicy,
-		OPAQueryTimeout:    *connectTimeout,
-		AllowedPins:        decodedClientPins,
-		RequirePostQuantum: *requirePQAuth,
+		AllowedCNs:      *clientAllowedCNs,
+		AllowedOUs:      *clientAllowedOUs,
+		AllowedDNSs:     *clientAllowedDNSs,
+		AllowedIPs:      *clientAllowedIPs,
+		AllowedURIs:     allowedURIs,
+		AllowOPAQuery:   regoPolicy,
+		OPAQueryTimeout: *connectTimeout,
+		AllowedPins:     decodedClientPins,
 	}
 
 	if clientACL.PinningEnabled() {
@@ -1378,20 +1359,14 @@ func clientProxyDialer(proxyURL *url.URL) (netproxy.ContextDialer, certloader.TL
 	case "https":
 		// --alpn describes the target, not the proxy: it is negotiated inside
 		// the tunnel. Everything else applies to the proxy as to any TLS peer:
-		// the protocol settings (--min-tls-version, --require-pq-kex) and
-		// --require-pq-auth, on top of the hostname verification against the
-		// proxy CA bundle that crypto/tls performs itself.
+		// the protocol settings (--min-tls-version), on top of the hostname
+		// verification against the proxy CA bundle that crypto/tls performs
+		// itself.
 		config, err := buildClientConfig(tlsOptionsFromFlags().withoutALPN())
 		if err != nil {
 			return nil, nil, fmt.Errorf("unable to build proxy client TLS config: %w", err)
 		}
 		config.ServerName = proxyURL.Hostname()
-		if *requirePQAuth {
-			// An otherwise empty ACL adds only the post-quantum requirement;
-			// the --verify-* flags are checks on the target.
-			proxyACL := auth.ACL{RequirePostQuantum: true}
-			config.VerifyPeerCertificate = proxyACL.VerifyPeerCertificateClient //nolint:gosec // G123: client configs set no ClientSessionCache, so these connections never resume and the check always runs.
-		}
 
 		caBundle := *clientProxyCABundlePath
 		if caBundle == "" {

@@ -1,24 +1,26 @@
 #!/usr/bin/env python3
 
 """
-Tests that --require-pq-auth applies to an HTTPS CONNECT proxy like to any
+Tests that GODEBUG=tlsauth=pq applies to an HTTPS CONNECT proxy like to any
 other verified peer: a proxy with a classical (ECDSA) certificate is refused
 before any CONNECT request reaches it, and a proxy with an ML-DSA certificate
-is accepted. The tunnel target is ML-DSA as well, since the flag applies to it
-too. The ML-DSA proxy and target are ghostunnel servers (see run_mldsa_peer),
-the proxy one in front of a plain fake proxy. Requires OpenSSL 3.5+ in Python.
+is accepted. The tunnel target is ML-DSA as well, since the setting applies to
+it too. The ML-DSA proxy and target are ghostunnel servers (see
+run_mldsa_peer), the proxy one in front of a plain fake proxy.
+Requires OpenSSL 3.5+ in Python and a ghostunnel built with Go 1.27.5+, which
+added the setting.
 """
 
-from common import LOCALHOST, RootCert, STATUS_PORT, SocketPair, TcpClient, TcpServer, check_mldsa_support, copy_mldsa_fixtures, get_free_port, print_ok, run_ghostunnel, run_mldsa_peer, terminate, wait_for_status, LISTEN_PORT, TARGET_PORT
+from common import LOCALHOST, RootCert, STATUS_PORT, SocketPair, TcpClient, TcpServer, check_mldsa_support, check_tls_policy_support, copy_mldsa_fixtures, get_free_port, print_ok, run_ghostunnel, run_mldsa_peer, terminate, wait_for_status, LISTEN_PORT, TARGET_PORT
 from connect_proxy import FAKE_TARGET, FakeConnectProxy
 
+PQ_ONLY = {'GODEBUG': 'tlsauth=pq'}
 BASE_ARGS = ['client',
              '--listen={0}:{1}'.format(LOCALHOST, LISTEN_PORT),
              '--target={0}:{1}'.format(FAKE_TARGET, TARGET_PORT),
              '--cert=pqclient.crt',
              '--key=pqclient.key',
              '--cacert=pqroot.crt',
-             '--require-pq-auth',
              '--connect-timeout=5s',
              '--status={0}:{1}'.format(LOCALHOST, STATUS_PORT)]
 
@@ -31,6 +33,7 @@ target = None
 proxy_tls = None
 proxies = []
 try:
+    check_tls_policy_support()
     # the status port serves the ML-DSA certificate to Python
     check_mldsa_support()
 
@@ -40,13 +43,17 @@ try:
     classical_proxy_root = RootCert('classical_proxy_root')
     classical_proxy_root.create_signed_cert('classical_proxy', san='DNS:localhost,IP:127.0.0.1', p12_password=None)
 
-    # a classical proxy certificate is refused, even though its CA is trusted
+    # A classical proxy certificate is refused, even though its CA is trusted.
+    # Ghostunnel offers only ML-DSA signature algorithms, so the proxy may
+    # abort the handshake itself (OpenSSL has no certificate to send) or Go
+    # may reject the chain; either way the backend is reported as down.
     proxy = FakeConnectProxy(certfile='classical_proxy.crt', keyfile='classical_proxy.key')
     proxies.append(proxy)
     ghostunnel = run_ghostunnel(BASE_ARGS + ['--proxy=' + proxy.url(),
-                                             '--proxy-cacert=classical_proxy_root.crt'])
+                                             '--proxy-cacert=classical_proxy_root.crt'],
+                                extra_env=PQ_ONLY)
     info = wait_for_status(lambda info: info.get('backend_error'))
-    if info['backend_ok'] or 'post-quantum (ML-DSA) key is required' not in info['backend_error']:
+    if info['backend_ok'] or not info['backend_error']:
         raise Exception('expected the classical proxy to be rejected, got: ' + str(info))
     print_ok("classical proxy rejected: " + info['backend_error'])
     try:
@@ -72,7 +79,8 @@ try:
     TcpClient(PROXY_STATUS_PORT).connect(20)
     target = run_mldsa_peer('server', TARGET_PORT, BACKEND_PORT)
     ghostunnel = run_ghostunnel(BASE_ARGS + ['--proxy=https://{0}:{1}'.format(LOCALHOST, PROXY_TLS_PORT),
-                                             '--proxy-cacert=pqroot.crt'])
+                                             '--proxy-cacert=pqroot.crt'],
+                                extra_env=PQ_ONLY)
     pair = SocketPair(TcpClient(LISTEN_PORT), TcpServer(BACKEND_PORT))
     pair.validate_can_send_from_client('hello', 'client -> server')
     pair.validate_can_send_from_server('world', 'server -> client')

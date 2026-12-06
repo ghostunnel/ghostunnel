@@ -93,19 +93,18 @@ Anyone can connect. Mutually exclusive with other access control flags.
 {{% since "v1.13.0" %}}
 ## Post-Quantum Authentication
 
-The `--require-pq-auth` flag requires the peer's verified certificate chain to
-use ML-DSA keys and signatures throughout. It works in both modes and applies
-on top of the access control flags above: a peer with a classical key or
-signature anywhere in its chain is rejected, even if its certificate matches
-an `--allow-*` or `--verify-*` flag. With SPKI pins, the pinned leaf must have
-an ML-DSA key. In server mode the flag cannot be combined with
-`--disable-authentication`.
+Post-quantum authentication is required through Go's `GODEBUG=tlsauth=pq`
+setting, not through a flag. It works in both modes and applies on top of
+the access control flags above: a peer with a classical key anywhere in its
+chain fails the handshake, even if its certificate matches an `--allow-*` or
+`--verify-*` flag. With SPKI pins, the pinned leaf must have an ML-DSA key.
+Ghostunnel's own certificate must be ML-DSA as well.
 
 ```bash
-ghostunnel server [...] --cacert roots.pem --allow-ou backend --require-pq-auth
+GODEBUG=tlsauth=pq ghostunnel server [...] --cert pqserver.pem --key pqserver.key --cacert roots.pem --allow-ou backend
 ```
 
-See [Post-Quantum Cryptography]({{< ref "post-quantum.md" >}})
+See [Post-Quantum Cryptography]({{< ref "post-quantum.md#post-quantum-certificates" >}})
 for details.
 {{% /since %}}
 

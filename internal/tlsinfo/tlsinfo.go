@@ -41,18 +41,6 @@ func KeyAlgorithmName(cert *x509.Certificate) string {
 	return cert.PublicKeyAlgorithm.String()
 }
 
-// PostQuantumKeyExchanges lists the key exchange groups that provide
-// post-quantum security: the ML-KEM hybrids and pure ML-KEM. Hybrids count as
-// post-quantum because their shared secret is derived from both components, so
-// breaking the classical half does not help an attacker who cannot also break
-// ML-KEM. This is the set --require-pq-kex restricts negotiation to.
-var PostQuantumKeyExchanges = []tls.CurveID{
-	tls.X25519MLKEM768,
-	tls.SecP256r1MLKEM768,
-	tls.SecP384r1MLKEM1024,
-	tls.MLKEM1024,
-}
-
 // PeerKeyAlgorithmName names the key algorithm of the peer's leaf certificate,
 // or returns "none" if the peer presented no certificate.
 func PeerKeyAlgorithmName(state *tls.ConnectionState) string {

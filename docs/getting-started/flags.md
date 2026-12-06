@@ -34,8 +34,12 @@ supported file formats and chain ordering.
 |------|-------------|
 | `--alpn PROTOS` | Set of protocols to negotiate via [ALPN](https://datatracker.ietf.org/doc/html/rfc7301), comma-separated, in order of preference (e.g. `h2,http/1.1`). Unset by default, which disables ALPN. See [Security]({{< ref "general.md#alpn" >}}) for negotiation behavior and caveats. |
 | `--min-tls-version VERSION` | {{% since "v1.13.0" %}}Minimum TLS version to negotiate (`TLS1.2` or `TLS1.3`). Defaults to `TLS1.2`. See [Security]({{< ref "general.md#minimum-tls-version" >}}).{{% /since %}} |
-| `--require-pq-kex` | {{% since "v1.13.0" %}}Only use post-quantum key exchange (ML-KEM hybrids or pure ML-KEM). Applies to every TLS connection, including the status port and an HTTPS proxy. Implies `--min-tls-version=TLS1.3`. See [Security]({{< ref "post-quantum.md#post-quantum-key-exchange" >}}).{{% /since %}} |
-| `--require-pq-auth` | {{% since "v1.13.0" %}}Require the peer's certificate chain to use only post-quantum (ML-DSA) keys and signatures. Applies on top of the access control flags, to every verified peer, including an HTTPS `--proxy`. Cannot be used with `--disable-authentication` in server mode. See [Access Control Flags]({{< ref "access-flags.md#post-quantum-authentication" >}}).{{% /since %}} |
+
+{{% since "v1.13.0" %}}
+Post-quantum algorithms are required through Go's `GODEBUG` environment
+variable rather than through flags. See
+[Post-Quantum Cryptography]({{< ref "post-quantum.md" >}}).
+{{% /since %}}
 
 ### Keychain
 

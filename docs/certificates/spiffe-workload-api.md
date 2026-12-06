@@ -48,7 +48,7 @@ such as SPIRE, must support ML-DSA too.
 {{% /since %}}
 
 {{% since "v1.13.0" %}}
-`--require-pq-auth` applies to SVIDs like to any other certificate. See
+`GODEBUG=tlsauth=pq` applies to SVIDs like to any other certificate. See
 [Post-Quantum Cryptography]({{< ref "post-quantum.md#support-matrix-and-known-limitations" >}}).
 {{% /since %}}
 

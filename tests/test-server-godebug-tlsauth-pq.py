@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
 
 """
-Tests --require-pq-auth in server mode. The server trusts two
-roots, an ML-DSA one and an ECDSA one; a client with an all-ML-DSA chain is
-let through, a client with a classical chain is refused even though its
+Tests GODEBUG=tlsauth=pq in server mode. The server trusts two roots, an
+ML-DSA one and an ECDSA one; a client with an all-ML-DSA chain is let
+through, a client with a classical chain is refused even though its
 certificate is otherwise valid and allowed by --allow-ou.
-Requires OpenSSL 3.5+ in Python.
+Requires OpenSSL 3.5+ in Python and a ghostunnel built with Go 1.27.5+, which
+added the setting.
 """
 
-from common import LOCALHOST, RootCert, STATUS_PORT, SocketPair, TcpClient, TcpServer, TlsClient, assert_connection_rejected, check_mldsa_support, copy_mldsa_fixtures, get_free_port, print_ok, run_ghostunnel, run_mldsa_peer, terminate, LISTEN_PORT, TARGET_PORT
+from common import LOCALHOST, RootCert, STATUS_PORT, SocketPair, TcpClient, TcpServer, TlsClient, assert_connection_rejected, check_mldsa_support, check_tls_policy_support, copy_mldsa_fixtures, get_free_port, print_ok, run_ghostunnel, run_mldsa_peer, terminate, LISTEN_PORT, TARGET_PORT
 import os
 
 PEER_PORT = get_free_port()
@@ -16,6 +17,7 @@ PEER_PORT = get_free_port()
 ghostunnel = None
 peer = None
 try:
+    check_tls_policy_support()
     check_mldsa_support()
 
     copy_mldsa_fixtures()
@@ -36,8 +38,8 @@ try:
                                  '--cacert=roots.crt',
                                  '--allow-ou=pqclient',
                                  '--allow-ou=client',
-                                 '--require-pq-auth',
-                                 '--status={0}:{1}'.format(LOCALHOST, STATUS_PORT)])
+                                 '--status={0}:{1}'.format(LOCALHOST, STATUS_PORT)],
+                                extra_env={'GODEBUG': 'tlsauth=pq'})
 
     # ML-DSA client (a second ghostunnel): accepted
     TcpClient(STATUS_PORT).connect(20)

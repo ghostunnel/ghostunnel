@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 
 """
-Tests --require-pq-kex in server mode: a peer offering a hybrid
-ML-KEM group connects, a peer that only offers classical groups is refused.
-The classical-only peer is a ghostunnel client with ML-KEM
-disabled through GODEBUG.
+Tests GODEBUG=tlskex=pq in server mode: a peer offering a hybrid ML-KEM group
+connects, a peer that only offers classical groups is refused. The
+classical-only peer is a ghostunnel client with ML-KEM disabled through
+GODEBUG. Requires a ghostunnel built with Go 1.27.5+, which added the setting.
 """
 
-from common import LOCALHOST, RootCert, STATUS_PORT, SocketPair, TcpClient, TcpServer, TlsClient, assert_connection_rejected, get_free_port, print_ok, run_ghostunnel, terminate, wait_for_metric, LISTEN_PORT, TARGET_PORT
+from common import LOCALHOST, RootCert, STATUS_PORT, SocketPair, TcpClient, TcpServer, TlsClient, assert_connection_rejected, check_tls_policy_support, get_free_port, print_ok, run_ghostunnel, terminate, wait_for_metric, LISTEN_PORT, TARGET_PORT
 import ssl
 
 CLIENT_LISTEN_PORT = get_free_port()
@@ -16,6 +16,8 @@ CLIENT_STATUS_PORT = get_free_port()
 ghostunnel = None
 classical_client = None
 try:
+    check_tls_policy_support()
+
     root = RootCert('root')
     root.create_signed_cert('server')
     root.create_signed_cert('client')
@@ -26,8 +28,8 @@ try:
                                  '--keystore=server.p12',
                                  '--cacert=root.crt',
                                  '--allow-ou=client',
-                                 '--require-pq-kex',
-                                 '--status={0}:{1}'.format(LOCALHOST, STATUS_PORT)])
+                                 '--status={0}:{1}'.format(LOCALHOST, STATUS_PORT)],
+                                extra_env={'GODEBUG': 'tlskex=pq'})
 
     # a modern client (OpenSSL 3.5+ offers X25519MLKEM768 by default) connects
     if ssl.OPENSSL_VERSION_INFO[:2] >= (3, 5):
@@ -36,7 +38,7 @@ try:
         pair.validate_can_send_from_client("hello", "client -> server")
         pair.validate_can_send_from_server("world", "server -> client")
         if pair.client.get_socket().version() != 'TLSv1.3':
-            raise Exception("--require-pq-kex implies TLS 1.3, got {0}".format(
+            raise Exception("GODEBUG=tlskex=pq requires TLS 1.3, got {0}".format(
                 pair.client.get_socket().version()))
         pair.validate_closing_client_closes_server("client close -> server close")
         wait_for_metric('ghostunnel.conn.key_exchange.X25519MLKEM768', lambda v: v >= 1)

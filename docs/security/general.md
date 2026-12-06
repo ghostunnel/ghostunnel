@@ -18,7 +18,8 @@ not supported.
 The `--min-tls-version` flag sets the lowest TLS version Ghostunnel accepts.
 Set it to `TLS1.3` to refuse TLS 1.2 peers. Post-quantum key exchange and
 post-quantum certificates both need TLS 1.3, so this is a good first step for
-a deployment that plans to use either. `--require-pq-kex` sets it for you.
+a deployment that plans to use either. The `GODEBUG=tlskex=pq` and
+`GODEBUG=tlsauth=pq` policies disable TLS 1.2 on their own.
 
 The minimum applies to every TLS connection Ghostunnel makes or accepts: the
 tunnel, the status port (`--status`), an HTTPS `--proxy` and the
@@ -65,10 +66,9 @@ exclude them entirely ([Go issue 83640][go-83640]):
 | `GODEBUG=tlskex=no256ecc` | Disables P-256 and X25519 key exchange, except inside the ML-KEM hybrids. |
 | `GODEBUG=tlsauth=no256ecc` | Disables P-256 and Ed25519 certificate keys. Applies to Ghostunnel's own certificate, so a handshake with such a certificate fails, and to the peer's certificate, which is rejected. RSA is not affected. |
 
-`tlskex` and `tlsauth` are policies: Go applies them on top of whatever the
-application configured, so they also constrain the groups and certificates
-Ghostunnel's flags select. Both also accept the value `pq`, which allows
-post-quantum algorithms only; see
+`tlskex` and `tlsauth` are policies: Go applies them to every TLS connection
+in the process, regardless of what the application configured. Both also
+accept the value `pq`, which allows post-quantum algorithms only; see
 [Post-Quantum Cryptography]({{< ref "post-quantum.md" >}}). Go's
 [`GODEBUG` documentation][godebug-128] has the details.
 {{% /since %}}

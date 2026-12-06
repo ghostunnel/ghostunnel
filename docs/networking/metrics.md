@@ -137,8 +137,8 @@ In JSON and Graphite output, the label value is added to the name, for
 example `ghostunnel.conn.key_exchange.X25519MLKEM768` and
 `ghostunnel.conn.peer_key_algorithm.ML-DSA-65`.
 
-Use them to see how much traffic is already post-quantum before you turn on
-`--require-pq-kex` or `--require-pq-auth`. See
+Use them to see how much traffic is already post-quantum before you set
+`GODEBUG=tlskex=pq` or `GODEBUG=tlsauth=pq`. See
 [Post-Quantum Cryptography]({{< ref "post-quantum.md" >}}).
 {{% /since %}}
 

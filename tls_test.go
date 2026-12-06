@@ -30,8 +30,6 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-
-	"github.com/ghostunnel/ghostunnel/internal/tlsinfo"
 )
 
 var testCertificate = `
@@ -684,24 +682,21 @@ func testTLSOptions(cipherSuites, maxVersion string, allowUnsafe bool, alpn stri
 
 func TestResolveTLSVersions(t *testing.T) {
 	tests := []struct {
-		name      string
-		minV      string
-		maxV      string
-		requirePQ bool
-		wantMin   uint16
-		wantMax   uint16
-		wantErr   string
+		name    string
+		minV    string
+		maxV    string
+		wantMin uint16
+		wantMax uint16
+		wantErr string
 	}{
 		{name: "defaults", wantMin: tls.VersionTLS12},
 		{name: "min and max", minV: "TLS1.3", maxV: "tls1.3", wantMin: tls.VersionTLS13, wantMax: tls.VersionTLS13},
-		{name: "require pq raises min", minV: "TLS1.2", requirePQ: true, wantMin: tls.VersionTLS13},
 		{name: "max below min", minV: "TLS1.3", maxV: "TLS1.2", wantErr: "lower than min TLS version"},
-		{name: "require pq with max 1.2", maxV: "TLS1.2", requirePQ: true, wantErr: "lower than min TLS version"},
 		{name: "bad min", minV: "TLS1.1", wantErr: "invalid min TLS version"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			minVer, maxVer, err := resolveTLSVersions(tc.minV, tc.maxV, tc.requirePQ)
+			minVer, maxVer, err := resolveTLSVersions(tc.minV, tc.maxV)
 			if tc.wantErr != "" {
 				assert.ErrorContains(t, err, tc.wantErr)
 				return
@@ -713,18 +708,14 @@ func TestResolveTLSVersions(t *testing.T) {
 	}
 }
 
-// TestBuildConfigRequirePQKeyExchange checks that --require-pq-kex restricts
-// the groups and raises the minimum TLS version.
-func TestBuildConfigRequirePQKeyExchange(t *testing.T) {
+// TestBuildConfigDefaultGroups checks that buildConfig leaves the key
+// exchange groups to crypto/tls, whose defaults prefer the ML-KEM hybrids
+// and are what the tlskex GODEBUG setting restricts.
+func TestBuildConfigDefaultGroups(t *testing.T) {
 	conf, err := buildConfig(tlsOptions{cipherSuites: "AES"})
 	require.NoError(t, err)
 	assert.Nil(t, conf.CurvePreferences)
 	assert.Equal(t, uint16(tls.VersionTLS12), conf.MinVersion)
-
-	conf, err = buildConfig(tlsOptions{cipherSuites: "AES", requirePQKeyExchange: true})
-	require.NoError(t, err)
-	assert.Equal(t, tlsinfo.PostQuantumKeyExchanges, conf.CurvePreferences)
-	assert.Equal(t, uint16(tls.VersionTLS13), conf.MinVersion)
 }
 
 // The proxy client certificate goes through the same loaders as the tunnel
