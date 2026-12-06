@@ -92,6 +92,11 @@ func TLSConfigSourceFromACME(acme *ACMEConfig) (TLSConfigSource, error) {
 	certmagic.DefaultACME.Email = acme.Email
 	certmagic.DefaultACME.AltTLSALPNPort = acme.AltTLSALPNPort
 
+	// Request P-384 rather than certmagic's default of P-256 for certificate
+	// keys. Keys are generated anew on each renewal, so existing deployments
+	// move over at their next renewal.
+	certmagic.Default.KeySource = certmagic.StandardKeyGenerator{KeyType: certmagic.P384}
+
 	// certmagic uses its ACMEManager.CA value as the CA to use for obtaining
 	// certs. If the desired goal is for ghostunnel to use the ACME CAs test
 	// environment, we need to set certmagic's CA value to the test URL.
