@@ -45,6 +45,34 @@ resolve to the public listening interface IP.
 Ghostunnel uses the [TLS-ALPN-01][tls-alpn-01] challenge type (HTTP-01 is
 disabled), so port 443 must be reachable.
 
+## Post-Quantum Certificates
+
+As of December 2026, post-quantum (ML-DSA) certificates are not available
+through ACME. Ghostunnel's ACME certificates use classical (ECDSA) keys:
+certmagic only generates classical keys, and Let's Encrypt and other public
+CAs do not issue ML-DSA certificates yet. The key exchange is still post-quantum when the client
+supports it. See
+[Post-Quantum Cryptography]({{< ref "post-quantum.md" >}}).
+
+This is expected to change. In June 2026 Let's Encrypt
+[announced][le-pq-certs] that it plans to offer post-quantum authentication
+through [Merkle Tree Certificates][mtc-draft] (MTCs), because a conventional
+chain of ML-DSA signatures would push a TLS handshake past 10 kilobytes.
+With MTCs, the CA signs a batch of
+certificates with a single ML-DSA signature and browsers track the batch
+signatures out of band, so a handshake carries one ML-DSA key, one signature
+and a short inclusion proof. In December 2026, after the NSA's advisory,
+Let's Encrypt [said][le-algorithms] it is aiming
+to make MTCs generally available in early February 2027. It asked ACME
+clients to add support for certificate profiles, ML-DSA and landmark-relative
+certificates.
+Ghostunnel will be able to obtain such certificates once Go's TLS stack and
+certmagic support them; as of December 2026, neither does.
+
+For classical keys, Let's Encrypt's December 2026 guidance recommends that
+ACME clients request P-384 rather than P-256 for ECDSA certificates, and
+RSA 3072 rather than RSA 2048.
+
 ## Certificate Storage and Renewal
 
 Certmagic stores certificates and account keys on disk. The default location
@@ -110,6 +138,9 @@ times with exponential backoff (starting at 5 seconds, capped at 2 minutes).
 If all attempts fail, Ghostunnel exits with an error.
 
 [acme-rfc]: https://datatracker.ietf.org/doc/html/rfc8555
+[le-algorithms]: https://letsencrypt.org/2026/12/03/crypto-algorithms
+[le-pq-certs]: https://letsencrypt.org/2026/06/03/pq-certs
 [letsencrypt]: https://letsencrypt.org/
+[mtc-draft]: https://datatracker.ietf.org/doc/draft-ietf-plants-merkle-tree-certs/
 [tls-alpn-01]: https://datatracker.ietf.org/doc/html/rfc8737
 [certmagic]: https://pkg.go.dev/github.com/caddyserver/certmagic

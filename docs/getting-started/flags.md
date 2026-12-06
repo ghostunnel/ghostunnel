@@ -34,6 +34,12 @@ supported file formats and chain ordering.
 |------|-------------|
 | `--alpn PROTOS` | Set of protocols to negotiate via [ALPN](https://datatracker.ietf.org/doc/html/rfc7301), comma-separated, in order of preference (e.g. `h2,http/1.1`). Unset by default, which disables ALPN. See [Security]({{< ref "general.md#alpn" >}}) for negotiation behavior and caveats. |
 
+{{% since "v1.12.0" %}}
+Post-quantum algorithms are required through Go's `GODEBUG` environment
+variable rather than through flags. See
+[Post-Quantum Cryptography]({{< ref "post-quantum.md" >}}).
+{{% /since %}}
+
 ### Keychain
 
 These flags are only available on platforms with keychain support.

@@ -108,6 +108,13 @@ openssl pkcs12 -export \
 
 See the [openssl-pkcs12][openssl-pkcs12] man page for all options.
 
+{{% since "v1.12.0" %}}
+PKCS#12 keystores may hold ML-DSA keys, in the seed-only encoding or in
+OpenSSL's default seed-and-expanded-key (`seed-priv`) encoding. The
+`openssl pkcs12 -export` command above works for ML-DSA keys with OpenSSL 3.5
+or later. See [Post-Quantum Cryptography]({{< ref "post-quantum.md" >}}).
+{{% /since %}}
+
 [openssl-pkcs12]: https://docs.openssl.org/master/man1/openssl-pkcs12/
 
 ## JCEKS

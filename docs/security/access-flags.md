@@ -90,6 +90,24 @@ For more information, see the Open Policy Agent section below.
 Disable client authentication entirely, no client certificate is required.
 Anyone can connect. Mutually exclusive with other access control flags.
 
+{{% since "v1.12.0" %}}
+## Post-Quantum Authentication
+
+Post-quantum authentication is required through Go's `GODEBUG=tlsauth=pq`
+setting, not through a flag. It works in both modes and applies on top of
+the access control flags above: a peer with a classical key anywhere in its
+chain fails the handshake, even if its certificate matches an `--allow-*` or
+`--verify-*` flag. With SPKI pins, the pinned leaf must have an ML-DSA key.
+Ghostunnel's own certificate must be ML-DSA as well.
+
+```bash
+GODEBUG=tlsauth=pq ghostunnel server [...] --cert pqserver.pem --key pqserver.key --cacert roots.pem --allow-ou backend
+```
+
+See [Post-Quantum Cryptography]({{< ref "post-quantum.md#post-quantum-certificates" >}})
+for details.
+{{% /since %}}
+
 ### Passing Client Identity to Backends
 
 Ghostunnel verifies client certificates before forwarding connections, but
