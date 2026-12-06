@@ -36,10 +36,10 @@ To require post-quantum algorithms:
 | `GODEBUG=tlsauth=pq` | Only ML-DSA certificates, for Ghostunnel's own certificate as well as the peer's, and TLS 1.3 ([details][godebug-128]). |
 
 These two are policies: Go enforces them on every TLS connection in the
-process, regardless of configuration. They exist in builds with Go 1.27.5 or
-later. Go ignores settings it does not know, so on an older build they have
-no effect at all; `ghostunnel --version` names the Go version a binary was
-built with. A value other than `all`, `no256ecc` or `pq` makes Ghostunnel
+process, regardless of configuration. They were added in Go 1.27.5, which
+release builds of Ghostunnel use since v1.12.0. Go ignores settings it does
+not know, so a binary built from source with an older Go silently ignores
+them; `ghostunnel --version` names the Go version a binary was built with. A value other than `all`, `no256ecc` or `pq` makes Ghostunnel
 panic at startup. For the `no256ecc` value, see
 [Elliptic Curves]({{< ref "general.md#elliptic-curves" >}}).
 {{% /since %}}
@@ -87,13 +87,15 @@ configuration is needed.
 
 {{% since "v1.12.0" %}}
 ML-DSA keys also work in PKCS#12 keystores (`--keystore`), including keys in
-the seed-and-expanded-key encoding that OpenSSL writes by default. X509-SVIDs
+the seed-and-expanded-key encoding that OpenSSL writes by default; PEM files
+need the seed-only encoding. See
+[Certificate Formats]({{< ref "formats.md#ml-dsa-keys" >}}). X509-SVIDs
 and trust bundles from the SPIFFE Workload API can use ML-DSA too.
 
 Accepting ML-DSA certificates does not make authentication post-quantum on
 its own: during a migration the trust bundle usually holds a classical root
 too, and a classical certificate under it is still accepted.
-`GODEBUG=tlsauth=pq` ([Go issue 83640][go-83640]) prevents this. Go then
+`GODEBUG=tlsauth=pq` (Go 1.27.5, [issue 83640][go-83640]) prevents this. Go then
 accepts a peer only if its certificate has an ML-DSA key and, when the chain
 is verified, every certificate in the chain has one too, the trust anchor
 included. Any other peer fails the handshake, even if its certificate would
@@ -115,7 +117,7 @@ the log as handshake errors that name the setting, not as `unauthorized` access 
 
 | Certificate source | ML-DSA support |
 |--------------------|----------------|
-| PEM `--cert`/`--key`, combined PEM `--keystore` | Yes, with the private key in the seed-only encoding |
+| PEM `--cert`/`--key`, combined PEM `--keystore` | Yes, with the private key in the [seed-only encoding]({{< ref "formats.md#ml-dsa-keys" >}}) |
 | PKCS#12 `--keystore` | Yes |
 | JCEKS `--keystore` | No |
 | SPIFFE Workload API (`--use-workload-api`) | Yes, if the SPIFFE server issues ML-DSA SVIDs |

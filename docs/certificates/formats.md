@@ -55,7 +55,34 @@ itself is not included — the client must already have it.
 ```
 
 The key file must contain a single PEM-encoded private key (RSA, ECDSA,
-or Ed25519).
+Ed25519{{% since "v1.12.0" %}} or ML-DSA{{% /since %}}).
+
+{{% since "v1.12.0" %}}
+### ML-DSA Keys
+
+ML-DSA (FIPS 204) keys and certificates work with `--cert`/`--key`, combined
+PEM and PKCS#12 keystores, in builds with Go 1.27 or later. ML-DSA needs
+TLS 1.3. JCEKS keystores cannot hold ML-DSA keys.
+
+An ML-DSA private key has three PKCS#8 encodings:
+
+| Encoding | Written by | PEM | PKCS#12 |
+|----------|------------|-----|---------|
+| seed-only | Go, OpenSSL with `ml-dsa.output_formats=seed-only` | Yes | Yes |
+| seed and expanded key (`seed-priv`) | OpenSSL 3.5 (default) | No | Yes; the seed is used |
+| expanded key only (`priv-only`) | OpenSSL without a retained seed | No | No |
+
+A key from `openssl genpkey -algorithm ML-DSA-65` therefore works in a PKCS#12
+keystore as is. To use it as a PEM file, write it in the seed-only encoding:
+
+```bash
+openssl pkey -provparam ml-dsa.output_formats=seed-only \
+    -in server-key.pem -out server-key-seed.pem
+```
+
+See [Post-Quantum Cryptography]({{< ref "post-quantum.md" >}}) for the
+settings that require post-quantum algorithms.
+{{% /since %}}
 
 ## PEM Keystore (Combined File)
 
@@ -110,9 +137,9 @@ See the [openssl-pkcs12][openssl-pkcs12] man page for all options.
 
 {{% since "v1.12.0" %}}
 PKCS#12 keystores may hold ML-DSA keys, in the seed-only encoding or in
-OpenSSL's default seed-and-expanded-key (`seed-priv`) encoding. The
+OpenSSL's default `seed-priv` encoding (see [ML-DSA Keys](#ml-dsa-keys)). The
 `openssl pkcs12 -export` command above works for ML-DSA keys with OpenSSL 3.5
-or later. See [Post-Quantum Cryptography]({{< ref "post-quantum.md" >}}).
+or later.
 {{% /since %}}
 
 [openssl-pkcs12]: https://docs.openssl.org/master/man1/openssl-pkcs12/

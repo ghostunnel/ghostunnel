@@ -44,7 +44,8 @@ ghostunnel server `
 {{% since "v1.12.0" %}}
 X.509-SVIDs with post-quantum (ML-DSA) keys are supported, both as
 Ghostunnel's own identity and for peers. The SPIFFE server that issues them,
-such as SPIRE, must support ML-DSA too. `GODEBUG=tlsauth=pq` applies to SVIDs
+such as SPIRE, must support ML-DSA too. `GODEBUG=tlsauth=pq` (Go 1.27.5 or
+later) applies to SVIDs
 like to any other certificate. See
 [Post-Quantum Cryptography]({{< ref "post-quantum.md" >}}).
 {{% /since %}}

@@ -94,7 +94,7 @@ Anyone can connect. Mutually exclusive with other access control flags.
 ## Post-Quantum Authentication
 
 Post-quantum authentication is required through Go's `GODEBUG=tlsauth=pq`
-setting, not through a flag. It works in both modes and applies on top of
+setting (Go 1.27.5 or later), not through a flag. It works in both modes and applies on top of
 the access control flags above: a peer with a classical key anywhere in its
 chain fails the handshake, even if its certificate matches an `--allow-*` or
 `--verify-*` flag. With SPKI pins, the pinned leaf must have an ML-DSA key.

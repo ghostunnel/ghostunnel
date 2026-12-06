@@ -53,8 +53,9 @@ policy settings that exclude them entirely ([Go issue 83640][go-83640]):
 in the process, regardless of what the application configured. Both also
 accept the value `pq`, which allows post-quantum algorithms only; see
 [Post-Quantum Cryptography]({{< ref "post-quantum.md" >}}). Go's
-[`GODEBUG` documentation][godebug-128] has the details. These settings need a
-build with Go 1.27.5 or later.
+[`GODEBUG` documentation][godebug-128] has the details. All three settings
+were added in Go 1.27.5, which release builds of Ghostunnel use since
+v1.12.0; a binary built with an older Go ignores them.
 {{% /since %}}
 
 ### Post-Quantum Cryptography

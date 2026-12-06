@@ -36,7 +36,8 @@ supported file formats and chain ordering.
 
 {{% since "v1.12.0" %}}
 Post-quantum algorithms are required through Go's `GODEBUG` environment
-variable rather than through flags. See
+variable (`tlskex=pq` and `tlsauth=pq`, Go 1.27.5 or later) rather than
+through flags. See
 [Post-Quantum Cryptography]({{< ref "post-quantum.md" >}}).
 {{% /since %}}
 
