@@ -137,7 +137,7 @@ func TestHandshakeLoggedAndCounted(t *testing.T) {
 		select {
 		case line := <-lines:
 			return strings.HasPrefix(line, "opening pipe:") &&
-				strings.HasSuffix(line, "[TLS 1.3, key exchange X25519MLKEM768, peer key ECDSA]")
+				strings.HasSuffix(line, "[TLS 1.3, kex X25519MLKEM768, peer ECDSA]")
 		default:
 			return false
 		}

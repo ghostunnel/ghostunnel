@@ -156,8 +156,13 @@ the latest expiration date (NotAfter) is used.
 The selected identity must have an RSA or ECDSA key. These are the key types
 the macOS and Windows signers support. An identity with an ML-DSA or Ed25519
 key is refused when it is loaded, at startup or on reload. Without this check,
-it would load and then fail every handshake. Use PEM or PKCS#12 files for
-ML-DSA identities. See
+it would load and then fail every handshake.
+
+Post-quantum (ML-DSA) identities are not supported yet. Signing with a
+keychain key goes through the platform's own cryptographic APIs, so support
+depends on macOS and Windows offering ML-DSA keys in their keychains and on
+Ghostunnel's keychain signer adopting them. Until then, use PEM or PKCS#12
+files for ML-DSA identities. See
 [Post-Quantum Cryptography]({{< ref "post-quantum.md#support-matrix-and-known-limitations" >}}).
 {{% /since %}}
 

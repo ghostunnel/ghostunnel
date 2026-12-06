@@ -36,6 +36,43 @@ and cannot be configured by the application. For TLS 1.2, the configured cipher
 suites all use authenticated encryption (AEAD). Older CBC-mode ciphers are not
 enabled.
 
+{{% since "v1.13.0" %}}
+### Elliptic Curves
+
+Key exchange groups and certificate key algorithms come from Go's
+[`crypto/tls`][crypto-tls]. Ghostunnel offers the ML-KEM hybrids first (see
+[Post-Quantum Cryptography]({{< ref "post-quantum.md" >}})), then the
+classical groups in the order P-384, P-521, X25519, P-256. In client mode it
+sends key shares for X25519MLKEM768 and P-384 in the first ClientHello, so a
+server without ML-KEM lands on P-384 without an extra round trip. In server
+mode the same order decides which group Ghostunnel picks among those the
+client supports. Ghostunnel accepts RSA, ECDSA, Ed25519 and ML-DSA
+certificates.
+
+P-384 and P-521 rank ahead of X25519 and P-256 since Go 1.27.5
+([Go issue 83641][go-83641]). In December 2026 the NSA [advised][nsa-advisory]
+an immediate transition to post-quantum cryptography and, where classical
+algorithms remain, P-384, P-521 or RSA 3072 rather than 256-bit elliptic
+curves. [Chrome][chrome-p256] stops trusting certificate chains with P-256 CA
+keys on March 15, 2027, and [Mozilla][mozilla-pq] and
+[Let's Encrypt][le-algorithms] recommend P-384 or X25519MLKEM768. Go moved
+the 256-bit curves down as a precaution and added policy settings that
+exclude them entirely ([Go issue 83640][go-83640]):
+
+| Setting | Effect |
+|---------|--------|
+| `GODEBUG=tlsdemote256ecc=0` | Restores the previous order (X25519, P-256, P-384, P-521) and X25519 as the second key share. |
+| `GODEBUG=tlskex=no256ecc` | Disables P-256 and X25519 key exchange, except inside the ML-KEM hybrids. |
+| `GODEBUG=tlsauth=no256ecc` | Disables P-256 and Ed25519 certificate keys. Applies to Ghostunnel's own certificate, so a handshake with such a certificate fails, and to the peer's certificate, which is rejected. RSA is not affected. |
+
+`tlskex` and `tlsauth` are policies: Go applies them on top of whatever the
+application configured, so they also constrain the groups and certificates
+Ghostunnel's flags select. Both also accept the value `pq`, which allows
+post-quantum algorithms only; see
+[Post-Quantum Cryptography]({{< ref "post-quantum.md" >}}). Go's
+[`GODEBUG` documentation][godebug-128] has the details.
+{{% /since %}}
+
 ### Post-Quantum Cryptography
 
 Ghostunnel negotiates hybrid post-quantum key exchange by default and supports
@@ -175,7 +212,14 @@ your deployment. This is not recommended. Landlock is also automatically
 disabled when PKCS#11 is in use, since PKCS#11 modules are opaque shared
 libraries that may require access to arbitrary files and sockets.
 
+[chrome-p256]: https://blog.google/security/keeping-https-connections-safe-in-chrome/
 [crypto-tls]: https://pkg.go.dev/crypto/tls
+[go-83640]: https://go.dev/issue/83640
+[go-83641]: https://go.dev/issue/83641
+[godebug-128]: https://go.dev/doc/godebug#go-128
+[le-algorithms]: https://letsencrypt.org/2026/12/03/crypto-algorithms
+[mozilla-pq]: https://blog.mozilla.org/en/mozilla/post-quantum-transition/
+[nsa-advisory]: https://www.nsa.gov/Press-Room/Press-Releases-Statements/Press-Release-View/Article/4662430/nsa-advises-immediate-transition-to-post-quantum-cryptography-to-protect-nation/
 [rfc7301]: https://datatracker.ietf.org/doc/html/rfc7301
 [landlock]: https://docs.kernel.org/userspace-api/landlock.html
 [tn3165]: https://developer.apple.com/documentation/technotes/tn3165-packet-filter-is-not-api

@@ -68,8 +68,8 @@ func tlsConnectionState(a, b net.Conn) (tls.ConnectionState, bool) {
 }
 
 // handshakeString summarizes the negotiated TLS parameters of a proxied pair
-// for the "opening pipe" log line, e.g. "[TLS 1.3, key exchange
-// X25519MLKEM768, peer key ML-DSA-65]". This is what makes a silent fallback
+// for the "opening pipe" log line, e.g. "[TLS 1.3, kex X25519MLKEM768, peer
+// ML-DSA-65]". This is what makes a silent fallback
 // to a classical key exchange or certificate visible to an operator. Returns
 // the empty string if neither end is a TLS connection.
 func handshakeString(a, b net.Conn) string {
@@ -79,7 +79,7 @@ func handshakeString(a, b net.Conn) string {
 	}
 	return "[" + strings.Join([]string{
 		tls.VersionName(state.Version),
-		"key exchange " + state.CurveID.String(),
-		"peer key " + tlsinfo.PeerKeyAlgorithmName(&state),
+		"kex " + state.CurveID.String(),
+		"peer " + tlsinfo.PeerKeyAlgorithmName(&state),
 	}, ", ") + "]"
 }
