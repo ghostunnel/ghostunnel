@@ -17,6 +17,8 @@
 package certloader
 
 import (
+	"crypto/ecdsa"
+	"crypto/elliptic"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -162,4 +164,38 @@ func TestNewCertmagicConfigCustomRenewInterval(t *testing.T) {
 
 	assert.NotNil(t, custom.Logger)
 	assert.NotEmpty(t, custom.Issuers, "issuers must be copied from certmagic.Default")
+}
+
+// TestACMECertificateKeysAreP384 pins the key type requested for ACME
+// certificates, on both the default and the custom-renew-interval config.
+func TestACMECertificateKeysAreP384(t *testing.T) {
+	origCA, origTestCA, origEmail, origDisableHTTP := saveACMEDefaults()
+	defer restoreACMEDefaults(origCA, origTestCA, origEmail, origDisableHTTP)
+	origKeySource := certmagic.Default.KeySource
+	t.Cleanup(func() { certmagic.Default.KeySource = origKeySource })
+	withShortACMEBackoff(t)
+
+	server, _ := alwaysFailACMEServer(t)
+
+	_, err := TLSConfigSourceFromACME(&ACMEConfig{
+		FQDN:        "test.example.com",
+		Email:       "test@example.com",
+		TOSAgreed:   true,
+		TestCAURL:   server.URL + "/directory",
+		MaxAttempts: 1,
+	})
+	require.Error(t, err)
+
+	for name, cfg := range map[string]*certmagic.Config{
+		"default cache":         newCertmagicConfig(0),
+		"custom renew interval": newCertmagicConfig(time.Hour),
+	} {
+		t.Run(name, func(t *testing.T) {
+			key, err := cfg.KeySource.GenerateKey()
+			require.NoError(t, err)
+			ecKey, ok := key.(*ecdsa.PrivateKey)
+			require.True(t, ok, "expected an ECDSA key, got %T", key)
+			assert.Equal(t, elliptic.P384(), ecKey.Curve)
+		})
+	}
 }
