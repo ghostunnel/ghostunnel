@@ -137,7 +137,7 @@ the log as handshake errors that name the setting, not as `unauthorized` access 
 | HTTPS proxy client certificate (`--proxy-cert`/`--proxy-keystore`) | Yes, same as above |
 | PKCS#11 (`--pkcs11-module`) | No. The signer only supports RSA and ECDSA keys. |
 | Keychain (`--keychain-identity`) | Not yet. Depends on ML-DSA support in the macOS and Windows keychain APIs. |
-| ACME (`--auto-acme-cert`) | No. The ACME library only creates classical keys. |
+| ACME (`--auto-acme-cert`) | No. The ACME library only creates classical keys; Ghostunnel requests ECDSA P-384. |
 
 Go's TLS stack does not support SLH-DSA or composite certificates. The
 `GODEBUG` policies apply to the whole process: there is no way to require

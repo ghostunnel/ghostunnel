@@ -48,7 +48,7 @@ disabled), so port 443 must be reachable.
 ## Post-Quantum Certificates
 
 As of December 2026, post-quantum (ML-DSA) certificates are not available
-through ACME. Ghostunnel's ACME certificates use classical (ECDSA) keys:
+through ACME. Ghostunnel's ACME certificates use classical (ECDSA P-384) keys:
 certmagic only generates classical keys, and Let's Encrypt and other public
 CAs do not issue ML-DSA certificates yet. The key exchange is still post-quantum when the client
 supports it. See
@@ -71,7 +71,8 @@ certmagic support them; as of December 2026, neither does.
 
 For classical keys, Let's Encrypt's December 2026 guidance recommends that
 ACME clients request P-384 rather than P-256 for ECDSA certificates, and
-RSA 3072 rather than RSA 2048.
+RSA 3072 rather than RSA 2048. Ghostunnel requests P-384 keys since v1.12.0;
+see [Certificate Storage and Renewal](#certificate-storage-and-renewal).
 
 ## Certificate Storage and Renewal
 
