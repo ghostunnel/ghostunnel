@@ -28,8 +28,11 @@ Key exchange groups and certificate key algorithms come from Go's
 classical groups in the order P-384, P-521, X25519, P-256. In client
 mode it sends key shares for X25519MLKEM768 and P-384 in the first
 ClientHello, so a server without ML-KEM lands on P-384 without an extra round
-trip. In server mode the same order decides which group Ghostunnel picks
-among those the client supports. Ghostunnel accepts RSA, ECDSA, Ed25519 and
+trip. In server mode, among the groups the client supports, Ghostunnel picks
+an ML-KEM hybrid if there is one. Otherwise it prefers a group the client
+already sent a key share for, and only then follows the order above. A
+classical client that sends only an X25519 key share therefore still gets
+X25519, even if it also supports P-384. Ghostunnel accepts RSA, ECDSA, Ed25519 and
 ML-DSA certificates.
 
 P-384 and P-521 rank ahead of X25519 and P-256 since Go 1.27.5

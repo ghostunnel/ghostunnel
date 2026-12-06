@@ -95,9 +95,12 @@ Anyone can connect. Mutually exclusive with other access control flags.
 
 Post-quantum authentication is required through Go's `GODEBUG=tlsauth=pq`
 setting (Go 1.27.5 or later), not through a flag. It works in both modes and applies on top of
-the access control flags above: a peer with a classical key anywhere in its
-chain fails the handshake, even if its certificate matches an `--allow-*` or
-`--verify-*` flag. With SPKI pins, the pinned leaf must have an ML-DSA key.
+the access control flags above: a peer whose certificate has a classical key
+fails the handshake, even if the certificate matches an `--allow-*` or
+`--verify-*` flag. When the chain is verified against `--cacert`, every
+certificate in it must have an ML-DSA key too. With SPKI pins, only the
+pinned leaf is checked. The setting does not require a client certificate:
+with `--disable-authentication`, clients without one still connect.
 Ghostunnel's own certificate must be ML-DSA as well.
 
 ```bash

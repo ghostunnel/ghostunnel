@@ -56,8 +56,9 @@ current list of groups and the `GODEBUG` settings that turn them off.
 
 {{% since "v1.12.0" %}}
 `GODEBUG=tlskex=pq` removes the classical fallback. Ghostunnel then only
-offers and accepts the three hybrids and pure `MLKEM1024`, and a peer that
-supports none of them fails the handshake. TLS 1.2 is disabled, as it has no
+offers and accepts the three hybrids, and a peer that supports none of them
+fails the handshake. The policy only removes groups: pure `MLKEM1024`, which
+Go does not enable by default, stays off. TLS 1.2 is disabled, as it has no
 ML-KEM.
 
 ```bash
@@ -96,10 +97,22 @@ Accepting ML-DSA certificates does not make authentication post-quantum on
 its own: during a migration the trust bundle usually holds a classical root
 too, and a classical certificate under it is still accepted.
 `GODEBUG=tlsauth=pq` (Go 1.27.5, [issue 83640][go-83640]) prevents this. Go then
-accepts a peer only if its certificate has an ML-DSA key and, when the chain
-is verified, every certificate in the chain has one too, the trust anchor
+offers only ML-DSA signature algorithms and accepts a peer's certificate only
+if it has an ML-DSA key. When Go verifies the chain against `--cacert`, every
+certificate in the chain must have an ML-DSA key too, the trust anchor
 included. Any other peer fails the handshake, even if its certificate would
 pass the `--allow-*` or `--verify-*` checks. TLS 1.2 is disabled.
+
+The chain check has exceptions, because it is part of Go's built-in chain
+verification:
+
+* With the SPIFFE Workload API (`--use-workload-api`), the chain is verified
+  by the SPIFFE library instead. Only the peer's own certificate must have an
+  ML-DSA key; the intermediates and the trust bundle can be classical.
+* With SPKI pins (`--allow-spki-pin` or `--verify-spki-pin`), no chain is
+  verified. The pinned certificate must have an ML-DSA key.
+* The setting does not turn client authentication on. With
+  `--disable-authentication`, clients without a certificate still connect.
 
 ```bash
 GODEBUG=tlsauth=pq ghostunnel server --cert pqserver.pem --key pqserver.key --cacert roots.pem --allow-ou client ...
@@ -107,7 +120,7 @@ GODEBUG=tlsauth=pq ghostunnel server --cert pqserver.pem --key pqserver.key --ca
 
 The setting applies to Ghostunnel's own certificate as well: a classical
 certificate can no longer be served, so the identity must be ML-DSA, and
-the trust store needs an ML-DSA root, or every peer is rejected. It also
+`--cacert` needs an ML-DSA root, or every peer is rejected. It also
 covers the connections libraries make on their own, so it cannot be used
 with `--auto-acme-cert`, whose CA presents a classical certificate, and an
 OPA policy's `http.send` can only reach ML-DSA servers. Rejections appear in
@@ -133,7 +146,8 @@ post-quantum algorithms from the tunnel's peers while an HTTPS `--proxy`, the
 to require them from the peer while serving a classical certificate of
 Ghostunnel's own.
 
-Peers that use OpenSSL do not send an ML-DSA certificate to Ghostunnel. Go
+Without `GODEBUG=tlsauth=pq`, peers that use OpenSSL do not send an ML-DSA
+certificate to Ghostunnel. Go
 1.27 (since 1.27.4) leaves ML-DSA out of the `signature_algorithms_cert`
 extension to work around middleboxes that reject it
 ([Go issue 82536][go-82536]), and OpenSSL will not send a certificate whose
@@ -148,6 +162,12 @@ lists ML-DSA, then applies to certificates too, and OpenSSL peers send their
 ML-DSA certificates again. Ghostunnel built with Go 1.28 or later is not
 affected, unless the extension is restored with `GODEBUG=tlssigalgscert=1`
 ([Go 1.28][godebug-128]).
+
+With `GODEBUG=tlsauth=pq`, the limitation does not apply on Go 1.27.5
+either. The policy removes the classical algorithms from
+`signature_algorithms_cert`, which leaves it empty, and Go does not send an
+empty extension. OpenSSL peers then send their ML-DSA certificates. This
+only helps deployments that can require ML-DSA from every peer.
 {{% /since %}}
 
 [crypto-mldsa]: https://pkg.go.dev/crypto/mldsa
