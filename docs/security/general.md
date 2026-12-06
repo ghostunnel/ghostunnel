@@ -37,6 +37,11 @@ Go 1.27 or later inherit this: certificates and private keys using ML-DSA can
 be loaded from PEM files and used in TLS 1.3 handshakes, and peers presenting
 ML-DSA certificates can be verified, with no extra configuration.
 
+*Available since v1.12.0:* ML-DSA keys are also supported in PKCS#12
+keystores, including private keys in the seed-and-expanded-key format that
+OpenSSL writes by default, and in X509-SVIDs and trust bundles obtained from
+the SPIFFE Workload API.
+
 ### ALPN
 
 *Available since v1.11.3.*

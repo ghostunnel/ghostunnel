@@ -475,7 +475,7 @@ func DecodeChain(pfxData []byte, password string) (privateKey interface{}, certi
 				return nil, nil, nil, err
 			}
 
-			if privateKey, err = x509.ParsePKCS8PrivateKey(bag.Value.Bytes); err != nil {
+			if privateKey, err = x509.ParsePKCS8PrivateKey(fixPKCS8PrivateKey(bag.Value.Bytes)); err != nil {
 				return nil, nil, nil, err
 			}
 		case bag.Id.Equal(oidPKCS8ShroundedKeyBag):
@@ -997,4 +997,11 @@ func makeSafeContents(rand io.Reader, bags []safeBag, algoID asn1.ObjectIdentifi
 		}
 	}
 	return
+}
+
+func fixPKCS8PrivateKey(der []byte) []byte {
+	if der2 := mldsaBothToSeedOnly(der); der2 != nil {
+		return der2
+	}
+	return der
 }
