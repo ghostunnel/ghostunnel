@@ -84,13 +84,16 @@ try:
 
     # proxy demands a client certificate, but none is configured. With TLS 1.3
     # the client handshake completes before the proxy checks the certificate,
-    # so the CONNECT write can race the proxy's alert and see a reset instead.
+    # so the CONNECT write can race the proxy's alert and see a reset instead,
+    # or a broken pipe (aborted connection on Windows) if the proxy has
+    # already closed the socket when the write happens.
     proxy = FakeConnectProxy(certfile='proxy.crt', keyfile='proxy.key',
                              cafile='proxy_root.crt', require_client_cert=True)
     proxies.append(proxy)
     expect_proxy_rejected(proxy, ['--proxy-cacert=proxy_root.crt'],
                           ['certificate required', 'connection reset by peer',
-                           'forcibly closed by the remote host'],
+                           'forcibly closed by the remote host', 'broken pipe',
+                           'connection was aborted'],
                           'proxy requiring a client certificate fails without one')
 
     print_ok("OK")

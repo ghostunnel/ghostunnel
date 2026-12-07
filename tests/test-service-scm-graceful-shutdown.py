@@ -70,9 +70,11 @@ def service_pid():
         "$ErrorActionPreference='SilentlyContinue'; "
         "(Get-CimInstance Win32_Service -Filter \"Name='{0}'\").ProcessId"
     ).format(SERVICE_NAME)
+    # The first CIM query on a fresh CI runner can take well over 15s while
+    # WMI warms up, so allow a generous timeout.
     ps = subprocess.run(
         ['powershell.exe', '-NoProfile', '-Command', ps_cmd],
-        capture_output=True, text=True, timeout=15)
+        capture_output=True, text=True, timeout=60)
     out = (ps.stdout or '').strip()
     try:
         return int(out) if out else 0
