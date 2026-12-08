@@ -316,6 +316,29 @@ func TestBuildConfig(t *testing.T) {
 	assert.NoError(t, err, "cert with separate key should be ok")
 }
 
+func TestBuildConfigMinTLSVersion(t *testing.T) {
+	orig := *minTLSVersion
+	defer func() { *minTLSVersion = orig }()
+
+	*minTLSVersion = "TLS1.3"
+	conf, err := buildConfig("AES,CHACHA", "", false, "")
+	assert.NoError(t, err, "should be able to build TLS config with min version")
+	assert.Equal(t, uint16(tls.VersionTLS13), conf.MinVersion, "must have correct TLS min version")
+
+	conf, err = buildServerConfig("AES,CHACHA", "TLS1.3", false, "")
+	assert.NoError(t, err, "should be able to build server TLS config with equal min and max versions")
+	assert.Equal(t, uint16(tls.VersionTLS13), conf.MinVersion, "must have correct TLS min version")
+
+	_, err = buildClientConfig("AES,CHACHA", "TLS1.2", false, "")
+	assert.Error(t, err, "should fail to build config with min version above max version")
+	assert.Contains(t, err.Error(), "higher than max TLS version", "error should explain the conflict")
+
+	*minTLSVersion = "TLS1.1"
+	_, err = buildConfig("AES,CHACHA", "", false, "")
+	assert.Error(t, err, "should fail to build config with unsupported min TLS version")
+	assert.Contains(t, err.Error(), "invalid min TLS version", "error should mention invalid min TLS version")
+}
+
 func TestBuildClientConfig(t *testing.T) {
 	conf, err := buildClientConfig("AES,CHACHA", "", false, "")
 	assert.NoError(t, err, "should be able to build client TLS config")

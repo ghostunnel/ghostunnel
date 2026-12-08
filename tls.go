@@ -223,6 +223,17 @@ func buildConfig(enabledCipherSuites string, maxTLSVersion string, allowUnsafe b
 		config.MaxVersion = maxVer
 	}
 
+	if *minTLSVersion != "" {
+		minVer, err := parseTLSVersion(*minTLSVersion)
+		if err != nil {
+			return nil, fmt.Errorf("invalid min TLS version: %w", err)
+		}
+		if config.MaxVersion != 0 && minVer > config.MaxVersion {
+			return nil, fmt.Errorf("min TLS version %q is higher than max TLS version %q", *minTLSVersion, maxTLSVersion)
+		}
+		config.MinVersion = minVer
+	}
+
 	protos, err := parseALPN(nextProtos)
 	if err != nil {
 		return nil, err
