@@ -84,6 +84,16 @@ See [Post-Quantum Cryptography]({{< ref "post-quantum.md" >}}) for the
 settings that require post-quantum algorithms.
 {{% /since %}}
 
+{{% since "v1.12.1" %}}
+Since v1.12.1, the seed-and-expanded-key encoding is accepted in PEM files and
+JCEKS keystores as well, so a key from `openssl genpkey` works as is in every
+format. Java's keytool (JDK 27) writes the seed-only encoding by default and
+`seed-priv` with `-J-Djdk.mldsa.pkcs8.encoding=both`; both work. A key that
+holds only the expanded key, as keytool writes in JDK 24 to 26 or with
+`jdk.mldsa.pkcs8.encoding=expandedkey`, is rejected; create the key again.
+Ready-made ML-DSA test files in all formats are in `tests/testdata/mldsa/`.
+{{% /since %}}
+
 ## PEM Keystore (Combined File)
 
 A single PEM file containing both the certificate chain and private key can

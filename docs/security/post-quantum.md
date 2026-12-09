@@ -92,7 +92,14 @@ the seed-and-expanded-key encoding that OpenSSL writes by default; PEM files
 need the seed-only encoding. See
 [Certificate Formats]({{< ref "formats.md#ml-dsa-keys" >}}). X509-SVIDs
 and trust bundles from the SPIFFE Workload API can use ML-DSA too.
+{{% /since %}}
 
+{{% since "v1.12.1" %}}
+Since v1.12.1, the seed-and-expanded-key encoding is accepted in PEM files and
+JCEKS keystores as well.
+{{% /since %}}
+
+{{% since "v1.12.0" %}}
 Accepting ML-DSA certificates does not make authentication post-quantum on
 its own: during a migration the trust bundle usually holds a classical root
 too, and a classical certificate under it is still accepted.
@@ -130,9 +137,9 @@ the log as handshake errors that name the setting, not as `unauthorized` access 
 
 | Certificate source | ML-DSA support |
 |--------------------|----------------|
-| PEM `--cert`/`--key`, combined PEM `--keystore` | Yes, with the private key in the [seed-only encoding]({{< ref "formats.md#ml-dsa-keys" >}}) |
+| PEM `--cert`/`--key`, combined PEM `--keystore` | Yes{{% since "v1.12.1" %}}. Before v1.12.1{{% /since %}}, with the private key in the [seed-only encoding]({{< ref "formats.md#ml-dsa-keys" >}}) |
 | PKCS#12 `--keystore` | Yes |
-| JCEKS `--keystore` | Yes, with the private key in the [seed-only encoding]({{< ref "formats.md#ml-dsa-keys" >}}) |
+| JCEKS `--keystore` | Yes{{% since "v1.12.1" %}}. Before v1.12.1{{% /since %}}, with the private key in the [seed-only encoding]({{< ref "formats.md#ml-dsa-keys" >}}) |
 | SPIFFE Workload API (`--use-workload-api`) | Yes, if the SPIFFE server issues ML-DSA SVIDs |
 | HTTPS proxy client certificate (`--proxy-cert`/`--proxy-keystore`) | Yes, same as above |
 | PKCS#11 (`--pkcs11-module`) | No. The signer only supports RSA and ECDSA keys. |
