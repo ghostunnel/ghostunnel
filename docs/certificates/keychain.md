@@ -152,6 +152,13 @@ When both flags are specified, Ghostunnel selects certificates where both
 attributes match (logical AND). If multiple certificates match, the one with
 the latest expiration date (NotAfter) is used.
 
+The selected identity must have an RSA or ECDSA key. These are the key types
+the macOS and Windows signers support. Post-quantum (ML-DSA) identities are
+not supported, because signing with a keychain key goes through the
+platform's own cryptographic APIs. Use PEM or PKCS#12 files for ML-DSA
+identities. See
+[Post-Quantum Cryptography]({{< ref "post-quantum.md" >}}).
+
 ## Usage Examples
 
 ### macOS

@@ -45,6 +45,17 @@ resolve to the public listening interface IP.
 Ghostunnel uses the [TLS-ALPN-01][tls-alpn-01] challenge type (HTTP-01 is
 disabled), so port 443 must be reachable.
 
+## Post-Quantum Certificates
+
+Post-quantum (ML-DSA) certificates are not available through ACME.
+Ghostunnel's ACME certificates use classical ECDSA keys{{% since "v1.12.0" %}}
+(P-384 since v1.12.0){{% /since %}}: the ACME library only generates classical
+keys, and neither it nor Go's TLS stack supports the Merkle Tree Certificates
+that [Let's Encrypt plans to issue][le-pq-certs] for post-quantum
+authentication.
+The key exchange is still post-quantum when the client supports it. See
+[Post-Quantum Cryptography]({{< ref "post-quantum.md" >}}).
+
 ## Certificate Storage and Renewal
 
 Certmagic stores certificates and account keys on disk. The default location
@@ -62,13 +73,12 @@ If a valid certificate already exists locally, Ghostunnel loads it from cache
 on startup without contacting the CA.
 
 {{% since "v1.12.0" %}}
-Certificate keys are ECDSA P-384, as Let's Encrypt
+Since v1.12.0, certificate keys are ECDSA P-384, as Let's Encrypt
 [recommends](https://letsencrypt.org/2026/12/03/crypto-algorithms) for ACME
-clients. Earlier versions used P-256. A
-new key is generated at each renewal, so an existing P-256 certificate is
-replaced by a P-384 one the next time it renews. The key of the ACME account
-itself stays P-256; it only signs requests to the CA and is not used in TLS
-handshakes.
+clients. v1.11.x and earlier used P-256. A new key is generated at each
+renewal, so an existing P-256 certificate is replaced by a P-384 one the next
+time it renews. The key of the ACME account itself stays P-256; it only signs
+requests to the CA and is not used in TLS handshakes.
 {{% /since %}}
 
 ## Renewal Under mTLS
@@ -121,5 +131,6 @@ If all attempts fail, Ghostunnel exits with an error.
 
 [acme-rfc]: https://datatracker.ietf.org/doc/html/rfc8555
 [letsencrypt]: https://letsencrypt.org/
+[le-pq-certs]: https://letsencrypt.org/2026/06/03/pq-certs
 [tls-alpn-01]: https://datatracker.ietf.org/doc/html/rfc8737
 [certmagic]: https://pkg.go.dev/github.com/caddyserver/certmagic

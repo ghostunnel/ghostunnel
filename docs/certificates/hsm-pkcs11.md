@@ -53,6 +53,12 @@ the PKCS#11 module, with the leaf certificate first (see [Certificate
 Formats]({{< ref "formats.md" >}})). Ghostunnel cannot read the certificate
 chain from the module directly.
 
+The key in the module must be an RSA or ECDSA key. Post-quantum (ML-DSA) keys
+are not supported with PKCS#11: the PKCS#11 signer that Ghostunnel uses
+handles neither them nor the PKCS#11 3.2 ML-DSA mechanisms. Use PEM or
+PKCS#12 files for ML-DSA identities. See
+[Post-Quantum Cryptography]({{< ref "post-quantum.md" >}}).
+
 ## Using a YubiKey
 
 [YubiKey][yubikey] 4 and 5 series support the [PIV (FIPS 201)][piv] standard,
