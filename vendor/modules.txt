@@ -84,7 +84,7 @@ github.com/kavu/go_reuseport
 ## explicit; go 1.24.0
 github.com/klauspost/cpuid/v2
 github.com/klauspost/cpuid/v2/topology
-# github.com/landlock-lsm/go-landlock v0.11.0
+# github.com/landlock-lsm/go-landlock v0.11.2
 ## explicit; go 1.26.0
 github.com/landlock-lsm/go-landlock/landlock
 github.com/landlock-lsm/go-landlock/landlock/internal
