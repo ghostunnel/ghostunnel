@@ -74,6 +74,6 @@ require (
 	kernel.org/pub/linux/libs/security/libcap/psx v1.2.78 // indirect
 )
 
-go 1.27.3
+go 1.27.5
 
 tool github.com/magefile/mage

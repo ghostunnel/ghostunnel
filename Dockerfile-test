@@ -6,7 +6,7 @@
 # Run integration tests:
 #     docker run -v /dev/log:/dev/log -v $PWD:/go/src/github.com/ghostunnel/ghostunnel ghostunnel/ghostunnel-test
 
-FROM golang:latest
+FROM golang:1.27.5
 
 # Install build dependencies
 RUN apt-get update && \
