@@ -12,6 +12,24 @@ Ghostunnel enforces a minimum TLS version of TLS 1.2, and TLS 1.3 is supported
 and will be negotiated when both sides support it. Earlier versions of TLS are
 not supported.
 
+{{% since "v1.12.1" %}}
+### Minimum TLS Version
+
+The `--min-tls-version` flag sets the lowest TLS version Ghostunnel accepts.
+Set it to `TLS1.3` to refuse TLS 1.2 peers. Post-quantum key exchange and
+post-quantum certificates both need TLS 1.3, so this is a good first step for
+a deployment that plans to use either. The `GODEBUG=tlskex=pq` and
+`GODEBUG=tlsauth=pq` policies disable TLS 1.2 on their own.
+
+The minimum applies to every TLS connection Ghostunnel makes or accepts: the
+tunnel, the status port (`--status`), an HTTPS `--proxy` and the
+`--metrics-url` receiver.
+
+```bash
+ghostunnel server --min-tls-version=TLS1.3 ...
+```
+{{% /since %}}
+
 ### Cipher Suites
 
 In TLS 1.3, cipher suite selection is handled by Go's [`crypto/tls`][crypto-tls]
