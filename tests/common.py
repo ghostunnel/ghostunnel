@@ -132,8 +132,13 @@ def _test_tmpdir():
 
 
 def temp_socket_path(name='ghostunnel-test-socket'):
-    """Return a unix socket path in a fresh temp directory."""
-    return os.path.join(mkdtemp(dir=_test_tmpdir()), name)
+    """Return a unix socket path in a fresh temp directory.
+
+    The directory is removed at interpreter exit.
+    """
+    path = mkdtemp(dir=_test_tmpdir())
+    atexit.register(shutil.rmtree, path, ignore_errors=True)
+    return os.path.join(path, name)
 
 
 # Create a per-test temporary working directory for cert file isolation
