@@ -27,6 +27,12 @@ SERVICE_NAME = 'ghostunnel-pytest-eventlog'
 # stale events from a prior install/uninstall with the same source name.
 LISTEN_MSG_FRAGMENT = '{0}:{1}'.format(LOCALHOST, LISTEN_PORT)
 
+# The first Event Log query on a fresh CI runner can take well over 30s while
+# PowerShell and the Event Log service warm up, so allow a generous timeout
+# per query and keep polling until an overall deadline.
+PS_TIMEOUT = 60
+POLL_DEADLINE = 90
+
 root = None
 
 
@@ -46,7 +52,7 @@ def uninstall_quietly():
         pass
 
 
-def query_eventlog(source):
+def query_eventlog(source, timeout=PS_TIMEOUT):
     """Return concatenated messages from up to 10 most recent entries under
     `source` in the Application log, or '' if none. Uses Get-EventLog (classic
     API) which filters by Source property directly without depending on the
@@ -56,9 +62,14 @@ def query_eventlog(source):
         "Get-EventLog -LogName Application -Source '{0}' -Newest 10 | "
         "Select-Object -ExpandProperty Message"
     ).format(source)
-    ps = subprocess.run(
-        ['powershell.exe', '-NoProfile', '-Command', ps_cmd],
-        capture_output=True, text=True, timeout=30)
+    try:
+        ps = subprocess.run(
+            ['powershell.exe', '-NoProfile', '-Command', ps_cmd],
+            capture_output=True, text=True, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        print("warning: Event Log query timed out after {0:.0f}s".format(timeout),
+              file=sys.stderr)
+        return ''
     return (ps.stdout or '').strip()
 
 
@@ -74,9 +85,13 @@ def diagnostic_dump():
         "Where-Object { $_.Source -like '*ghostunnel*' } | "
         "ForEach-Object { '[Source={0}] {1}' -f $_.Source, $_.Message } "
     )
-    ps = subprocess.run(
-        ['powershell.exe', '-NoProfile', '-Command', ps_cmd],
-        capture_output=True, text=True, timeout=30)
+    try:
+        ps = subprocess.run(
+            ['powershell.exe', '-NoProfile', '-Command', ps_cmd],
+            capture_output=True, text=True, timeout=PS_TIMEOUT)
+    except subprocess.TimeoutExpired:
+        print("--- diagnostic: Event Log query timed out ---", file=sys.stderr)
+        return
     print("--- diagnostic: recent Application events with 'ghostunnel' in source ---",
           file=sys.stderr)
     print(ps.stdout or '(none)', file=sys.stderr)
@@ -111,8 +126,14 @@ try:
     # entries from prior runs of the same source.
     messages = ''
     found_listen = False
-    for _ in range(30):
-        messages = query_eventlog(SERVICE_NAME)
+    deadline = time.monotonic() + POLL_DEADLINE
+    while True:
+        # Cap each query at the time left so a slow query can't push
+        # polling past the deadline.
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            break
+        messages = query_eventlog(SERVICE_NAME, min(PS_TIMEOUT, remaining))
         if LISTEN_MSG_FRAGMENT in messages:
             found_listen = True
             break
@@ -122,11 +143,11 @@ try:
         diagnostic_dump()
         if not messages:
             raise Exception(
-                "no Event Log entries under Source={0} after 30s".format(
-                    SERVICE_NAME))
+                "no Event Log entries under Source={0} after {1}s".format(
+                    SERVICE_NAME, POLL_DEADLINE))
         raise Exception(
-            "no entry containing {0!r} under Source={1} after 30s; got:\n{2}".format(
-                LISTEN_MSG_FRAGMENT, SERVICE_NAME, messages[:500]))
+            "no entry containing {0!r} under Source={1} after {2}s; got:\n{3}".format(
+                LISTEN_MSG_FRAGMENT, SERVICE_NAME, POLL_DEADLINE, messages[:500]))
     print_ok("event log entry for this run found under Source={0}".format(
         SERVICE_NAME))
 
