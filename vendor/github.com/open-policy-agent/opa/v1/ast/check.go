@@ -35,6 +35,8 @@ type typeChecker struct {
 	schemaTypes         map[string]types.Type
 	dependentsResolver  dependentsResolver
 	withTrees           map[string]*typeTreeNode
+	replacedRules       func() map[*Rule]struct{}
+	replaced            map[*Rule]struct{}
 }
 
 // newTypeChecker returns a new typeChecker object that has no errors.
@@ -111,6 +113,26 @@ func (tc *typeChecker) WithVarRewriter(f varRewriter) *typeChecker {
 	return tc
 }
 
+// WithReplacedRules sets the function returning the rules that a with modifier
+// replaces somewhere. Their values are not known statically, so empty collections
+// in their types are typed as any. It is called at most once, and only if a rule
+// has such a type.
+func (tc *typeChecker) WithReplacedRules(f func() map[*Rule]struct{}) *typeChecker {
+	tc.replacedRules = f
+	return tc
+}
+
+func (tc *typeChecker) isReplaced(rule *Rule) bool {
+	if tc.replacedRules == nil {
+		return false
+	}
+	if tc.replaced == nil {
+		tc.replaced = tc.replacedRules()
+	}
+	_, ok := tc.replaced[rule]
+	return ok
+}
+
 // WithDependentsResolver sets the function used to look up the rules that depend
 // on the document(s) replaced by a with modifier.
 func (tc *typeChecker) WithDependentsResolver(f dependentsResolver) *typeChecker {
@@ -136,7 +158,15 @@ func (tc *typeChecker) WithAllowUndefinedFunctionCalls(allow bool) *typeChecker 
 func (tc *typeChecker) Env(builtins map[string]*Builtin) *TypeEnv {
 	env := tc.newEnv(nil)
 	for _, bi := range builtins {
-		env.tree.Put(bi.Ref(), bi.Decl)
+		// The tree only keeps the Values, so skip building a Ref and its Terms
+		// (bi.Ref()) for every builtin on every compile.
+		part, rest, dotted := strings.Cut(bi.Name, ".")
+		node := env.tree.childOrNew(InternedVarValue(part))
+		for dotted {
+			part, rest, dotted = strings.Cut(rest, ".")
+			node = node.childOrNew(InternedValue(part))
+		}
+		node.value = bi.Decl
 	}
 	return env
 }
@@ -369,6 +399,10 @@ func (tc *typeChecker) checkRule(env *TypeEnv, as *AnnotationSet, rule *Rule) {
 	}
 
 	if tpe != nil {
+		if hasEmptyCollectionType(tpe) && tc.isReplaced(rule) {
+			// e.g. `default x := {}`, which tests replace with another value.
+			tpe = relaxEmptyCollections(tpe)
+		}
 		env.tree.Insert(path, tpe, env)
 	}
 }
@@ -699,7 +733,6 @@ func (tc *typeChecker) checkExprWith(env *TypeEnv, expr *Expr, i int) *Error {
 }
 
 func unify2(env *TypeEnv, a *Term, typeA types.Type, b *Term, typeB types.Type) bool {
-
 	nilA := types.Nil(typeA)
 	nilB := types.Nil(typeB)
 
@@ -889,7 +922,8 @@ func unify1Object(env *TypeEnv, val Object, tpe *types.Object, union bool) bool 
 	if val.Len() != tpe.Len() && tpe.DynamicValue() == nil {
 		return false
 	}
-	stop := val.Until(func(k, v *Term) bool {
+	obj := objectFromObject(val)
+	stop := obj.Until(func(k, v *Term) bool {
 		if IsConstant(k.Value) {
 			if child := selectConstant(tpe, k); child != nil {
 				if !unify1(env, v, child, union) {
@@ -1100,6 +1134,13 @@ func (rc *refChecker) checkRefLeaf(tpe types.Type, ref Ref, idx int) *Error {
 	default:
 		child := selectConstant(tpe, head)
 		if child == nil {
+			if arr, ok := unwrapCollectionType(tpe).(*types.Array); ok && arr.Dynamic() == nil {
+				if n, ok := value.(Number); ok {
+					if index, ok := n.Int(); ok && (index < 0 || index >= arr.Len()) {
+						return newRefErrIndexOutOfBounds(ref[0].Location, rc.varRewriter(ref), idx, index, arr.Len())
+					}
+				}
+			}
 			return newRefErrInvalid(ref[0].Location, rc.varRewriter(ref), idx, nil, types.Keys(tpe), getOneOfForType(tpe))
 		}
 		return rc.checkRefLeaf(child, ref, idx+1)
@@ -1112,13 +1153,7 @@ func (rc *refChecker) checkRefLeaf(tpe types.Type, ref Ref, idx int) *Error {
 // can hold nothing: an object with neither static nor dynamic properties, an
 // array with no items, or a set with no element type.
 func isEmptyCollectionType(tpe types.Type) bool {
-	if named, ok := tpe.(*types.NamedType); ok {
-		tpe = named.Type
-	}
-	if rec, ok := tpe.(*types.Recursive); ok {
-		tpe = rec.Unwrap()
-	}
-	switch tpe := tpe.(type) {
+	switch tpe := unwrapCollectionType(tpe).(type) {
 	case *types.Object:
 		return len(tpe.StaticProperties()) == 0 && tpe.DynamicProperties() == nil
 	case *types.Array:
@@ -1127,6 +1162,85 @@ func isEmptyCollectionType(tpe types.Type) bool {
 		return tpe.Of() == nil
 	}
 	return false
+}
+
+// hasEmptyCollectionType returns true if tpe is, or contains, an empty collection type.
+func hasEmptyCollectionType(tpe types.Type) bool {
+	if isEmptyCollectionType(tpe) {
+		return true
+	}
+	switch tpe := tpe.(type) {
+	case *types.Object:
+		for _, p := range tpe.StaticProperties() {
+			if hasEmptyCollectionType(p.Value) {
+				return true
+			}
+		}
+		if dp := tpe.DynamicProperties(); dp != nil {
+			return hasEmptyCollectionType(dp.Value)
+		}
+	case *types.Array:
+		for i := range tpe.Len() {
+			if hasEmptyCollectionType(tpe.Select(i)) {
+				return true
+			}
+		}
+		return tpe.Dynamic() != nil && hasEmptyCollectionType(tpe.Dynamic())
+	case *types.Set:
+		return tpe.Of() != nil && hasEmptyCollectionType(tpe.Of())
+	case types.Any:
+		return slices.ContainsFunc(tpe, hasEmptyCollectionType)
+	}
+	return false
+}
+
+// relaxEmptyCollections returns tpe with every empty collection type, however
+// deeply nested, replaced by any.
+func relaxEmptyCollections(tpe types.Type) types.Type {
+	if isEmptyCollectionType(tpe) {
+		return types.A
+	}
+	switch tpe := tpe.(type) {
+	case *types.Object:
+		static := make([]*types.StaticProperty, 0, len(tpe.StaticProperties()))
+		for _, p := range tpe.StaticProperties() {
+			static = append(static, types.NewStaticProperty(p.Key, relaxEmptyCollections(p.Value)))
+		}
+		var dynamic *types.DynamicProperty
+		if dp := tpe.DynamicProperties(); dp != nil {
+			dynamic = types.NewDynamicProperty(dp.Key, relaxEmptyCollections(dp.Value))
+		}
+		return types.NewObject(static, dynamic)
+	case *types.Array:
+		static := make([]types.Type, tpe.Len())
+		for i := range static {
+			static[i] = relaxEmptyCollections(tpe.Select(i))
+		}
+		var dynamic types.Type
+		if tpe.Dynamic() != nil {
+			dynamic = relaxEmptyCollections(tpe.Dynamic())
+		}
+		return types.NewArray(static, dynamic)
+	case *types.Set:
+		return types.NewSet(relaxEmptyCollections(tpe.Of()))
+	case types.Any:
+		members := make([]types.Type, len(tpe))
+		for i, m := range tpe {
+			members[i] = relaxEmptyCollections(m)
+		}
+		return types.NewAny(members...)
+	}
+	return tpe
+}
+
+func unwrapCollectionType(tpe types.Type) types.Type {
+	if named, ok := tpe.(*types.NamedType); ok {
+		tpe = named.Type
+	}
+	if rec, ok := tpe.(*types.Recursive); ok {
+		tpe = rec.Unwrap()
+	}
+	return tpe
 }
 
 // unifies checks whether two types are compatible with each other.
@@ -1450,6 +1564,25 @@ func (r *RefErrInvalidDetail) Lines() []string {
 	return lines
 }
 
+// RefErrIndexOutOfBoundsDetail describes an undefined reference error where an
+// array with a known length is indexed outside of its bounds.
+type RefErrIndexOutOfBoundsDetail struct {
+	Ref    Ref `json:"ref"`    // invalid ref
+	Pos    int `json:"pos"`    // invalid element
+	Index  int `json:"index"`  // referenced index
+	Length int `json:"length"` // length of the array
+}
+
+// Lines returns the string representation of the detail.
+func (r *RefErrIndexOutOfBoundsDetail) Lines() []string {
+	pad := strings.Repeat(" ", len(r.Ref[:r.Pos].String())+1)
+	return []string{
+		r.Ref.String(),
+		pad + "^",
+		fmt.Sprintf("%sindex %d out of bounds for array of length %d", pad, r.Index, r.Length),
+	}
+}
+
 func formatArgs(args []types.Type) string {
 	buf := make([]string, len(args))
 	for i := range args {
@@ -1466,6 +1599,17 @@ func newRefErrInvalid(loc *Location, ref Ref, idx int, have, want types.Type, on
 		Have:  have,
 		Want:  want,
 		OneOf: oneOf,
+	}
+	return err
+}
+
+func newRefErrIndexOutOfBounds(loc *Location, ref Ref, idx, index, length int) *Error {
+	err := newRefError(loc, ref)
+	err.Details = &RefErrIndexOutOfBoundsDetail{
+		Ref:    ref,
+		Pos:    idx,
+		Index:  index,
+		Length: length,
 	}
 	return err
 }
