@@ -52,7 +52,7 @@ def uninstall_quietly():
         pass
 
 
-def query_eventlog(source):
+def query_eventlog(source, timeout=PS_TIMEOUT):
     """Return concatenated messages from up to 10 most recent entries under
     `source` in the Application log, or '' if none. Uses Get-EventLog (classic
     API) which filters by Source property directly without depending on the
@@ -65,9 +65,9 @@ def query_eventlog(source):
     try:
         ps = subprocess.run(
             ['powershell.exe', '-NoProfile', '-Command', ps_cmd],
-            capture_output=True, text=True, timeout=PS_TIMEOUT)
+            capture_output=True, text=True, timeout=timeout)
     except subprocess.TimeoutExpired:
-        print("warning: Event Log query timed out after {0}s".format(PS_TIMEOUT),
+        print("warning: Event Log query timed out after {0:.0f}s".format(timeout),
               file=sys.stderr)
         return ''
     return (ps.stdout or '').strip()
@@ -127,8 +127,13 @@ try:
     messages = ''
     found_listen = False
     deadline = time.monotonic() + POLL_DEADLINE
-    while time.monotonic() < deadline:
-        messages = query_eventlog(SERVICE_NAME)
+    while True:
+        # Cap each query at the time left so a slow query can't push
+        # polling past the deadline.
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            break
+        messages = query_eventlog(SERVICE_NAME, min(PS_TIMEOUT, remaining))
         if LISTEN_MSG_FRAGMENT in messages:
             found_listen = True
             break
