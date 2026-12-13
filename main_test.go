@@ -108,6 +108,8 @@ func TestFlagValidation(t *testing.T) {
 		*connectTimeout = 10 * time.Second
 		*useWorkloadAPITimeout = 10 * time.Minute
 		*alpn = ""
+		*minTLSVersion = ""
+		*maxTLSVersion = ""
 	}
 	defer reset()
 
@@ -148,6 +150,21 @@ func TestFlagValidation(t *testing.T) {
 	reset()
 	*alpn = "h2,,http/1.1"
 	assert.Error(t, validateFlags(nil), "--alpn with an empty entry should be rejected")
+
+	// Version-rule details are covered in tls_test.go; these cases prove that
+	// validateFlags wires in validateTLSVersions.
+	reset()
+	*minTLSVersion = "TLS1.3"
+	assert.NoError(t, validateFlags(nil), "valid --min-tls-version should be accepted")
+
+	reset()
+	*minTLSVersion = "TLS1.1"
+	assert.Error(t, validateFlags(nil), "unsupported --min-tls-version should be rejected")
+
+	reset()
+	*minTLSVersion = "TLS1.3"
+	*maxTLSVersion = "TLS1.2"
+	assert.Error(t, validateFlags(nil), "--max-tls-version below --min-tls-version should be rejected")
 }
 
 func TestServerFlagValidation(t *testing.T) {
@@ -1938,16 +1955,32 @@ func TestSetupMetricsRejectsNonPositiveInterval(t *testing.T) {
 }
 
 // TestNewMetricsPostClientHasTimeout pins that the --metrics-url HTTP client is
-// built with a timeout (so a hung receiver can't stall the push loop) and a
-// TLS 1.2 floor.
+// built with a timeout (so a hung receiver can't stall the push loop), a
+// TLS 1.2 floor by default, and the same protocol requirements as every other
+// TLS connection (--min-tls-version) when they are set.
 func TestNewMetricsPostClientHasTimeout(t *testing.T) {
-	client := newMetricsPostClient(nil, 42*time.Second)
+	origCipherSuites, origMinVersion := *enabledCipherSuites, *minTLSVersion
+	t.Cleanup(func() {
+		*enabledCipherSuites, *minTLSVersion = origCipherSuites, origMinVersion
+	})
+	*enabledCipherSuites = "AES,CHACHA"
+	*minTLSVersion = ""
+
+	client, err := newMetricsPostClient(nil, 42*time.Second)
+	require.NoError(t, err)
 	assert.Equal(t, 42*time.Second, client.Timeout, "POST client must bound each request")
 
 	transport, ok := client.Transport.(*http.Transport)
 	if assert.True(t, ok, "expected an *http.Transport") {
 		assert.Equal(t, uint16(tls.VersionTLS12), transport.TLSClientConfig.MinVersion)
+		assert.Nil(t, transport.TLSClientConfig.NextProtos, "ALPN describes the tunnel target, not the receiver")
 	}
+
+	*minTLSVersion = "TLS1.3"
+	client, err = newMetricsPostClient(nil, 42*time.Second)
+	require.NoError(t, err)
+	transport = client.Transport.(*http.Transport)
+	assert.Equal(t, uint16(tls.VersionTLS13), transport.TLSClientConfig.MinVersion, "--min-tls-version applies to the metrics receiver too")
 }
 
 func TestClientProxyFlagValidation(t *testing.T) {

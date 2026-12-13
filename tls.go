@@ -199,31 +199,101 @@ func parseALPN(spec string) ([]string, error) {
 	return protos, nil
 }
 
+// tlsOptions collects the TLS protocol settings that are shared by every
+// tls.Config Ghostunnel builds (tunnel listener, tunnel dialer, proxy dialer,
+// status port, metrics receiver). It is filled from flags by tlsOptionsFromFlags.
+type tlsOptions struct {
+	// cipherSuites is the --cipher-suites spec (TLS 1.2 only; see resolveCipherSuites).
+	cipherSuites string
+	// allowUnsafeCipherSuites unlocks unsafeCipherSuites in the spec.
+	allowUnsafeCipherSuites bool
+	// minVersion and maxVersion are the --min-tls-version/--max-tls-version
+	// values; empty leaves the default (TLS 1.2 minimum, no explicit maximum).
+	minVersion string
+	maxVersion string
+	// alpn is the --alpn spec; empty disables ALPN.
+	alpn string
+}
+
+// tlsOptionsFromFlags builds the tlsOptions for the tunnel itself (the server
+// listener or the client's target dialer) from the global flags. The other TLS
+// peers (status port, HTTPS proxy, metrics receiver) derive theirs with
+// withoutALPN.
+func tlsOptionsFromFlags() tlsOptions {
+	return tlsOptions{
+		cipherSuites:            *enabledCipherSuites,
+		allowUnsafeCipherSuites: *allowUnsafeCipherSuites,
+		minVersion:              *minTLSVersion,
+		maxVersion:              *maxTLSVersion,
+		alpn:                    *alpn,
+	}
+}
+
+// withoutALPN returns the options for a TLS peer that is not the tunnel
+// target: the status port, which always serves HTTPS (a tunnel configured for,
+// say, --alpn=postgresql would otherwise lock out monitoring clients), and the
+// HTTPS proxy and metrics receiver, with which --alpn is not negotiated
+// because it applies to the target inside the tunnel. Everything else,
+// --min-tls-version included, applies to these peers as it does to the
+// tunnel: a requirement is a requirement for every TLS connection Ghostunnel
+// makes or accepts.
+func (o tlsOptions) withoutALPN() tlsOptions {
+	o.alpn = ""
+	return o
+}
+
+// resolveTLSVersions turns the --min-tls-version/--max-tls-version flags into
+// crypto/tls version constants. An empty minimum means TLS 1.2 and an empty
+// maximum means "no explicit maximum" (returned as zero, which crypto/tls
+// treats as its own default). A maximum below the minimum is rejected.
+func resolveTLSVersions(minVersion, maxVersion string) (uint16, uint16, error) {
+	minVer := uint16(tls.VersionTLS12)
+	if minVersion != "" {
+		v, err := parseTLSVersion(minVersion)
+		if err != nil {
+			return 0, 0, fmt.Errorf("invalid min TLS version: %w", err)
+		}
+		minVer = v
+	}
+
+	var maxVer uint16
+	if maxVersion != "" {
+		v, err := parseTLSVersion(maxVersion)
+		if err != nil {
+			return 0, 0, fmt.Errorf("invalid max TLS version: %w", err)
+		}
+		maxVer = v
+	}
+
+	if maxVer != 0 && maxVer < minVer {
+		return 0, 0, fmt.Errorf("max TLS version %s is lower than min TLS version %s", tls.VersionName(maxVer), tls.VersionName(minVer))
+	}
+	return minVer, maxVer, nil
+}
+
 // buildConfig builds a generic tls.Config
-func buildConfig(enabledCipherSuites string, maxTLSVersion string, allowUnsafe bool, nextProtos string) (*tls.Config, error) {
+func buildConfig(opts tlsOptions) (*tls.Config, error) {
 	// List of cipher suite preferences:
 	// * We list ECDSA ahead of RSA to prefer ECDSA for multi-cert setups.
 	// * We list AES-128 ahead of AES-256 for performance reasons.
 
-	suites, err := resolveCipherSuites(enabledCipherSuites, allowUnsafe)
+	suites, err := resolveCipherSuites(opts.cipherSuites, opts.allowUnsafeCipherSuites)
+	if err != nil {
+		return nil, err
+	}
+
+	minVer, maxVer, err := resolveTLSVersions(opts.minVersion, opts.maxVersion)
 	if err != nil {
 		return nil, err
 	}
 
 	config := &tls.Config{
-		MinVersion:   tls.VersionTLS12,
+		MinVersion:   minVer,
+		MaxVersion:   maxVer,
 		CipherSuites: suites,
 	}
 
-	if maxTLSVersion != "" {
-		maxVer, err := parseTLSVersion(maxTLSVersion)
-		if err != nil {
-			return nil, fmt.Errorf("invalid max TLS version: %w", err)
-		}
-		config.MaxVersion = maxVer
-	}
-
-	protos, err := parseALPN(nextProtos)
+	protos, err := parseALPN(opts.alpn)
 	if err != nil {
 		return nil, err
 	}
@@ -233,15 +303,15 @@ func buildConfig(enabledCipherSuites string, maxTLSVersion string, allowUnsafe b
 }
 
 // buildClientConfig builds a tls.Config for clients
-func buildClientConfig(enabledCipherSuites string, maxTLSVersion string, allowUnsafe bool, nextProtos string) (*tls.Config, error) {
+func buildClientConfig(opts tlsOptions) (*tls.Config, error) {
 	// At the moment, we don't apply any extra settings on top of the generic
 	// config for client contexts
-	return buildConfig(enabledCipherSuites, maxTLSVersion, allowUnsafe, nextProtos)
+	return buildConfig(opts)
 }
 
 // buildServerConfig builds a tls.Config for servers
-func buildServerConfig(enabledCipherSuites string, maxTLSVersion string, allowUnsafe bool, nextProtos string) (*tls.Config, error) {
-	config, err := buildConfig(enabledCipherSuites, maxTLSVersion, allowUnsafe, nextProtos)
+func buildServerConfig(opts tlsOptions) (*tls.Config, error) {
+	config, err := buildConfig(opts)
 	if err != nil {
 		return nil, err
 	}
