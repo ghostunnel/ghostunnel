@@ -69,11 +69,11 @@ An ML-DSA private key has three PKCS#8 encodings:
 | Encoding | Written by | PEM, JCEKS | PKCS#12 |
 |----------|------------|------------|---------|
 | seed-only | Go, OpenSSL with `ml-dsa.output_formats=seed-only` | Yes | Yes |
-| seed and expanded key (`seed-priv`) | OpenSSL 3.5 (default) | No | Yes; the seed is used |
+| seed and expanded key (`seed-priv`) | OpenSSL 3.5 (default) | {{% since "v1.12.1" %}}Yes since v1.12.1; before,{{% /since %}} No | Yes; the seed is used |
 | expanded key only (`priv-only`) | OpenSSL without a retained seed | No | No |
 
 A key from `openssl genpkey -algorithm ML-DSA-65` therefore works in a PKCS#12
-keystore as is. To use it as a PEM file, write it in the seed-only encoding:
+keystore as is. To use it as a PEM file,{{% since "v1.12.1" %}}&#32;in releases before v1.12.1,{{% /since %}} write it in the seed-only encoding:
 
 ```bash
 openssl pkey -provparam ml-dsa.output_formats=seed-only \

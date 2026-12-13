@@ -214,7 +214,11 @@ def run_mldsa_peer(mode, listen_port, target_port):
                            '--cacert=pqroot.crt',
                            access,
                            '--status={0}:{1}'.format(LOCALHOST, status_port)])
-    TcpClient(status_port).connect(20)
+    try:
+        TcpClient(status_port).connect(20)
+    except Exception:
+        terminate(peer)
+        raise
     return peer
 
 

@@ -88,8 +88,7 @@ configuration is needed.
 
 {{% since "v1.12.0" %}}
 ML-DSA keys also work in PKCS#12 keystores (`--keystore`), including keys in
-the seed-and-expanded-key encoding that OpenSSL writes by default; PEM files
-need the seed-only encoding. See
+the seed-and-expanded-key encoding that OpenSSL writes by default; PEM files{{% since "v1.12.1" %}}, in releases before v1.12.1,{{% /since %}} need the seed-only encoding. See
 [Certificate Formats]({{< ref "formats.md#ml-dsa-keys" >}}). X509-SVIDs
 and trust bundles from the SPIFFE Workload API can use ML-DSA too.
 {{% /since %}}
