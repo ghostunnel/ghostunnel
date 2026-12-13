@@ -135,6 +135,7 @@ func (c *spiffeTLSConfig) buildClientConfig() *tls.Config {
 	// albeit with an empty set of verified chains. The VerifyPeerCertificate
 	// callback provided by the SPIFFE library will perform SPIFFE
 	// authentication against the raw certificates.
+	//nolint:gosec // G402: SPIFFE authentication is done in VerifyPeerCertificate below.
 	config.InsecureSkipVerify = true
 	config.VerifyPeerCertificate = spiffeConfig.WrapVerifyPeerCertificate(config.VerifyPeerCertificate, c.source, spiffeConfig.AuthorizeAny()) //nolint:gosec // G123: client configs set no ClientSessionCache, so these connections never resume and the check always runs.
 	if !c.clientDisableAuth {
@@ -171,6 +172,7 @@ func (c *spiffeTLSConfig) buildServerConfig() *tls.Config {
 	// albeit with an empty set of verified chains. The VerifyPeerCertificate
 	// callback provided by the SPIFFE library will perform SPIFFE
 	// authentication against the raw certificates.
+	//nolint:gosec // G402: SPIFFE authentication is done in VerifyPeerCertificate below.
 	config.InsecureSkipVerify = true
 	config.VerifyPeerCertificate = spiffeConfig.WrapVerifyPeerCertificate(config.VerifyPeerCertificate, c.source, spiffeConfig.AuthorizeAny()) //nolint:gosec // G123: intentional. A resumed connection reuses the access control decision from its original full handshake; certloader.BindSessionsToGeneration bounds that by invalidating every session on reload.
 	config.GetCertificate = spiffeConfig.GetCertificate(c.source)

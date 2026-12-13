@@ -1275,7 +1275,7 @@ func clientBackendDialer(
 	if clientACL.PinningEnabled() {
 		// SPKIPin-based verification: skip chain and hostname validation.
 		// The ACL callback will verify the SPKI hash.
-		config.InsecureSkipVerify = true
+		config.InsecureSkipVerify = true //nolint:gosec // G402: the SPKI pin is verified in VerifyPeerCertificate below.
 	}
 
 	config.VerifyPeerCertificate = clientACL.VerifyPeerCertificateClient //nolint:gosec // G123: client configs set no ClientSessionCache, so these connections never resume and the check always runs.

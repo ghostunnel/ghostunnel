@@ -4,6 +4,38 @@ Changes
 v3 has many incompatibilities with v2. To see the full list of differences between
 v2 and v3, please read the Changes-v3.md file (https://github.com/lestrrat-go/jwx/blob/develop/v3/Changes-v3.md)
 
+v3.5.1 3 Dec 2026
+  * [jwe][jwt] A `jwe.WithKey` option that carries
+    `jwe.WithPerRecipientHeaders` can now be used for any number of
+    `jwe.Encrypt` calls, including concurrent ones, and every call applies the
+    given headers, such as `kid`. The same holds for a `jwt.Serializer` set up
+    with such an option. In a message with several recipients, each recipient
+    now has its own header values, such as the `iv` and `tag` of AES-GCM key
+    wrapping.
+
+  * [jwt] A `jwt.Serializer` with a signing step can now be shared between
+    goroutines. `jwt.Serializer` and `jwt.Sign` now add `typ`, and `cty` for
+    nested tokens, to a copy of the headers given to `jws.WithProtectedHeaders`,
+    so the caller's `jws.Headers` stay unchanged and nothing carries over into
+    later tokens.
+
+v3.5.0 27 Nov 2026
+  * [jwk][jws] Added `jwk.WithRejectSmallOrderEd25519Keys`, a global option for
+    `jwk.Configure`. When set to true, `jwk.Parse`, `jwk.Import`, and
+    `Key.Validate` reject an Ed25519 public key that encodes a point of small
+    order, and `jws.Verify` and `jwt.Parse` reject such a key as a verification
+    key. A small-order key, such as the identity point `01 00 ... 00`, verifies
+    a fixed signature for any message. The option is false by default, so
+    existing behavior is unchanged.
+
+  * [jwe] `jwe.WithCBCBufferSize` now also limits AES-CBC decryption. Before,
+    the limit applied only to encryption, so `jwe.Decrypt` allocated buffers
+    sized by the ciphertext, up to about three times its length, before the
+    authentication tag was checked. `jwe.Decrypt` now rejects a CBC ciphertext
+    larger than the limit before it allocates. AES-GCM is not affected. The
+    default limit is 256 MiB, so callers that never set the option see no
+    change unless they decrypt a CBC ciphertext larger than that.
+
 v3.4.0 23 Oct 2026
   * [jwe] `jwe.Decrypt` now tries each key provider in turn and moves on to
     the next one when a provider returns an error, as `jws.Verify` does.
