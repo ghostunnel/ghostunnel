@@ -50,8 +50,27 @@
       {{ $latestRC = $candidate }}
     {{ end }}
   {{ end }}
+  {{/* Recent releases: every stable release of the two newest minor versions,
+       shown in full as a change log. Superseded release candidates are left
+       to the older releases. */}}
+  {{ $minors := slice }}
+  {{ range $stable }}
+    {{ $minor := replaceRE `^(v\d+\.\d+)\..*$` "$1" .Title }}
+    {{ if and (lt (len $minors) 2) (not (in $minors $minor)) }}
+      {{ $minors = $minors | append $minor }}
+    {{ end }}
+  {{ end }}
+  {{ $recent := slice }}
+  {{ range $stable }}
+    {{ if in $minors (replaceRE `^(v\d+\.\d+)\..*$` "$1" .Title) }}
+      {{ $recent = $recent | append . }}
+    {{ end }}
+  {{ end }}
   {{/* Build a set of featured page paths for deduplication */}}
-  {{ $featured := slice $latestStable.File.Path }}
+  {{ $featured := slice }}
+  {{ range $recent }}
+    {{ $featured = $featured | append .File.Path }}
+  {{ end }}
   {{ with $latestRC }}
     {{ $featured = $featured | append .File.Path }}
   {{ end }}
@@ -75,14 +94,14 @@
     {{ partial "release-downloads.html" $p }}
   </div>
   {{ end }}
-  {{/* Render latest stable */}}
-  {{ $p := $latestStable }}
+  {{/* Render recent stable releases; only the latest gets a download bar */}}
+  {{ range $i, $p := $recent }}
   <div class="release-entry" id="{{ $p.Title }}">
     <div class="release-header">
       <h2>{{ $p.Title }}</h2>
       <div class="release-meta">
         <time datetime="{{ $p.Date.Format "2006-01-02" }}">{{ $p.Date.Format "January 2, 2006" }}</time>
-        {{ with $latestRC }}<span class="badge stable">Stable</span>{{ end }}
+        {{ if and (eq $i 0) $latestRC }}<span class="badge stable">Stable</span>{{ end }}
         <span class="release-links">
           <a href="https://github.com/ghostunnel/ghostunnel/releases/tag/{{ $p.Title }}">{{ partial "icon-github.html" }} GitHub</a>
           <a href="https://hub.docker.com/r/ghostunnel/ghostunnel/tags?name={{ $p.Title }}">{{ partial "icon-docker.html" }} Docker Hub</a>
@@ -92,8 +111,9 @@
     <div class="release-body">
       {{ partial "linkify-prs.html" $p.Content }}
     </div>
-    {{ partial "release-downloads.html" $p }}
+    {{ if eq $i 0 }}{{ partial "release-downloads.html" $p }}{{ end }}
   </div>
+  {{ end }}
   {{/* Render older releases (everything not featured) */}}
   {{ $older := where $allPages ".File.Path" "not in" $featured }}
   {{ with $older }}
