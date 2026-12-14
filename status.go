@@ -170,7 +170,16 @@ func (s *statusHandler) status(ctx context.Context) statusResponse {
 		BackendStatus: "ok",
 	}
 
-	if err := s.checkBackendStatus(ctx); err != nil {
+	s.mu.Lock()
+	stopping := s.stopping
+	s.mu.Unlock()
+
+	if stopping {
+		// We answer 503 whatever the backend says, so don't check it: a
+		// backend that hangs must not delay the answer to a health checker.
+		resp.BackendOk = false
+		resp.BackendStatus = "unknown"
+	} else if err := s.checkBackendStatus(ctx); err != nil {
 		resp.BackendOk = false
 		resp.BackendError = err.Error()
 		resp.BackendStatus = "critical"

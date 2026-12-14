@@ -17,7 +17,6 @@
 package main
 
 import (
-	"context"
 	"os"
 	"os/signal"
 	"slices"
@@ -25,12 +24,6 @@ import (
 
 	"github.com/ghostunnel/ghostunnel/proxy"
 )
-
-// statusShutdownTimeout bounds how long we wait for in-flight requests on the
-// status port to complete before exiting, after the proxy has drained. It is
-// short because connections that have yet to send a request count as in-flight
-// too, and a health checker holding one open must not delay the exit.
-const statusShutdownTimeout = 100 * time.Millisecond
 
 // isShutdownSignal checks if the received signal is a shutdown signal
 // and returns true if that's the case. Returns false if the signal is
@@ -57,21 +50,16 @@ func (env *Environment) signalHandler(p *proxy.Proxy) {
 
 		// The status listener stays open while we drain, so health checkers
 		// get an explicit 503 from /_status instead of a refused connection.
-		// It is closed by finishShutdown once the proxy has drained, or right
+		// It is closed by closeStatus once the proxy has drained, or right
 		// before the forced exit below.
 		env.status.Stopping()
 
 		// Force-exit after timeout
-		env.forceExit = time.AfterFunc(env.shutdownTimeout, func() {
+		time.AfterFunc(env.shutdownTimeout, func() {
 			// Graceful shutdown timeout reached. If we can't drain connections
 			// to exit gracefully after this timeout, let's just exit.
 			logger.Printf("graceful shutdown timeout: forcing exit")
-			if env.statusHTTP != nil {
-				// Close the listener so a status socket of ours (unix:PATH)
-				// is unlinked rather than left behind.
-				//nolint:errcheck
-				env.statusHTTP.Close()
-			}
+			env.closeStatus()
 			exitFunc(1)
 		})
 
@@ -109,22 +97,13 @@ func (env *Environment) signalHandler(p *proxy.Proxy) {
 	}
 }
 
-// finishShutdown is called once the proxy has drained. It disarms the forced
-// exit, so that closing the status port cannot turn a clean drain into a
-// timeout, and then shuts down the status HTTP server (if configured).
-// In-flight requests, such as the response to the POST /_shutdown that started
-// the shutdown, get statusShutdownTimeout to complete, so that a slow status
-// client cannot hold up process exit.
-func (env *Environment) finishShutdown() {
-	if env.forceExit != nil {
-		env.forceExit.Stop()
-	}
-	if env.statusHTTP == nil {
-		return
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), statusShutdownTimeout)
-	defer cancel()
-	if err := env.statusHTTP.Shutdown(ctx); err != nil {
+// closeStatus closes the status HTTP server (if configured), once the proxy
+// has drained or the shutdown timeout has fired. Closing the listener rather
+// than leaving it to the process exit makes sure that a status socket of ours
+// (unix:PATH) is unlinked. Open connections are closed without waiting for
+// them, so that a status client cannot hold up the exit.
+func (env *Environment) closeStatus() {
+	if env.statusHTTP != nil {
 		//nolint:errcheck
 		env.statusHTTP.Close()
 	}

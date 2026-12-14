@@ -61,8 +61,8 @@ When a shutdown is triggered, the following happens in order:
    of the internal status listener.{{% since "v1.12.1" %}}&#32;Since v1.12.1,
    the status listener stays open instead and is closed right before the
    process exits (step 6). Health checks against `/_status` get an explicit
-   503 with message `stopping` while connections drain, whatever the state of
-   the backend, and `/_metrics` remains available.{{% /since %}}
+   503 with message `stopping` while connections drain, without the backend
+   being checked, and `/_metrics` remains available.{{% /since %}}
 3. **Force-exit timer starts**: a timer begins counting down from the
    `--shutdown-timeout` value (default: 5 minutes).
 4. **Listener closes**: Ghostunnel stops accepting new connections.

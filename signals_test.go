@@ -235,8 +235,8 @@ func getStatus(url string) (int, statusResponse, error) {
 }
 
 // The status server keeps serving after shutdown has started, answering 503
-// "stopping" even though the backend is healthy, and only goes away once the
-// proxy has drained and finishShutdown is called.
+// "stopping", and only goes away once the proxy has drained and closeStatus is
+// called.
 func TestStatusServedWhileDraining(t *testing.T) {
 	origExit := exitFunc
 	defer func() { exitFunc = origExit }()
@@ -258,15 +258,14 @@ func TestStatusServedWhileDraining(t *testing.T) {
 		assert.Equal(t, http.StatusServiceUnavailable, code)
 		assert.False(t, status.Ok)
 		assert.Equal(t, "stopping", status.Message)
-		assert.True(t, status.BackendOk, "the backend is healthy, the 503 must come from stopping")
+		assert.Equal(t, "unknown", status.BackendStatus, "the backend is not checked while stopping")
 	}
 
 	p.Wait()
-	env.finishShutdown()
+	env.closeStatus()
 
 	_, _, err = getStatus(url)
 	assert.Error(t, err, "status server must be closed once drained")
-	assert.False(t, env.forceExit.Stop(), "the forced exit must be disarmed once drained")
 }
 
 // When the shutdown timeout fires, the status server is closed and the process
@@ -293,27 +292,42 @@ func TestStatusClosedOnShutdownTimeout(t *testing.T) {
 	assert.Error(t, err, "status server must be closed before the forced exit")
 }
 
-// finishShutdown is a no-op without a status server, and does not wait for
-// more than statusShutdownTimeout on a client that never finishes its request.
-func TestFinishShutdownIsBounded(t *testing.T) {
-	(&Environment{}).finishShutdown()
+// closeStatus is a no-op without a status server, and returns without waiting
+// for a request that is still in flight. The request is parked inside a
+// handler, which no server timeout cuts short, for far longer than closeStatus
+// is given: a graceful shutdown here would fail the test.
+func TestCloseStatusDoesNotWait(t *testing.T) {
+	(&Environment{}).closeStatus()
 
 	env, _, url := newShutdownTestEnvironment(t, time.Hour)
 
-	conn, err := net.Dial("tcp", url[len("http://"):len(url)-len("/_status")])
-	require.NoError(t, err)
-	defer conn.Close()
-	_, err = conn.Write([]byte("GET /_status HTTP/1.1\r\n"))
-	require.NoError(t, err)
+	inFlight := make(chan struct{})
+	release := make(chan struct{})
+	defer close(release)
+	env.statusHTTP.Handler.(*http.ServeMux).HandleFunc("/hang", func(http.ResponseWriter, *http.Request) {
+		close(inFlight)
+		<-release
+	})
 
-	// Wait for the server to have picked up the connection.
-	_, _, err = getStatus(url)
-	require.NoError(t, err)
+	go http.Get(url[:len(url)-len("/_status")] + "/hang") //nolint:errcheck
 
-	start := time.Now()
-	env.finishShutdown()
-	assert.Less(t, time.Since(start), statusShutdownTimeout+5*time.Second)
+	select {
+	case <-inFlight:
+	case <-time.After(5 * time.Second):
+		t.Fatal("request did not reach the status server")
+	}
 
-	_, _, err = getStatus(url)
+	closed := make(chan struct{})
+	go func() {
+		env.closeStatus()
+		close(closed)
+	}()
+	select {
+	case <-closed:
+	case <-time.After(2 * time.Second):
+		t.Fatal("closeStatus waited for an in-flight request")
+	}
+
+	_, _, err := getStatus(url)
 	assert.Error(t, err)
 }

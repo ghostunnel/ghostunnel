@@ -31,8 +31,8 @@ def assert_stopping():
         info = json.loads(e.read().decode())
     if info['ok'] or info['message'] != 'stopping':
         raise Exception("unexpected status while draining: {0}".format(info))
-    if not info['backend_ok']:
-        raise Exception("backend should be healthy while draining: {0}".format(info))
+    if info['backend_ok'] or info['backend_status'] != 'unknown':
+        raise Exception("backend should not be checked while draining: {0}".format(info))
 
 
 def assert_echo(client, payload):
@@ -54,8 +54,8 @@ try:
 
     TlsClient(None, 'root', STATUS_PORT).connect(20, 'server')
 
-    # The backend stays up throughout, so the backend check passes and any
-    # 503 from /_status is down to the shutdown alone.
+    # The backend stays up throughout, so /_status returns 200 until the
+    # shutdown and any 503 after it is down to the shutdown alone.
     backend = BackendServer().start()
 
     # in-flight connection keeps ghostunnel draining after the shutdown request
