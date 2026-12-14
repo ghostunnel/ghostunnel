@@ -18,11 +18,16 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"net"
+	"net/http"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/ghostunnel/ghostunnel/certloader"
+	"github.com/ghostunnel/ghostunnel/proxy"
 	"github.com/open-policy-agent/opa/v1/rego"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -172,4 +177,143 @@ func TestReloadAdvancesBeforeListening(t *testing.T) {
 	assert.Equal(t, "listening", env.status.status(context.Background()).Message)
 	assert.Equal(t, before+1, env.sessionGeneration.Current(),
 		"the generation must have advanced by the time the status reads listening")
+}
+
+// newShutdownTestEnvironment returns an Environment with a live status server
+// and a proxy for it to shut down, along with the URL of /_status.
+func newShutdownTestEnvironment(t *testing.T, shutdownTimeout time.Duration) (*Environment, *proxy.Proxy, string) {
+	t.Helper()
+
+	statusListener, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	proxyListener, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+
+	env := &Environment{
+		status:          newStatusHandler(dummyDial, "test", "127.0.0.1:0", "127.0.0.1:0", ""),
+		shutdownChannel: make(chan bool, 1),
+		shutdownTimeout: shutdownTimeout,
+	}
+	mux := http.NewServeMux()
+	mux.Handle("/_status", env.status)
+	env.statusHTTP = &http.Server{Handler: mux, ReadHeaderTimeout: time.Second}
+	go env.statusHTTP.Serve(statusListener) //nolint:errcheck
+	t.Cleanup(func() { env.statusHTTP.Close() })
+
+	p := proxy.New(
+		proxyListener,
+		proxy.Timeouts{Connect: time.Second, Close: time.Second},
+		0,
+		dummyDial,
+		logger,
+		proxy.LogEverything,
+		proxy.ProxyProtocolOff,
+		nil,
+	)
+	t.Cleanup(p.Shutdown)
+
+	env.status.Listening()
+	return env, p, "http://" + statusListener.Addr().String() + "/_status"
+}
+
+// getStatus fetches /_status on a fresh connection, so that a closed status
+// listener shows up as an error rather than being masked by keep-alive.
+func getStatus(url string) (int, statusResponse, error) {
+	client := &http.Client{
+		Transport: &http.Transport{DisableKeepAlives: true},
+		Timeout:   5 * time.Second,
+	}
+	resp, err := client.Get(url)
+	if err != nil {
+		return 0, statusResponse{}, err
+	}
+	defer resp.Body.Close()
+
+	var status statusResponse
+	err = json.NewDecoder(resp.Body).Decode(&status)
+	return resp.StatusCode, status, err
+}
+
+// The status server keeps serving after shutdown has started, answering 503
+// "stopping" even though the backend is healthy, and only goes away once the
+// proxy has drained and finishShutdown is called.
+func TestStatusServedWhileDraining(t *testing.T) {
+	origExit := exitFunc
+	defer func() { exitFunc = origExit }()
+	exitFunc = func(int) {}
+
+	env, p, url := newShutdownTestEnvironment(t, time.Hour)
+
+	code, status, err := getStatus(url)
+	require.NoError(t, err)
+	assert.Equal(t, http.StatusOK, code)
+	assert.Equal(t, "listening", status.Message)
+
+	env.shutdownChannel <- true
+	env.signalHandler(p)
+
+	for range 3 {
+		code, status, err = getStatus(url)
+		require.NoError(t, err, "status server must stay up while draining")
+		assert.Equal(t, http.StatusServiceUnavailable, code)
+		assert.False(t, status.Ok)
+		assert.Equal(t, "stopping", status.Message)
+		assert.True(t, status.BackendOk, "the backend is healthy, the 503 must come from stopping")
+	}
+
+	p.Wait()
+	env.finishShutdown()
+
+	_, _, err = getStatus(url)
+	assert.Error(t, err, "status server must be closed once drained")
+	assert.False(t, env.forceExit.Stop(), "the forced exit must be disarmed once drained")
+}
+
+// When the shutdown timeout fires, the status server is closed and the process
+// exits with code 1.
+func TestStatusClosedOnShutdownTimeout(t *testing.T) {
+	origExit := exitFunc
+	defer func() { exitFunc = origExit }()
+	exited := make(chan int, 1)
+	exitFunc = func(code int) { exited <- code }
+
+	env, p, url := newShutdownTestEnvironment(t, 10*time.Millisecond)
+
+	env.shutdownChannel <- true
+	env.signalHandler(p)
+
+	select {
+	case code := <-exited:
+		assert.Equal(t, 1, code)
+	case <-time.After(5 * time.Second):
+		t.Fatal("shutdown timeout did not force an exit")
+	}
+
+	_, _, err := getStatus(url)
+	assert.Error(t, err, "status server must be closed before the forced exit")
+}
+
+// finishShutdown is a no-op without a status server, and does not wait for
+// more than statusShutdownTimeout on a client that never finishes its request.
+func TestFinishShutdownIsBounded(t *testing.T) {
+	(&Environment{}).finishShutdown()
+
+	env, _, url := newShutdownTestEnvironment(t, time.Hour)
+
+	conn, err := net.Dial("tcp", url[len("http://"):len(url)-len("/_status")])
+	require.NoError(t, err)
+	defer conn.Close()
+	_, err = conn.Write([]byte("GET /_status HTTP/1.1\r\n"))
+	require.NoError(t, err)
+
+	// Wait for the server to have picked up the connection.
+	_, _, err = getStatus(url)
+	require.NoError(t, err)
+
+	start := time.Now()
+	env.finishShutdown()
+	assert.Less(t, time.Since(start), statusShutdownTimeout+5*time.Second)
+
+	_, _, err = getStatus(url)
+	assert.Error(t, err)
 }

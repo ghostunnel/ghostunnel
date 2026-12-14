@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 
-from common import LOCALHOST, RootCert, STATUS_PORT, SocketPair, TcpServer, TlsClient, print_ok, run_ghostunnel, require_platform, terminate, LISTEN_PORT, TARGET_PORT
+from common import LOCALHOST, RootCert, STATUS_PORT, SocketPair, TcpServer, TlsClient, print_ok, run_ghostunnel, require_platform, status_info, terminate, LISTEN_PORT, TARGET_PORT
 import signal
 import time
 
@@ -37,6 +37,11 @@ try:
     print_ok('sending SIGHUP mid-drain')
     ghostunnel.send_signal(signal.SIGHUP)
     time.sleep(1)
+
+    # the status port keeps serving while draining, and stays at "stopping"
+    info = status_info()
+    if not info or info['ok'] or info['message'] != 'stopping':
+        raise Exception('expected status "stopping" while draining, got {0}'.format(info))
 
     pair1.cleanup()
 

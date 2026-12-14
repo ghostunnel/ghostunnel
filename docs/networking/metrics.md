@@ -99,6 +99,10 @@ The `/_status` JSON response includes:
 * `backend_error`: string of error message if the check failed
 
 If the backend check fails, the `/_status` endpoint returns HTTP 503.
+{{% since "v1.12.1" %}}
+It also returns HTTP 503, with message `stopping`, for as long as connections
+drain during a [graceful shutdown]({{< ref "graceful-shutdown.md" >}}).
+{{% /since %}}
 
 ## Metric Names
 

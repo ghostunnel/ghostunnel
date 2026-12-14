@@ -188,6 +188,15 @@ func TestStatusHandlerStopping(t *testing.T) {
 	if response.Code != 503 {
 		t.Error("status should return 503 when stopping")
 	}
+
+	var resp statusResponse
+	if err := json.Unmarshal(response.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("unable to parse status response: %v", err)
+	}
+	if resp.Ok || resp.Message != "stopping" || !resp.BackendOk {
+		t.Errorf("want ok=false, message=stopping, backend_ok=true; got ok=%v, message=%q, backend_ok=%v",
+			resp.Ok, resp.Message, resp.BackendOk)
+	}
 }
 
 func TestStatusHandlerResponses(t *testing.T) {

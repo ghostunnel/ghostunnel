@@ -225,6 +225,7 @@ type Environment struct {
 	statusHTTP           *http.Server
 	shutdownChannel      chan bool
 	shutdownTimeout      time.Duration
+	forceExit            *time.Timer // exits the process if the drain exceeds shutdownTimeout; set by signalHandler
 	dial                 proxy.DialFunc
 	metrics              *metrics.Registry
 	proxyMetrics         *metrics.Metrics
@@ -1077,6 +1078,7 @@ func serverListen(env *Environment, regoPolicy policy.Policy) error {
 	env.status.HandleWatchdog()
 	env.signalHandler(p)
 	p.Wait()
+	env.finishShutdown()
 
 	return nil
 }
@@ -1120,6 +1122,7 @@ func clientListen(env *Environment) error {
 	env.status.HandleWatchdog()
 	env.signalHandler(p)
 	p.Wait()
+	env.finishShutdown()
 
 	return nil
 }
@@ -1128,7 +1131,9 @@ func clientListen(env *Environment) error {
 // The send is non-blocking so repeated requests after shutdown has already
 // been requested do not block the handler goroutine (which would stall
 // graceful shutdown of the status HTTP server and leak goroutines until the
-// shutdown timeout fires).
+// shutdown timeout fires). The status server keeps serving while connections
+// drain, so such repeated requests are expected; they get a 200 and are
+// otherwise ignored.
 func (env *Environment) shutdownHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		w.WriteHeader(http.StatusMethodNotAllowed)
