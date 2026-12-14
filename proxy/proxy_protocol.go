@@ -46,6 +46,15 @@ const (
 	pp2ClientCertSess = 0x04
 )
 
+// Values for the verify field of the PP2_TYPE_SSL TLV (spec section 2.2.6):
+// zero if the client presented a certificate and it was successfully verified,
+// non-zero otherwise. The spec assigns no meaning to particular non-zero
+// values, so we use 1.
+const (
+	pp2VerifyOK          uint32 = 0
+	pp2VerifyNotVerified uint32 = 1
+)
+
 func transportProtocol(c net.Conn) proxyproto.AddressFamilyAndProtocol {
 	switch addr := c.RemoteAddr().(type) {
 	case *net.TCPAddr:
@@ -154,9 +163,21 @@ func buildSSLTLV(state *tls.ConnectionState, mode ProxyProtocolMode) (proxyproto
 		// on this connection either way.
 		flags |= pp2ClientCertConn | pp2ClientCertSess
 	}
+	// The handshake has completed, so any certificate in PeerCertificates has
+	// passed whatever verification is configured (chain plus access control
+	// flags, SPKI pin, or SPIFFE), on this connection or on the one whose
+	// session it resumes. Without a certificate (--disable-authentication)
+	// nothing was verified, and verify must be non-zero. Unlike the flags and
+	// the sub-TLVs above, this does not depend on the mode: verify is a
+	// mandatory field, and reporting an authenticated client as unverified in
+	// ProxyProtocolTLS mode would be wrong.
+	verify := pp2VerifyNotVerified
+	if len(state.PeerCertificates) > 0 {
+		verify = pp2VerifyOK
+	}
 	var header [5]byte
 	header[0] = flags
-	binary.BigEndian.PutUint32(header[1:5], 0) // verify=0, cert already verified by ghostunnel
+	binary.BigEndian.PutUint32(header[1:5], verify)
 
 	// Encode sub-TLVs and append after the 5-byte header
 	subTLVBytes, err := proxyproto.JoinTLVs(subTLVs)
