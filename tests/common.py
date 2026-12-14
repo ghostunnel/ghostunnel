@@ -940,6 +940,24 @@ def reload_args():
     """Extra args to enable certificate reload on Windows via --timed-reload."""
     return ['--timed-reload=1s'] if IS_WINDOWS else []
 
+def replace_file(src, dst):
+    """Atomically replace dst with src, like os.replace.
+
+    On Windows the replace fails with PermissionError while another process
+    has dst open, which happens when ghostunnel is in the middle of a
+    --timed-reload cycle and is reading the file. The reload holds the file
+    only briefly, so retry for a few seconds."""
+    deadline = time.time() + 5
+    while True:
+        try:
+            os.replace(src, dst)
+            return
+        except PermissionError:
+            if not IS_WINDOWS or time.time() >= deadline:
+                raise
+            time.sleep(0.05)
+
+
 def trigger_reload(ghostunnel):
     """Trigger a certificate/config reload.
 

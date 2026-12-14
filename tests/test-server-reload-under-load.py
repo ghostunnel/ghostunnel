@@ -15,7 +15,7 @@ have completed with zero errors, matching sent/received hashes, and a
 minimum number of roundtrips; the conn.open metric must drop back to zero.
 """
 
-from common import LOCALHOST, RootCert, BackendServer, TlsClient, print_ok, \
+from common import LOCALHOST, RootCert, BackendServer, TlsClient, print_ok, replace_file, \
     recv_exact, reload_and_wait, reload_args, run_ghostunnel, terminate, \
     wait_for_metric, wait_for_status, \
     LISTEN_PORT, STATUS_PORT, TARGET_PORT, TIMEOUT
@@ -125,7 +125,7 @@ try:
         if i == 2:
             # swap in a freshly generated server certificate; the reload
             # below must pick it up without disturbing existing conns
-            os.replace('new_server.p12', 'server.p12')
+            replace_file('new_server.p12', 'server.p12')
             print_ok('swapped server certificate on disk')
 
         reload_and_wait(ghostunnel)

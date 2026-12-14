@@ -6,9 +6,8 @@ client certificate given as separate --proxy-cert/--proxy-key PEM files, and
 that a replaced proxy credential is picked up on reload.
 """
 
-from common import LOCALHOST, RootCert, STATUS_PORT, SocketPair, TcpClient, TlsServer, print_ok, reload_args, reload_and_wait, run_ghostunnel, terminate, LISTEN_PORT, TARGET_PORT
+from common import LOCALHOST, RootCert, STATUS_PORT, SocketPair, TcpClient, TlsServer, print_ok, replace_file, reload_args, reload_and_wait, run_ghostunnel, terminate, LISTEN_PORT, TARGET_PORT
 from connect_proxy import FAKE_TARGET, FakeConnectProxy
-import os
 
 ghostunnel = None
 proxy = None
@@ -54,8 +53,8 @@ try:
 
     # replace proxy_client.crt and proxy_client.key with new_proxy_client
     # and reload; new connections must present the new certificate
-    os.replace('new_proxy_client.crt', 'proxy_client.crt')
-    os.replace('new_proxy_client.key', 'proxy_client.key')
+    replace_file('new_proxy_client.crt', 'proxy_client.crt')
+    replace_file('new_proxy_client.key', 'proxy_client.key')
     reload_and_wait(ghostunnel, timeout=30)
 
     pair2 = SocketPair(TcpClient(LISTEN_PORT), TlsServer('server', 'root', TARGET_PORT))

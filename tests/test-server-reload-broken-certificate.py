@@ -5,8 +5,7 @@ Ensures that tunnel sees & reloads a certificate
 change.
 """
 
-from common import LOCALHOST, RootCert, STATUS_PORT, SocketPair, TcpServer, TlsClient, print_ok, reload_args, run_ghostunnel, terminate, trigger_reload, LISTEN_PORT, TARGET_PORT
-import os
+from common import LOCALHOST, RootCert, STATUS_PORT, SocketPair, TcpServer, TlsClient, print_ok, replace_file, reload_args, run_ghostunnel, terminate, trigger_reload, LISTEN_PORT, TARGET_PORT
 
 ghostunnel = None
 try:
@@ -34,7 +33,7 @@ try:
 
     # Replace keystore with invalid one and trigger reload
     open('new_server.p12', 'ab').close()
-    os.replace('new_server.p12', 'server.p12')
+    replace_file('new_server.p12', 'server.p12')
     trigger_reload(ghostunnel)
 
     # should still be running with old cert

@@ -9,9 +9,8 @@ There are various cases to take into account:
 - tunnel picks up client cert change and uses it on the status port.
 """
 
-from common import LOCALHOST, RootCert, STATUS_PORT, SocketPair, TcpClient, TlsClient, TlsServer, print_ok, reload_args, run_ghostunnel, terminate, trigger_reload, LISTEN_PORT, TARGET_PORT
+from common import LOCALHOST, RootCert, STATUS_PORT, SocketPair, TcpClient, TlsClient, TlsServer, print_ok, replace_file, reload_args, run_ghostunnel, terminate, trigger_reload, LISTEN_PORT, TARGET_PORT
 import ssl
-import os
 
 ghostunnel = None
 try:
@@ -45,7 +44,7 @@ try:
     print_ok("got client1 on /_status")
 
     # replace keystore and check ghostunnel connects with new_client1
-    os.replace('new_client1.p12', 'client1.p12')
+    replace_file('new_client1.p12', 'client1.p12')
     trigger_reload(ghostunnel)
     TlsClient(None, 'root1', STATUS_PORT).connect(20, 'new_client1')
     print_ok("reload done")

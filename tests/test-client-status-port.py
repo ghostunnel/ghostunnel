@@ -4,8 +4,7 @@
 Ensures that /_status endpoint works.
 """
 
-from common import LOCALHOST, RootCert, STATUS_PORT, TcpClient, TlsClient, print_ok, reload_args, run_ghostunnel, terminate, trigger_reload, urlopen, LISTEN_PORT
-import os
+from common import LOCALHOST, RootCert, STATUS_PORT, TcpClient, TlsClient, print_ok, replace_file, reload_args, run_ghostunnel, terminate, trigger_reload, urlopen, LISTEN_PORT
 import json
 
 ghostunnel = None
@@ -41,7 +40,7 @@ try:
         raise Exception("ghostunnel metrics expected to be JSON list")
 
     # reload, check we get the new cert on /_status
-    os.replace('new_client.p12', 'client.p12')
+    replace_file('new_client.p12', 'client.p12')
     trigger_reload(ghostunnel)
     TlsClient(None, 'root', STATUS_PORT).connect(20, 'new_client')
     print_ok('/_status seems up')
