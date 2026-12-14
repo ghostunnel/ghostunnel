@@ -20,6 +20,30 @@ codecov:
   notify:
     wait_for_ci: true
 
+# If a platform's upload is missing for a commit (failed or skipped job),
+# reuse that flag's coverage from the parent commit instead of letting the
+# total shift.
+flag_management:
+  default_rules:
+    carryforward: true
+
+# Non-product paths. The Go profiles only instrument the packages listed in
+# coveredPackages (magefile.go), so most of these never appear in a report;
+# this keeps them out if that ever changes. coverage_enabled.go is coverage
+# plumbing that only exists in the instrumented integration-test binary.
+ignore:
+  - "vendor"
+  - "tests"
+  - "tools"
+  - "docs"
+  - "website"
+  - "releases"
+  - "magefile.go"
+  - "coverage_enabled.go"
+
 comment:
   layout: "reach, diff, flags, files"
   require_changes: true
+  # Show carried-forward flags in the flags table so stale numbers are
+  # distinguishable from fresh uploads.
+  show_carryforward_flags: true
