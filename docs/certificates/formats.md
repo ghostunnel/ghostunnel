@@ -69,11 +69,11 @@ An ML-DSA private key has three PKCS#8 encodings:
 | Encoding | Written by | PEM, JCEKS | PKCS#12 |
 |----------|------------|------------|---------|
 | seed-only | Go, OpenSSL with `ml-dsa.output_formats=seed-only` | Yes | Yes |
-| seed and expanded key (`seed-priv`) | OpenSSL 3.5 (default) | No | Yes; the seed is used |
+| seed and expanded key (`seed-priv`) | OpenSSL 3.5 (default) | {{% since "v1.12.1" %}}Yes since v1.12.1; before,{{% /since %}} No | Yes; the seed is used |
 | expanded key only (`priv-only`) | OpenSSL without a retained seed | No | No |
 
 A key from `openssl genpkey -algorithm ML-DSA-65` therefore works in a PKCS#12
-keystore as is. To use it as a PEM file, write it in the seed-only encoding:
+keystore as is. To use it as a PEM file,{{% since "v1.12.1" %}}&#32;in releases before v1.12.1,{{% /since %}} write it in the seed-only encoding:
 
 ```bash
 openssl pkey -provparam ml-dsa.output_formats=seed-only \
@@ -82,6 +82,16 @@ openssl pkey -provparam ml-dsa.output_formats=seed-only \
 
 See [Post-Quantum Cryptography]({{< ref "post-quantum.md" >}}) for the
 settings that require post-quantum algorithms.
+{{% /since %}}
+
+{{% since "v1.12.1" %}}
+Since v1.12.1, the seed-and-expanded-key encoding is accepted in PEM files and
+JCEKS keystores as well, so a key from `openssl genpkey` works as is in every
+format. Java's keytool (JDK 27) writes the seed-only encoding by default and
+`seed-priv` with `-J-Djdk.mldsa.pkcs8.encoding=both`; both work. A key that
+holds only the expanded key, as keytool writes in JDK 24 to 26 or with
+`jdk.mldsa.pkcs8.encoding=expandedkey`, is rejected; create the key again.
+Ready-made ML-DSA test files in all formats are in `tests/testdata/mldsa/`.
 {{% /since %}}
 
 ## PEM Keystore (Combined File)

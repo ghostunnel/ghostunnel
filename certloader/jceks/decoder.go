@@ -33,6 +33,8 @@ import (
 	"maps"
 	"slices"
 	"time"
+
+	"github.com/ghostunnel/ghostunnel/internal/mldsakey"
 )
 
 var (
@@ -348,6 +350,12 @@ func (e *privateKeyEntry) Recover(password []byte) (crypto.PrivateKey, error) {
 	pkcs8, err := asn1.Marshal(privKey)
 	if err != nil {
 		return nil, errDecryptionFailed
+	}
+	// keytool can write ML-DSA keys with the seed and expanded key together;
+	// crypto/x509 only reads the seed.
+	pkcs8, err = mldsakey.Normalize(pkcs8)
+	if err != nil {
+		return nil, err
 	}
 	sk, err := x509.ParsePKCS8PrivateKey(pkcs8)
 	if err != nil {
