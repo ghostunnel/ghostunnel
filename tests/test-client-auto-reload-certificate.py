@@ -10,8 +10,7 @@ There are various cases to take into account:
 """
 
 import ssl
-import os
-from common import LOCALHOST, RootCert, STATUS_PORT, SocketPair, TcpClient, TlsClient, TlsServer, print_ok, run_ghostunnel, terminate, LISTEN_PORT, TARGET_PORT
+from common import LOCALHOST, RootCert, STATUS_PORT, SocketPair, TcpClient, TlsClient, TlsServer, print_ok, replace_file, run_ghostunnel, terminate, LISTEN_PORT, TARGET_PORT
 
 ghostunnel = None
 try:
@@ -46,7 +45,7 @@ try:
 
     # replace keystore and check ghostunnel connects with new_client1
     print_ok("replacing certificates")
-    os.replace('new_client1.p12', 'client1.p12')
+    replace_file('new_client1.p12', 'client1.p12')
     # reload should happen automatically
     TlsClient(None, 'root1', STATUS_PORT).connect(20, 'new_client1')
     print_ok("reload done")

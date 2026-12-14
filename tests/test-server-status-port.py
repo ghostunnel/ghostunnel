@@ -4,8 +4,7 @@
 Ensures that /_status endpoint works.
 """
 
-from common import LOCALHOST, RootCert, STATUS_PORT, TcpClient, TlsClient, print_ok, reload_args, run_ghostunnel, terminate, trigger_reload, urlopen, LISTEN_PORT
-import os
+from common import LOCALHOST, RootCert, STATUS_PORT, TcpClient, TlsClient, print_ok, replace_file, reload_args, run_ghostunnel, terminate, trigger_reload, urlopen, LISTEN_PORT
 import json
 
 ghostunnel = None
@@ -88,7 +87,7 @@ try:
                 "unexpected deprecated prometheus metric containing {0}".format(banned))
 
     # reload, check we get the new cert on /_status
-    os.replace('new_server.p12', 'server.p12')
+    replace_file('new_server.p12', 'server.p12')
     trigger_reload(ghostunnel)
     TlsClient(None, 'root', STATUS_PORT).connect(20, 'new_server')
     print_ok('/_status seems up')

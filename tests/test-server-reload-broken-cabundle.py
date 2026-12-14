@@ -10,10 +10,9 @@ LoadTrustStore failure branch (certloader/keystore.go ~line 94).
 
 from common import (
     LOCALHOST, RootCert, STATUS_PORT, SocketPair, TcpServer, TlsClient,
-    print_ok, reload_args, run_ghostunnel, terminate, trigger_reload,
+    print_ok, replace_file, reload_args, run_ghostunnel, terminate, trigger_reload,
     LISTEN_PORT, TARGET_PORT,
 )
-import os
 import shutil
 
 ghostunnel = None
@@ -40,7 +39,7 @@ try:
 
     with open('new_root.crt', 'wb') as f:
         f.write(b'this is not a pem file at all, garbage bytes\n')
-    os.replace('new_root.crt', 'root.crt')
+    replace_file('new_root.crt', 'root.crt')
     trigger_reload(ghostunnel)
 
     TlsClient(None, 'root_good', STATUS_PORT).connect(20, 'server')
