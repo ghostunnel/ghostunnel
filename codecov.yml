@@ -27,6 +27,20 @@ flag_management:
   default_rules:
     carryforward: true
 
+# Non-product paths. The Go profiles only instrument the packages listed in
+# coveredPackages (magefile.go), so most of these never appear in a report;
+# this keeps them out if that ever changes. coverage_enabled.go is coverage
+# plumbing that only exists in the instrumented integration-test binary.
+ignore:
+  - "vendor"
+  - "tests"
+  - "tools"
+  - "docs"
+  - "website"
+  - "releases"
+  - "magefile.go"
+  - "coverage_enabled.go"
+
 comment:
   layout: "reach, diff, flags, files"
   require_changes: true
