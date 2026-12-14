@@ -49,6 +49,7 @@ docker run --rm \
     server \
     --listen 0.0.0.0:8443 \
     --target host.docker.internal:8080 \
+    --unsafe-target \
     --cert /certs/server-cert.pem \
     --key /certs/server-key.pem \
     --cacert /certs/cacert.pem \
@@ -57,7 +58,7 @@ docker run --rm \
 
 Note the use of `0.0.0.0` for `--listen` (to bind all interfaces inside the
 container) and `host.docker.internal` for `--target` (to reach services on
-the Docker host). You may need `--unsafe-target` since `host.docker.internal`
+the Docker host). `--unsafe-target` is required since `host.docker.internal`
 is not localhost.
 
 ## Building Images from Source

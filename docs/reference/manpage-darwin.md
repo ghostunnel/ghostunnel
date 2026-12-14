@@ -248,6 +248,9 @@ indefinitely)
 **--alpn=PROTOS** Set of protocols to negotiate via ALPN,
 comma-separated, in order of preference (e.g. h2,http/1.1).
 
+**--min-tls-version=VERSION** Minimum TLS version to negotiate (TLS1.2,
+TLS1.3). Defaults to TLS1.2.
+
 **--timed-reload=DURATION** Reload keystores every given interval (e.g.
 300s), refresh listener/client on changes.
 

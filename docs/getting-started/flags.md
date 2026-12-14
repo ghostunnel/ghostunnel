@@ -179,7 +179,7 @@ See [Access Control Flags]({{< ref "access-flags.md" >}}) for OPA/Rego policy de
 
 | Flag | Description |
 |------|-------------|
-| `--allow-policy BUNDLE` | Location of an OPA policy bundle. Must be used with `--allow-query`. Mutually exclusive with other access control flags. |
+| `--allow-policy BUNDLE` | Location of an OPA policy bundle. Must be used with `--allow-query`. |
 | `--allow-query QUERY` | Rego query to validate against the client certificate and the policy. Must be used with `--allow-policy`. |
 
 ## Client Mode Flags

@@ -47,8 +47,8 @@ When running as a [`Type=notify-reload`][systemd-service] service:
 * **Notify**: Ghostunnel signals readiness to systemd after it has successfully
   loaded certificates and started listening. Systemd will not consider the
   service "started" until this signal is received.
-* **Watchdog**: Ghostunnel periodically sends a heartbeat to systemd at the
-  interval specified by `WatchdogSec`. If systemd does not receive a heartbeat
+* **Watchdog**: Ghostunnel periodically sends a heartbeat to systemd at half the
+  interval specified by [`WatchdogSec`](https://www.freedesktop.org/software/systemd/man/latest/systemd.service.html#WatchdogSec=). If systemd does not receive a heartbeat
   within the configured interval, it considers the process hung and takes the
   action specified by `Restart` (typically restarting the service).
 * **Reload**: When you run `systemctl reload ghostunnel`, systemd sends
@@ -89,15 +89,15 @@ WantedBy=multi-user.target
   A value of `5` (5 seconds) is a reasonable default. Very low values (e.g. `1`)
   may cause spurious restarts under heavy load.
 * Watchdog and notify functionality is only available on Linux. On other
-  platforms, use `Type=simple` and manage restarts via your service manager's
-  native mechanisms.
+  platforms, manage restarts via your service manager's native mechanisms.
 
 ## Socket Activation
 
 Ghostunnel supports systemd [socket activation][systemd-socket] for on-demand
 startup. Socket activation is supported for the `--listen` and `--status`
 flags by passing an address of the form `systemd:<name>`, where `<name>`
-matches the `FileDescriptorName` in the socket unit.
+matches the `FileDescriptorName` in the socket unit (see
+[sd_listen_fds(3)](https://www.freedesktop.org/software/systemd/man/latest/sd_listen_fds.html)).
 
 ### Socket Unit
 
@@ -181,7 +181,7 @@ on the socket.
 ## Security Hardening
 
 systemd provides [sandboxing options][systemd-exec] that complement
-Ghostunnel's built-in Landlock support. These settings restrict the service to
+Ghostunnel's built-in [Landlock support]({{< ref "general.md#landlock-sandboxing" >}}). These settings restrict the service to
 the privileges it needs:
 
 ```ini {file="ghostunnel.service"}
@@ -225,7 +225,7 @@ RemoveIPC=yes
 UMask=0077
 ```
 
-Run `systemd-analyze security ghostunnel.service` to audit the effective
+Run [`systemd-analyze security ghostunnel.service`](https://www.freedesktop.org/software/systemd/man/latest/systemd-analyze.html) to audit the effective
 security posture of your unit file.
 
 [sd-notify]: https://www.freedesktop.org/software/systemd/man/latest/sd_notify.html
