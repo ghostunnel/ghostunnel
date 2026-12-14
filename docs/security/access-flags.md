@@ -18,8 +18,8 @@ When multiple certificate-field flags (`--allow-cn`, `--allow-ou`,
 `--allow-dns`, `--allow-uri`) are specified, they are OR'd together: a client is
 allowed if at least one flag matches. `--allow-policy`/`--allow-query` may also
 be combined with these flags and is OR'd together with them. The remaining flags,
-`--allow-all` and `--disable-authentication`, are each mutually exclusive with
-the rest.
+`--allow-all`, `--allow-spki-pin` and `--disable-authentication`, are each
+mutually exclusive with the rest.
 
 * `--allow-all`
 
@@ -147,7 +147,7 @@ passes).
 Override the server name used for hostname verification and SNI, instead of
 using the hostname from `--target`. Useful when dialing by IP, when the
 backend's certificate SAN does not match the dial address, or to pin SNI to a
-specific virtual host. Ignored when `--use-workload-api` is in effect. See the
+specific virtual host. With `--use-workload-api` it only sets SNI. See the
 `ServerName` field on [`tls.Config`][tls].
 
 * `--verify-cn`
@@ -276,7 +276,7 @@ You can use the [Rego Playground](https://play.openpolicyagent.org) to test and
 develop policies. See the documentation for [x509.Certificate](https://pkg.go.dev/crypto/x509#Certificate)
 for the structure of the `input.certificate` variable.
 
-Example ([Playground](https://play.openpolicyagent.org/p/uMcOcUkQPE)):
+Example:
 ```rego {file="policy.rego"}
 package policy
 
@@ -311,11 +311,11 @@ allow if {
 	uri.Scheme == "spiffe"
 
 	# User, query, fragment, etc. should not be set in the URI SAN
-	not uri.User
-	not uri.Opaque
-	not uri.RawQuery
-	not uri.Fragment
-	not uri.RawFragment
+	uri.User == null
+	uri.Opaque == ""
+	uri.RawQuery == ""
+	uri.Fragment == ""
+	uri.RawFragment == ""
 
 	# Match host/path against the pattern
 	glob.match(spiffe_id, [".", "/"], sprintf("%s%s", [uri.Host, uri.Path]))
@@ -326,7 +326,7 @@ The corresponding query for this policy is `data.policy.allow`.
 
 See [x509.Certificate](https://pkg.go.dev/crypto/x509#Certificate) for all
 available fields, and the
-[Rego documentation](https://www.openpolicyagent.org/docs/latest/policy-language/)
+[Rego documentation](https://www.openpolicyagent.org/docs/policy-language)
 for the policy language reference.
 
 ### Notes

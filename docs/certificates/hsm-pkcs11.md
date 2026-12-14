@@ -55,7 +55,7 @@ chain from the module directly.
 
 The key in the module must be an RSA or ECDSA key. Post-quantum (ML-DSA) keys
 are not supported with PKCS#11: the PKCS#11 signer that Ghostunnel uses
-handles neither them nor the PKCS#11 3.2 ML-DSA mechanisms. Use PEM or
+handles neither them nor the [PKCS#11 3.2][pkcs11-32] ML-DSA mechanisms. Use PEM or
 PKCS#12 files for ML-DSA identities. See
 [Post-Quantum Cryptography]({{< ref "post-quantum.md" >}}).
 
@@ -71,7 +71,7 @@ can use a YubiKey to hold Ghostunnel's private key in hardware.
 
 ### Prerequisites
 
-You'll need `yubico-piv-tool`, which ships the CLI and the `libykcs11`
+You'll need [`yubico-piv-tool`](https://developers.yubico.com/yubico-piv-tool/), which ships the CLI and the `libykcs11`
 PKCS#11 module:
 
 ```bash
@@ -202,9 +202,10 @@ pkcs11-tool --module $MODULE -L
 # Show certificates (if any) available
 pkcs11-tool --module $MODULE -O -y cert
 
-# Read certificate chain given a label
+# Read a certificate given a label
 pkcs11-tool --module $MODULE --label $LABEL --read-object -y cert
 ```
 
 [pkcs11-spec]: https://docs.oasis-open.org/pkcs11/pkcs11-spec/v3.1/pkcs11-spec-v3.1.html
+[pkcs11-32]: https://docs.oasis-open.org/pkcs11/pkcs11-spec/v3.2/pkcs11-spec-v3.2.html
 [pkcs11-tool]: https://github.com/OpenSC/OpenSC/wiki/SmartCardHSM#using-pkcs11-tool

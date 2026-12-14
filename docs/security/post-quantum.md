@@ -47,7 +47,7 @@ panic at startup. For the `no256ecc` value, see
 ## Post-Quantum Key Exchange
 
 Ghostunnel uses the key exchange groups of Go's [`crypto/tls`][crypto-tls].
-The hybrid [ML-KEM][crypto-mlkem] (FIPS 203) groups `X25519MLKEM768`, `SecP256r1MLKEM768` and
+The hybrid [ML-KEM][crypto-mlkem] ([FIPS 203][fips203]) groups `X25519MLKEM768`, `SecP256r1MLKEM768` and
 `SecP384r1MLKEM1024` are enabled by default, so two peers that both support
 ML-KEM use it without configuration. A hybrid combines ML-KEM with a classical
 curve. An attacker has to break both, so Ghostunnel counts hybrids as
@@ -81,7 +81,7 @@ handshake fails.
 ## Post-Quantum Certificates
 
 Go 1.27 [added support][go127-mldsa] for the post-quantum signature scheme
-[ML-DSA][crypto-mldsa] (FIPS 204) to `crypto/x509` and `crypto/tls`. Ghostunnel can load
+[ML-DSA][crypto-mldsa] ([FIPS 204][fips204]) to `crypto/x509` and `crypto/tls`. Ghostunnel can load
 ML-DSA certificates and keys from PEM files and use them in TLS 1.3
 handshakes, and can verify peers with ML-DSA certificates. No extra
 configuration is needed.
@@ -181,6 +181,8 @@ only helps deployments that can require ML-DSA from every peer.
 [crypto-tls]: https://pkg.go.dev/crypto/tls
 [curve-prefs]: https://pkg.go.dev/crypto/tls#Config.CurvePreferences
 [cl-864567]: https://go.dev/cl/864567
+[fips203]: https://csrc.nist.gov/pubs/fips/203/final
+[fips204]: https://csrc.nist.gov/pubs/fips/204/final
 [go-81199]: https://go.dev/issue/81199
 [go-83640]: https://go.dev/issue/83640
 [go-82536]: https://go.dev/issue/82536

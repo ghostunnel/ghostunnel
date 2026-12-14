@@ -8,7 +8,7 @@ Ghostunnel's TLS settings, address restrictions, and Landlock sandboxing.
 
 ## TLS Settings
 
-Ghostunnel enforces a minimum TLS version of TLS 1.2, and TLS 1.3 is supported
+Ghostunnel enforces a minimum TLS version of TLS 1.2, and [TLS 1.3][rfc8446] is supported
 and will be negotiated when both sides support it. Earlier versions of TLS are
 not supported.
 
@@ -21,7 +21,7 @@ post-quantum certificates both need TLS 1.3, so this is a good first step for
 a deployment that plans to use either. The `GODEBUG=tlskex=pq` and
 `GODEBUG=tlsauth=pq` policies disable TLS 1.2 on their own.
 
-The minimum applies to every TLS connection Ghostunnel makes or accepts: the
+The minimum applies to the TLS connections Ghostunnel makes or accepts for the
 tunnel, the status port (`--status`), an HTTPS `--proxy` and the
 `--metrics-url` receiver.
 
@@ -98,11 +98,11 @@ only `http/1.1` is treated as if it hadn't used ALPN and still connects, see
 [golang/go#46310](https://go.dev/issue/46310)), this should not be relied on
 as an access control mechanism.
 
-The status port (`--status`) always serves HTTPS and deliberately ignores
+The status port (`--status`) always serves HTTP and deliberately ignores
 `--alpn` (and, when ACME is in use, doesn't advertise `acme-tls/1` either), so
 tunneling a non-HTTP protocol doesn't lock out monitoring clients.
 
-When ACME is enabled, `acme-tls/1` is added automatically for the TLS-ALPN-01
+When ACME is enabled, `acme-tls/1` is added automatically for the [TLS-ALPN-01][rfc8737]
 challenge. The name is reserved for that purpose and can't be listed in
 `--alpn`.
 
@@ -114,8 +114,8 @@ client certificate is requested.
 
 The status port (`--status`) is optional and does not require client
 certificates. It is typically consumed by monitoring systems that may not
-have client certs. Like other addresses, it defaults to localhost and is not
-exposed to the network unless explicitly configured otherwise.
+have client certs. Unlike `--listen` and `--target`, its address is not
+restricted to localhost: it is served on whatever address is given.
 
 ## Address Restrictions
 
@@ -186,7 +186,7 @@ that limits which files and network ports a process can access.
 
 ### How It Works
 
-After parsing flags and loading certificates, Ghostunnel builds a minimal set
+After parsing flags and before loading certificates, Ghostunnel builds a minimal set
 of Landlock rules based on the flags it was given:
 
 - **File access**: Read-only access to files referenced by flags (certificates,
@@ -199,9 +199,10 @@ of Landlock rules based on the flags it was given:
 
 ### Best-Effort Mode
 
-Landlock is applied in best-effort mode. If the kernel does not support
-Landlock (network rules require Linux 6.7+), Ghostunnel logs a warning and
-continues without sandboxing.
+Landlock is applied in best-effort mode: Ghostunnel enforces as much as the
+kernel supports. Without network rules (they require Linux 6.7+) it logs a
+note and applies the filesystem rules only; without Landlock it continues
+without sandboxing.
 
 ### Disabling Landlock
 
@@ -217,5 +218,7 @@ libraries that may require access to arbitrary files and sockets.
 [go-83641]: https://go.dev/issue/83641
 [godebug-128]: https://go.dev/doc/godebug#go-128
 [rfc7301]: https://datatracker.ietf.org/doc/html/rfc7301
+[rfc8446]: https://datatracker.ietf.org/doc/html/rfc8446
+[rfc8737]: https://datatracker.ietf.org/doc/html/rfc8737
 [landlock]: https://docs.kernel.org/userspace-api/landlock.html
 [tn3165]: https://developer.apple.com/documentation/technotes/tn3165-packet-filter-is-not-api

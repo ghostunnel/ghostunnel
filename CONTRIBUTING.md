@@ -10,7 +10,8 @@ all tests pass by running `go tool mage test:all`, and format your code with `go
 ## Go Toolchain Setup
 
 This project requires the Go version specified in `go.mod`. If the default `go`
-on PATH is older, builds will fail with a version mismatch error.
+on PATH is older, Go tries to [download the required toolchain](https://go.dev/doc/toolchain)
+and fails if it cannot.
 
 **Cloud development environments:** Some environments (such as Claude Code on
 the web) install multiple Go versions side-by-side under `/usr/local/`. The
@@ -113,11 +114,9 @@ test's working directory.
 
 1. **Go** at the version specified in `go.mod` on PATH (see "Go Toolchain Setup" above).
 2. **Python 3** with packages used by the test harness (typically already available).
-3. **Test certificates** must be generated before the first run:
-
-```bash
-go tool mage test:keys        # generates certs in test-keys/
-```
+3. The **`openssl`** command-line tool on PATH (the tests issue their own
+   throwaway certificates). `keytool` is optional; tests that need it skip
+   themselves without it.
 
 ### Running Integration Tests
 
@@ -127,7 +126,7 @@ go tool mage test:single test-server-pem-rsa               # single test by name
 GHOSTUNNEL_TEST_PARALLEL=4 go tool mage test:integration   # control parallelism
 ```
 
-Integration tests run in parallel by default (up to `NumCPU`, capped at 16).
+Integration tests run in parallel by default (up to `NumCPU`, capped at 16; one at a time on Windows).
 Set `GHOSTUNNEL_TEST_PARALLEL` to control the number of concurrent tests (may exceed the default cap).
 
 The integration test runner first builds a coverage-instrumented binary with

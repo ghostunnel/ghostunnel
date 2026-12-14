@@ -10,6 +10,10 @@ service.
 * `spire-server` and `spire-agent` binaries from [SPIRE](https://github.com/spiffe/spire/releases/latest)
 * `socat`
 
+The `unix/` scripts expect the binaries on `PATH`. The `windows/` scripts need
+a bash shell and expect `ghostunnel.exe`, `spire-server.exe` and
+`spire-agent.exe` in the `windows/` directory.
+
 ## Architecture
 
 There are several processes involved in the demo:
@@ -44,6 +48,8 @@ Frontend ------> Frontend Ghostunnel --------> Backend Ghostunnel ------> Backen
 
 
 ## Steps
+
+Run each step from the `unix/` or `windows/` directory, in its own terminal.
 
 ### Run SPIRE Server
 
