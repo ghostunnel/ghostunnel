@@ -632,13 +632,18 @@ def assert_connection_rejected(client, server, name, timeout_ok=True, timeout=2)
     ssl.SSLError — use this for client-side tests where ghostunnel performs
     the TLS verification and should fail the handshake immediately.
 
+    A connection reset or abort also counts as a rejection. When ghostunnel
+    refuses the peer's certificate it closes the socket in the middle of the
+    handshake, with the rest of the peer's flight still unread, and on
+    Windows that can reach the peer as a reset before the TLS alert does.
+
     When timeout_ok is True, a short timeout (default 2s, capped at TIMEOUT)
     is used on the backend accept to avoid waiting the full TIMEOUT (10s) for
     connections that will never be forwarded."""
     try:
         SocketPair(client, server, timeout=min(timeout, TIMEOUT) if timeout_ok else None)
         raise Exception('failed to reject {0}'.format(name))
-    except ssl.SSLError:
+    except (ssl.SSLError, ConnectionResetError, ConnectionAbortedError):
         print_ok("{0} correctly rejected".format(name))
     except TimeoutError as exc:
         if timeout_ok:
