@@ -16,6 +16,7 @@ import socket
 import ssl
 import os
 import platform
+import re
 import signal
 import struct
 import tarfile
@@ -164,8 +165,9 @@ def _cleanup_work_dir():
 atexit.register(_cleanup_work_dir)
 
 
-def run_ghostunnel(args, stdout=sys.stdout.buffer, stderr=sys.stderr.buffer, prefix=None):
-    """Helper to run ghostunnel in integration test mode"""
+def run_ghostunnel(args, stdout=sys.stdout.buffer, stderr=sys.stderr.buffer, prefix=None, extra_env=None):
+    """Helper to run ghostunnel in integration test mode. extra_env is a dict
+    of additional environment variables (e.g. GODEBUG)."""
 
     # Set lower than default timeouts to speed up tests
     if not any('shutdown-timeout' in f for f in args):
@@ -181,6 +183,8 @@ def run_ghostunnel(args, stdout=sys.stdout.buffer, stderr=sys.stderr.buffer, pre
     # The binary is built with go build -cover and writes coverage counters
     # to this directory on exit (including signal-triggered exits).
     env["GOCOVERDIR"] = coverage_pod_dir()
+    if extra_env:
+        env.update(extra_env)
 
     # Run ghostunnel directly with args (binary built with go build -cover)
     cmd = [_GHOSTUNNEL_BINARY] + args
@@ -206,6 +210,32 @@ def assert_not_zero(ghostunnel):
         raise Exception(
             'ghostunnel terminated with zero, but expected otherwise')
     print_ok("OK (terminated)")
+
+def ghostunnel_go_version():
+    """Return the Go version the ghostunnel binary under test was built with,
+    as a tuple such as (1, 27, 5), taken from its --version output."""
+    env = os.environ.copy()
+    env["GOCOVERDIR"] = coverage_pod_dir()
+    out = subprocess.run([_GHOSTUNNEL_BINARY, '--version'], env=env, check=True,
+                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT).stdout.decode()
+    m = re.search(r'built with (?:devel )?go(\d+)\.(\d+)(?:\.(\d+))?', out)
+    if not m:
+        raise Exception('unable to find the Go version in: ' + out)
+    return tuple(int(g or 0) for g in m.groups())
+
+
+def check_tls_policy_support():
+    """Fail the test unless ghostunnel was built with Go 1.27.5 or later, which
+    added the tlskex and tlsauth GODEBUG settings. Go ignores GODEBUG settings
+    it does not know, so on an older build the policies would silently not
+    apply. This is a failure, not a skip: the tests exist to enforce that the
+    toolchain is new enough for the policies to work."""
+    version = ghostunnel_go_version()
+    if version < (1, 27, 5):
+        print("FAIL: ghostunnel is built with Go {0}, the tlskex and tlsauth GODEBUG settings need Go 1.27.5+".format(
+            '.'.join(str(v) for v in version)), file=sys.stderr)
+        sys.exit(1)
+
 
 def run_mldsa_peer(mode, listen_port, target_port):
     """Run a second ghostunnel with the ML-DSA fixture identity (see
@@ -602,13 +632,18 @@ def assert_connection_rejected(client, server, name, timeout_ok=True, timeout=2)
     ssl.SSLError — use this for client-side tests where ghostunnel performs
     the TLS verification and should fail the handshake immediately.
 
+    A connection reset or abort also counts as a rejection. When ghostunnel
+    refuses the peer's certificate it closes the socket in the middle of the
+    handshake, with the rest of the peer's flight still unread, and on
+    Windows that can reach the peer as a reset before the TLS alert does.
+
     When timeout_ok is True, a short timeout (default 2s, capped at TIMEOUT)
     is used on the backend accept to avoid waiting the full TIMEOUT (10s) for
     connections that will never be forwarded."""
     try:
         SocketPair(client, server, timeout=min(timeout, TIMEOUT) if timeout_ok else None)
         raise Exception('failed to reject {0}'.format(name))
-    except ssl.SSLError:
+    except (ssl.SSLError, ConnectionResetError, ConnectionAbortedError):
         print_ok("{0} correctly rejected".format(name))
     except TimeoutError as exc:
         if timeout_ok:
