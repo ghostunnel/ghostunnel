@@ -65,5 +65,5 @@ This writes `ghostunnel.spdx.json` and `ghostunnel.cdx.json` next to the
 binary.
 
 [releases]: https://github.com/ghostunnel/ghostunnel/releases
-[spdx]: https://spdx.github.io/spdx-spec/v2.3/
+[spdx]: https://spdx.github.io/spdx-spec/v2.3.1/
 [cyclonedx]: https://cyclonedx.org/specification/overview/

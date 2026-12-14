@@ -19,7 +19,8 @@ bytes, so you don't need to specify it explicitly.
 
 These options are mutually exclusive with each other and with `--use-workload-api`,
 `--keychain-identity`/`--keychain-issuer`, and `--auto-acme-cert`. `--cert`/`--key`
-also cannot be combined with the PKCS#11 flags, which take `--cert` alone.
+also cannot be combined with the PKCS#11 flags, which take the
+certificate from `--cert` alone.
 
 ## PEM Files (Separate Cert and Key)
 

@@ -150,8 +150,8 @@ certificate changed.
 
 ## Graceful Shutdown
 
-By default, launchd waits a system-defined time (historically 20 seconds)
-between `SIGTERM` and `SIGKILL`. If
+By default, launchd waits a system-defined time between `SIGTERM` and
+`SIGKILL`. If
 Ghostunnel's `--shutdown-timeout` (default `5m`) exceeds that window, in-flight
 connections will be cut off. To allow the full drain window, raise
 `ExitTimeOut` in the plist:

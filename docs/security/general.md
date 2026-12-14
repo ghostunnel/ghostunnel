@@ -98,7 +98,8 @@ only `http/1.1` is treated as if it hadn't used ALPN and still connects, see
 [golang/go#46310](https://go.dev/issue/46310)), this should not be relied on
 as an access control mechanism.
 
-The status port (`--status`) always serves HTTP and deliberately ignores
+The status port (`--status`) always speaks HTTP (over TLS by default on TCP)
+and deliberately ignores
 `--alpn` (and, when ACME is in use, doesn't advertise `acme-tls/1` either), so
 tunneling a non-HTTP protocol doesn't lock out monitoring clients.
 
@@ -114,8 +115,9 @@ client certificate is requested.
 
 The status port (`--status`) is optional and does not require client
 certificates. It is typically consumed by monitoring systems that may not
-have client certs. Unlike `--listen` and `--target`, its address is not
-restricted to localhost: it is served on whatever address is given.
+have client certs. Unlike the plaintext side of the tunnel (`--target` in server
+mode, `--listen` in client mode), its address is not restricted to localhost:
+it is served on whatever address is given.
 
 ## Address Restrictions
 

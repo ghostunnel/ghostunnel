@@ -49,7 +49,8 @@ Frontend ------> Frontend Ghostunnel --------> Backend Ghostunnel ------> Backen
 
 ## Steps
 
-Run each step from the `unix/` or `windows/` directory, in its own terminal.
+Run each step from the `unix/` or `windows/` directory. Steps 01-03 and 05-07
+keep running, so give each its own terminal.
 
 ### Run SPIRE Server
 
