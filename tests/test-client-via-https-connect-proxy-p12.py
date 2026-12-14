@@ -7,9 +7,8 @@ against --cacert when --proxy-cacert is not set, and that a replaced proxy
 keystore is picked up on reload.
 """
 
-from common import LOCALHOST, RootCert, STATUS_PORT, SocketPair, TcpClient, TlsServer, print_ok, reload_args, reload_and_wait, run_ghostunnel, terminate, LISTEN_PORT, TARGET_PORT
+from common import LOCALHOST, RootCert, STATUS_PORT, SocketPair, TcpClient, TlsServer, print_ok, replace_file, reload_args, reload_and_wait, run_ghostunnel, terminate, LISTEN_PORT, TARGET_PORT
 from connect_proxy import FAKE_TARGET, FakeConnectProxy
-import os
 
 ghostunnel = None
 proxy = None
@@ -51,7 +50,7 @@ try:
 
     # replace proxy keystore with new_proxy_client.p12 and reload; new
     # connections must present the new certificate
-    os.replace('new_proxy_client.p12', 'proxy_client.p12')
+    replace_file('new_proxy_client.p12', 'proxy_client.p12')
     reload_and_wait(ghostunnel, timeout=30)
 
     pair2 = SocketPair(TcpClient(LISTEN_PORT), TlsServer('server', 'root', TARGET_PORT))

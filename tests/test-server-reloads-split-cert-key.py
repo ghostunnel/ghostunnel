@@ -5,8 +5,7 @@ Ensures that tunnel sees & reloads a certificate
 change.
 """
 
-from common import LOCALHOST, RootCert, STATUS_PORT, SocketPair, TcpServer, TlsClient, print_ok, reload_args, run_ghostunnel, terminate, trigger_reload, LISTEN_PORT, TARGET_PORT
-import os
+from common import LOCALHOST, RootCert, STATUS_PORT, SocketPair, TcpServer, TlsClient, print_ok, replace_file, reload_args, run_ghostunnel, terminate, trigger_reload, LISTEN_PORT, TARGET_PORT
 
 ghostunnel = None
 try:
@@ -35,8 +34,8 @@ try:
     pair1.validate_tunnel_ou("server", "pair1 -> ou=server")
 
     # Replace keystore and trigger reload
-    os.replace('new_server.crt', 'server.crt')
-    os.replace('new_server.key', 'server.key')
+    replace_file('new_server.crt', 'server.crt')
+    replace_file('new_server.key', 'server.key')
     trigger_reload(ghostunnel)
 
     TlsClient(None, 'root', STATUS_PORT).connect(20, 'new_server')

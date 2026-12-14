@@ -632,13 +632,18 @@ def assert_connection_rejected(client, server, name, timeout_ok=True, timeout=2)
     ssl.SSLError — use this for client-side tests where ghostunnel performs
     the TLS verification and should fail the handshake immediately.
 
+    A connection reset or abort also counts as a rejection. When ghostunnel
+    refuses the peer's certificate it closes the socket in the middle of the
+    handshake, with the rest of the peer's flight still unread, and on
+    Windows that can reach the peer as a reset before the TLS alert does.
+
     When timeout_ok is True, a short timeout (default 2s, capped at TIMEOUT)
     is used on the backend accept to avoid waiting the full TIMEOUT (10s) for
     connections that will never be forwarded."""
     try:
         SocketPair(client, server, timeout=min(timeout, TIMEOUT) if timeout_ok else None)
         raise Exception('failed to reject {0}'.format(name))
-    except ssl.SSLError:
+    except (ssl.SSLError, ConnectionResetError, ConnectionAbortedError):
         print_ok("{0} correctly rejected".format(name))
     except TimeoutError as exc:
         if timeout_ok:
@@ -863,6 +868,24 @@ def require_admin():
 def reload_args():
     """Extra args to enable certificate reload on Windows via --timed-reload."""
     return ['--timed-reload=1s'] if IS_WINDOWS else []
+
+def replace_file(src, dst):
+    """Atomically replace dst with src, like os.replace.
+
+    On Windows the replace fails with PermissionError while another process
+    has dst open, which happens when ghostunnel is in the middle of a
+    --timed-reload cycle and is reading the file. The reload holds the file
+    only briefly, so retry for a few seconds."""
+    deadline = time.time() + 5
+    while True:
+        try:
+            os.replace(src, dst)
+            return
+        except PermissionError:
+            if not IS_WINDOWS or time.time() >= deadline:
+                raise
+            time.sleep(0.05)
+
 
 def trigger_reload(ghostunnel):
     """Trigger a certificate/config reload.
