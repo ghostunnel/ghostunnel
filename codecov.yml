@@ -30,3 +30,6 @@ flag_management:
 comment:
   layout: "reach, diff, flags, files"
   require_changes: true
+  # Show carried-forward flags in the flags table so stale numbers are
+  # distinguishable from fresh uploads.
+  show_carryforward_flags: true
