@@ -613,3 +613,62 @@ func TestReload_ClosesResources(t *testing.T) {
 		assert.True(t, store.closed, "store must be closed when Identities() fails")
 	})
 }
+
+func TestReload_RefusesUnsupportedKeyType(t *testing.T) {
+	for _, alg := range []x509.PublicKeyAlgorithm{x509.Ed25519, x509.MLDSA} {
+		t.Run(alg.String(), func(t *testing.T) {
+			cert := newTestCert("my-cert", "ca", 1, time.Now().Add(24*time.Hour))
+			cert.PublicKeyAlgorithm = alg
+			c := &certstoreCertificate{
+				commonNameOrSerial: "my-cert",
+				logger:             newTestLogger(),
+				openStore: func(_ *log.Logger) (certstore.Store, error) {
+					return &mockStore{
+						identities: []certstore.Identity{
+							&mockIdentity{
+								chain:  []*x509.Certificate{cert},
+								signer: newTestKey(t),
+							},
+						},
+					}, nil
+				},
+			}
+			err := c.Reload()
+			assert.ErrorContains(t, err, "has a "+alg.String()+" key")
+			assert.ErrorContains(t, err, "only support RSA and ECDSA keys")
+		})
+	}
+}
+
+func TestReload_UnsupportedKeyTypeKeepsPreviousCertificate(t *testing.T) {
+	good := newTestCert("my-cert", "ca", 1, time.Now().Add(24*time.Hour))
+	bad := newTestCert("my-cert", "ca", 2, time.Now().Add(48*time.Hour))
+	bad.PublicKeyAlgorithm = x509.Ed25519
+
+	current := good
+	c := &certstoreCertificate{
+		commonNameOrSerial: "my-cert",
+		logger:             newTestLogger(),
+		openStore: func(_ *log.Logger) (certstore.Store, error) {
+			return &mockStore{
+				identities: []certstore.Identity{
+					&mockIdentity{
+						chain:  []*x509.Certificate{current},
+						signer: newTestKey(t),
+					},
+				},
+			}, nil
+		},
+	}
+	require.NoError(t, c.Reload())
+
+	// The keychain now holds an identity the signers cannot use: the reload
+	// fails and the previously loaded certificate stays in place.
+	current = bad
+	err := c.Reload()
+	assert.ErrorContains(t, err, "has a Ed25519 key")
+
+	loaded, err := c.GetCertificate(nil)
+	require.NoError(t, err)
+	assert.Equal(t, int64(1), loaded.Leaf.SerialNumber.Int64())
+}
