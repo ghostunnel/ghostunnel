@@ -153,10 +153,7 @@ attributes match (logical AND). If multiple certificates match, the one with
 the latest expiration date (NotAfter) is used.
 
 The selected identity must have an RSA or ECDSA key. These are the key types
-the macOS and Windows signers support.{{% since "v1.12.1" %}} Since v1.12.1, an identity with any
-other key type, such as ML-DSA or Ed25519, is refused when it is loaded, at
-startup or on reload. Before, it loaded and then failed every handshake.{{% /since %}}
-Post-quantum (ML-DSA) identities are
+the macOS and Windows signers support. Post-quantum (ML-DSA) identities are
 not supported, because signing with a keychain key goes through the
 platform's own cryptographic APIs. Use PEM or PKCS#12 files for ML-DSA
 identities. See
