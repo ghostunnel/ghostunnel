@@ -1311,6 +1311,8 @@ func getVersion() string {
 
 // getDockerTags determines the Docker tags to use based on git state.
 // For release tags (refs/tags/v*), returns both the version tag and "latest".
+// Pre-release tags (e.g. v1.2.3-rc.1) get only the version tag, so that
+// "latest" always points to the most recent final release.
 // For master branch, returns "master". For local non-master branches, returns
 // the most recent git tag.
 func getDockerTags() ([]string, error) {
@@ -1324,6 +1326,9 @@ func getDockerTags() ([]string, error) {
 		}
 		if strings.HasPrefix(githubRef, "refs/tags/") {
 			tag := strings.TrimPrefix(githubRef, "refs/tags/")
+			if semver.Prerelease(tag) != "" {
+				return []string{tag}, nil
+			}
 			return []string{tag, "latest"}, nil
 		}
 	}
