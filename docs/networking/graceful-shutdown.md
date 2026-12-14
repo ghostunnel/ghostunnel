@@ -54,8 +54,8 @@ Any HTTP method other than POST returns 405 Method Not Allowed.
 
 When a shutdown is triggered, the following happens in order:
 
-1. **Status transitions to "stopping"**: systemd is notified (on Linux), and
-   `/_status` requests already in flight report `stopping`.
+1. **Status transitions to "stopping"**: the `/_status` endpoint reflects
+   that the process is shutting down.
 2. **Status HTTP server begins shutting down**: best-effort graceful shutdown
    of the internal status listener.
 3. **Force-exit timer starts**: a timer begins counting down from the

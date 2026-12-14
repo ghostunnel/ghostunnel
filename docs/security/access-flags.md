@@ -270,7 +270,8 @@ ghostunnel client [...] --verify-policy=bundle.tar.gz --verify-query=data.policy
 
 Inside your policy, the peer's X.509 certificate is available as
 `input.certificate`. The example below checks whether the client certificate
-contains an allowed common name or SPIFFE ID.
+contains an allowed common name or SPIFFE ID. It is written in Rego v1 and
+must be loaded as a bundle (see above).
 
 You can use the [Rego Playground](https://play.openpolicyagent.org) to test and
 develop policies. See the documentation for [x509.Certificate](https://pkg.go.dev/crypto/x509#Certificate)
@@ -334,10 +335,10 @@ for the policy language reference.
 * Policy bundles must be local files. There is no built-in support for loading
   from a remote OPA server. Fetch and store bundles locally using a separate
   process.
-* Passing a raw `.rego` file instead of a bundle to `--allow-policy` or
-  `--verify-policy` still works for backward compatibility (treated as V0).
-  Using a bundle is recommended so you can set the Rego language version in
-  the bundle manifest.
+* Always use a bundle. A raw `.rego` file passed to `--allow-policy` or
+  `--verify-policy` is accepted only for backward compatibility and is parsed
+  as Rego v0, so policies written in Rego v1 (such as the example above) do
+  not load that way.
 * By OPA convention, a policy is considered "allowed" if the query produces
   exactly one result with a single expression whose value is `true`, and no
   variable bindings.
