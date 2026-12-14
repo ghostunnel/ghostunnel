@@ -20,6 +20,13 @@ codecov:
   notify:
     wait_for_ci: true
 
+# If a platform's upload is missing for a commit (failed or skipped job),
+# reuse that flag's coverage from the parent commit instead of letting the
+# total shift.
+flag_management:
+  default_rules:
+    carryforward: true
+
 comment:
   layout: "reach, diff, flags, files"
   require_changes: true
