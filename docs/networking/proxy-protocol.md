@@ -93,15 +93,17 @@ sub-TLVs:
 | Field | Size | Description |
 |-------|------|-------------|
 | Client flags | 1 byte | Bitfield: `0x01` = SSL used, `0x02` = client cert on connection, `0x04` = client cert on session |
-| Verify result | 4 bytes | `0` = certificate verified successfully |
+| Verify result | 4 bytes | `0` = client certificate presented and verified, non-zero otherwise |
 
 Ghostunnel always sets the `0x01` (SSL used) flag. In `tls-full` mode, if the
 client presented a certificate, the `0x02` and `0x04` flags are both set
 (Ghostunnel does not distinguish between certificates presented on the
 connection vs. the session). In `tls` mode the certificate flags are never
-set, even if a client certificate was presented. The verify result is always
-`0`: Ghostunnel only forwards connections whose certificates passed
-verification, and also reports `0` when no client certificate was presented.
+set, even if a client certificate was presented. The verify result is `0` when the
+client presented a certificate, since Ghostunnel only forwards connections
+whose certificates passed verification, and `1` when no client certificate was
+presented (e.g. with `--disable-authentication`). This applies in both modes.
+Releases before v1.12.1 always send `0`.
 
 **Nested sub-TLVs (always present in `tls` and `tls-full` modes):**
 
