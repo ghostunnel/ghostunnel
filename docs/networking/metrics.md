@@ -29,7 +29,7 @@ ghostunnel client \
 Here the status port is set to `localhost:6060`. Ghostunnel starts an internal
 HTTPS server on that address. You can also specify a UNIX socket instead of a
 TCP port, in which case the status endpoints are served over plain HTTP (UNIX
-socket status listeners never use TLS). On TCP, Ghostunnel also falls back to
+socket, systemd, and launchd status listeners never use TLS). On TCP, Ghostunnel also falls back to
 plain HTTP if the configured certificate source cannot act as a server (for
 example, in client mode with `--disable-authentication`).
 
@@ -89,7 +89,7 @@ Ghostunnel performs a plain TCP connection check against the `--target`
 address by default; in client mode, the check is a full TLS connection to the
 target. In server mode you can override the default check with
 `--target-status=URL` (must use `http://` or `https://` scheme) to perform an
-HTTP GET against the given URL instead. Ghostunnel expects an HTTP 200
+HTTP GET for the given URL instead, sent over a connection to `--target`. Ghostunnel expects an HTTP 200
 response. The `--target-status` flag is only available in server mode.
 
 The `/_status` JSON response includes:
@@ -213,6 +213,7 @@ gauges, rate gauges, and a histogram:
 | `ghostunnel_conn_handshake_rate15` | 15-minute rate |
 | `ghostunnel_conn_handshake_rate_mean` | Mean rate |
 | `ghostunnel_conn_handshake_timer_bucket{le="..."}` | Histogram buckets (0.50, 0.95, 0.99, 0.999) |
+| `ghostunnel_conn_handshake_timer_sum` | Histogram observation sum |
 | `ghostunnel_conn_handshake_timer_count` | Histogram observation count |
 
 ### Prometheus scrape config
@@ -239,7 +240,7 @@ If the status port uses HTTP (see below), set `scheme: http` and drop the
 Metrics are always available via the status port endpoints (`/_metrics/json`,
 `/_metrics/prometheus`). Additionally, metrics can be pushed to external systems:
 
-* `--metrics-graphite=ADDR`: push to a Graphite instance via raw TCP. Names
+* `--metrics-graphite=ADDR`: push to a Graphite instance via raw TCP ([plaintext protocol](https://graphite.readthedocs.io/en/latest/feeding-carbon.html#the-plaintext-protocol)). Names
   are dot-separated as in JSON, with a suffix such as `.count`, `.value`, or
   `.99-percentile`.{{% since "v1.12.0" %}} Metrics are pushed at the interval
   set by `--metrics-interval` (default: 30s).{{% /since %}}
@@ -265,7 +266,7 @@ histograms:
 | `_min`, `_max`, `_mean` | ✅ | ❌ |
 | `_std_dev`, `_variance` | ✅ | ❌ |
 | `_rate1`, `_rate5`, `_rate15`, `_rate_mean` | ✅ | ❌ |
-| `_timer_bucket{le="..."}`, `_timer_count` | ✅ | ❌ (use `_bucket`/`_count`) |
+| `_timer_bucket{le="..."}`, `_timer_sum`, `_timer_count` | ✅ | ❌ (use `_bucket`/`_sum`/`_count`) |
 
 **Graphite.** Metrics are pushed every `--metrics-interval` (default: 30s)
 instead of every second. Counters no longer emit `.count_ps`. Timers keep

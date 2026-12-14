@@ -16,9 +16,9 @@ or modify the tunneled traffic.
 
 | Scheme | Connection to proxy | Notes |
 |--------|---------------------|-------|
-| `http://host:port` | Plaintext | HTTP `CONNECT` tunnel. Port defaults to `80`. |
+| `http://host:port` | Plaintext | HTTP [`CONNECT`](https://www.rfc-editor.org/rfc/rfc9110.html#CONNECT) tunnel. Port defaults to `80`. |
 | `https://host:port` | TLS | HTTP `CONNECT` tunnel over TLS. Port defaults to `443`. Supports client certificate authentication to the proxy (see below). |
-| `socks5://host:port` | Plaintext | SOCKS5 tunnel. Port defaults to `1080`. `socks5h://` is accepted as an alias; with either scheme, the proxy resolves the target hostname. |
+| `socks5://host:port` | Plaintext | [SOCKS5](https://www.rfc-editor.org/rfc/rfc1928.html) tunnel. Port defaults to `1080`. `socks5h://` is accepted as an alias; with either scheme, the proxy resolves the target hostname. |
 
 ```bash
 ghostunnel client \

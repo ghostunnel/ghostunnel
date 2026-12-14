@@ -21,7 +21,7 @@ A proxied connection goes through these stages:
    flowing until it finishes or `--close-timeout` passes with no data.
 4. **Closed**: both directions are done, or a timeout fired.
 
-`--max-conn-lifetime`, if set, applies at every stage.
+`--max-conn-lifetime`, if set, applies once setup has completed.
 
 ## Flags & Defaults
 
@@ -65,7 +65,7 @@ more data but can still receive. Some protocols rely on this, for example a
 client that sends its full request, half-closes, then reads the response.
 
 Ghostunnel passes a half-close on to the other side: as a TCP `FIN` on
-plaintext sockets, or as a TLS `close_notify` alert on TLS connections. Data
+plaintext sockets, or as a TLS [`close_notify`](https://www.rfc-editor.org/rfc/rfc8446.html#section-6.1) alert on TLS connections. Data
 in the other direction keeps flowing.
 
 `--close-timeout` closes the connection once no data has been transferred for
