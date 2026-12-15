@@ -116,6 +116,13 @@ func setupLandlock() error {
 		}
 	}
 
+	// Go 1.28's crypto/tls checks server certificates against a local UPKI
+	// revocation cache when one is present. A cache it cannot open is treated
+	// as missing, so without these rules the check would be skipped silently.
+	for _, dir := range upkiRevocationDirs() {
+		fsRules = append(fsRules, landlock.RODirs(dir).IgnoreIfMissing())
+	}
+
 	// Process string flags containing addresses or URLs.
 	for _, addr := range []*string{
 		serverListenAddress,
@@ -434,6 +441,17 @@ func rulesFromCertDir(dir string) []landlock.Rule {
 		rules = append(rules, landlock.RODirs(filepath.Dir(target)).IgnoreIfMissing())
 	}
 	return rules
+}
+
+// upkiRevocationDirs mirrors the platform-default cache discovery in Go's
+// crypto/tls (defaultUPKIRevocationDirectories in upki.go): the per-user cache
+// first, then the system-wide one.
+func upkiRevocationDirs() []string {
+	var dirs []string
+	if userCache, err := os.UserCacheDir(); err == nil && userCache != "" {
+		dirs = append(dirs, filepath.Join(userCache, "upki", "revocation"))
+	}
+	return append(dirs, "/var/cache/upki/revocation")
 }
 
 // certmagicDataDir mirrors the path resolution logic in certmagic's

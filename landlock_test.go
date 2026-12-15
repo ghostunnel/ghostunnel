@@ -24,6 +24,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -262,6 +263,29 @@ func TestLandlockCertmagicDataDir(t *testing.T) {
 			t.Setenv("XDG_DATA_HOME", tc.xdg)
 			t.Setenv("HOME", tc.home)
 			if got := certmagicDataDir(); got != tc.want {
+				t.Errorf("got %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestLandlockUPKIRevocationDirs(t *testing.T) {
+	testCases := []struct {
+		name string
+		xdg  string
+		home string
+		want []string
+	}{
+		{"XDG_CACHE_HOME set wins", "/cache", "/home/user", []string{"/cache/upki/revocation", "/var/cache/upki/revocation"}},
+		{"XDG empty falls back to HOME", "", "/home/user", []string{"/home/user/.cache/upki/revocation", "/var/cache/upki/revocation"}},
+		{"relative XDG_CACHE_HOME is ignored", "cache", "/home/user", []string{"/var/cache/upki/revocation"}},
+		{"XDG and HOME both empty leaves the system cache", "", "", []string{"/var/cache/upki/revocation"}},
+	}
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("XDG_CACHE_HOME", tc.xdg)
+			t.Setenv("HOME", tc.home)
+			if got := upkiRevocationDirs(); !slices.Equal(got, tc.want) {
 				t.Errorf("got %q, want %q", got, tc.want)
 			}
 		})
