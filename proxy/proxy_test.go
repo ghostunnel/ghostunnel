@@ -1368,7 +1368,7 @@ func TestBuildSSLTLV(t *testing.T) {
 		verify := binary.BigEndian.Uint32(tlv.Value[1:5])
 
 		assert.Equal(t, byte(pp2ClientSSL), flags, "should only have PP2_CLIENT_SSL flag")
-		assert.Equal(t, uint32(0), verify, "verify result should be 0")
+		assert.Equal(t, pp2VerifyNotVerified, verify, "verify must be non-zero without a client cert")
 
 		// Parse nested sub-TLVs
 		subTLVs, err := proxyproto.SplitTLVs(tlv.Value[5:])
@@ -1401,6 +1401,7 @@ func TestBuildSSLTLV(t *testing.T) {
 		// Parse sub-header
 		flags := tlv.Value[0]
 		assert.Equal(t, byte(pp2ClientSSL|pp2ClientCertConn|pp2ClientCertSess), flags)
+		assert.Equal(t, pp2VerifyOK, binary.BigEndian.Uint32(tlv.Value[1:5]), "verify must be zero with a verified client cert")
 
 		// Parse nested sub-TLVs
 		subTLVs, err := proxyproto.SplitTLVs(tlv.Value[5:])
@@ -1431,6 +1432,7 @@ func TestBuildSSLTLV(t *testing.T) {
 		// Parse sub-header: should only have PP2_CLIENT_SSL (no cert flags)
 		flags := tlv.Value[0]
 		assert.Equal(t, byte(pp2ClientSSL), flags, "TLS mode should not set cert flags")
+		assert.Equal(t, pp2VerifyOK, binary.BigEndian.Uint32(tlv.Value[1:5]), "verify must be zero with a verified client cert, in TLS mode too")
 
 		// Parse nested sub-TLVs: should have version but no cert details
 		subTLVs, err := proxyproto.SplitTLVs(tlv.Value[5:])
@@ -1444,6 +1446,19 @@ func TestBuildSSLTLV(t *testing.T) {
 		assert.Contains(t, typeSet, proxyproto.PP2_SUBTYPE_SSL_VERSION)
 		assert.NotContains(t, typeSet, proxyproto.PP2_SUBTYPE_SSL_CN)
 		assert.NotContains(t, typeSet, proxyproto.PP2_SUBTYPE_SSL_CLIENT_CERT)
+	})
+
+	t.Run("TLS mode without client cert", func(t *testing.T) {
+		state := &tls.ConnectionState{
+			Version:     tls.VersionTLS13,
+			CipherSuite: tls.TLS_AES_128_GCM_SHA256,
+		}
+
+		tlv, err := buildSSLTLV(state, ProxyProtocolTLS)
+		assert.NoError(t, err)
+
+		assert.Equal(t, byte(pp2ClientSSL), tlv.Value[0], "should only have PP2_CLIENT_SSL flag")
+		assert.Equal(t, pp2VerifyNotVerified, binary.BigEndian.Uint32(tlv.Value[1:5]), "verify must be non-zero without a client cert")
 	})
 
 	t.Run("with client cert empty CN", func(t *testing.T) {
@@ -1725,12 +1740,18 @@ func TestProxyProtocolTLSModeSuccess(t *testing.T) {
 	tlvs, err := header.TLVs()
 	assert.NoError(t, err)
 
-	typeSet := make(map[proxyproto.PP2Type]bool)
+	typeSet := make(map[proxyproto.PP2Type][]byte)
 	for _, tlv := range tlvs {
-		typeSet[tlv.Type] = true
+		typeSet[tlv.Type] = tlv.Value
 	}
-	assert.True(t, typeSet[proxyproto.PP2_TYPE_SSL], "should have SSL TLV")
-	assert.True(t, typeSet[proxyproto.PP2_TYPE_AUTHORITY], "should have Authority (SNI) TLV")
+	assert.Contains(t, typeSet, proxyproto.PP2_TYPE_SSL, "should have SSL TLV")
+	assert.Contains(t, typeSet, proxyproto.PP2_TYPE_AUTHORITY, "should have Authority (SNI) TLV")
+
+	// The client presented no certificate, so verify must be non-zero.
+	if ssl := typeSet[proxyproto.PP2_TYPE_SSL]; assert.GreaterOrEqual(t, len(ssl), 5) {
+		assert.Equal(t, byte(pp2ClientSSL), ssl[0])
+		assert.Equal(t, pp2VerifyNotVerified, binary.BigEndian.Uint32(ssl[1:5]))
+	}
 
 	// Verify data flows through
 	_, _ = src.Write([]byte("A"))

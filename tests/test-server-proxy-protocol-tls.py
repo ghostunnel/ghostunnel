@@ -130,6 +130,11 @@ try:
     if ssl_flags & PP2_CLIENT_CERT_CONN:
         raise Exception("PP2_CLIENT_CERT_CONN should not be set in tls mode")
     print_ok("PP2_TYPE_SSL flags correct for tls mode: 0x{0:02x}".format(ssl_flags))
+    # verify is zero in every mode when a client cert was presented and verified
+    ssl_verify = struct.unpack('!I', ssl_value[1:5])[0]
+    if ssl_verify != 0:
+        raise Exception("expected verify=0 (success), got {0}".format(ssl_verify))
+    print_ok("PP2_TYPE_SSL verify={0}".format(ssl_verify))
 
     # Parse SSL sub-TLVs
     ssl_sub_tlvs = parse_tlvs(ssl_value[5:])
