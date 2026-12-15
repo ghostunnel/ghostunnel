@@ -1077,6 +1077,7 @@ func serverListen(env *Environment, regoPolicy policy.Policy) error {
 	env.status.HandleWatchdog()
 	env.signalHandler(p)
 	p.Wait()
+	env.closeStatus()
 
 	return nil
 }
@@ -1120,6 +1121,7 @@ func clientListen(env *Environment) error {
 	env.status.HandleWatchdog()
 	env.signalHandler(p)
 	p.Wait()
+	env.closeStatus()
 
 	return nil
 }
@@ -1128,7 +1130,9 @@ func clientListen(env *Environment) error {
 // The send is non-blocking so repeated requests after shutdown has already
 // been requested do not block the handler goroutine (which would stall
 // graceful shutdown of the status HTTP server and leak goroutines until the
-// shutdown timeout fires).
+// shutdown timeout fires). The status server keeps serving while connections
+// drain, so such repeated requests are expected; they get a 200 and are
+// otherwise ignored.
 func (env *Environment) shutdownHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		w.WriteHeader(http.StatusMethodNotAllowed)
@@ -1136,7 +1140,14 @@ func (env *Environment) shutdownHandler(w http.ResponseWriter, r *http.Request) 
 	}
 
 	logger.Printf("shutdown was requested via status endpoint")
+
+	// Send the complete response before signalling: with nothing to drain,
+	// the status server is closed right after the shutdown is picked up.
+	w.Header().Set("Content-Length", "0")
 	w.WriteHeader(http.StatusOK)
+	if flusher, ok := w.(http.Flusher); ok {
+		flusher.Flush()
+	}
 
 	// Non-blocking send: if a shutdown has already been requested (the
 	// buffer is full or no reader is left), we drop this request rather

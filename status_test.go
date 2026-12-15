@@ -188,6 +188,57 @@ func TestStatusHandlerStopping(t *testing.T) {
 	if response.Code != 503 {
 		t.Error("status should return 503 when stopping")
 	}
+
+	var resp statusResponse
+	if err := json.Unmarshal(response.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("unable to parse status response: %v", err)
+	}
+	if resp.Ok || resp.Message != "stopping" {
+		t.Errorf("want ok=false, message=stopping; got ok=%v, message=%q", resp.Ok, resp.Message)
+	}
+	if resp.BackendOk || resp.BackendStatus != "unknown" || resp.BackendError != "" {
+		t.Errorf("want backend_ok=false, backend_status=unknown, no backend_error; got %v, %q, %q",
+			resp.BackendOk, resp.BackendStatus, resp.BackendError)
+	}
+}
+
+// While stopping, /_status answers without checking the backend, so a backend
+// that hangs cannot delay the 503.
+func TestStatusHandlerStoppingSkipsBackendCheck(t *testing.T) {
+	dialed := make(chan struct{}, 1)
+	hangingDial := func(ctx context.Context) (net.Conn, error) {
+		dialed <- struct{}{}
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
+
+	for _, target := range []string{"", "http://127.0.0.1/"} {
+		handler := newStatusHandler(hangingDial, "", "", "", target)
+		handler.Listening()
+		handler.Stopping()
+
+		done := make(chan *httptest.ResponseRecorder, 1)
+		go func() {
+			response := httptest.NewRecorder()
+			handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/_status", nil))
+			done <- response
+		}()
+
+		select {
+		case response := <-done:
+			if response.Code != http.StatusServiceUnavailable {
+				t.Errorf("status should return 503 when stopping, got %d", response.Code)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("status blocked on the backend check while stopping")
+		}
+
+		select {
+		case <-dialed:
+			t.Error("status must not dial the backend while stopping")
+		default:
+		}
+	}
 }
 
 func TestStatusHandlerResponses(t *testing.T) {

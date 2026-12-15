@@ -17,7 +17,6 @@
 package main
 
 import (
-	"context"
 	"os"
 	"os/signal"
 	"slices"
@@ -49,23 +48,18 @@ func (env *Environment) signalHandler(p *proxy.Proxy) {
 			signal.Ignore(refreshSignals...)
 		}
 
+		// The status listener stays open while we drain, so health checkers
+		// get an explicit 503 from /_status instead of a refused connection.
+		// It is closed by closeStatus once the proxy has drained, or right
+		// before the forced exit below.
 		env.status.Stopping()
-
-		// Best-effort graceful shutdown of status listener
-		if env.statusHTTP != nil {
-			go func() {
-				ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-				defer cancel()
-				//nolint:errcheck
-				env.statusHTTP.Shutdown(ctx)
-			}()
-		}
 
 		// Force-exit after timeout
 		time.AfterFunc(env.shutdownTimeout, func() {
 			// Graceful shutdown timeout reached. If we can't drain connections
 			// to exit gracefully after this timeout, let's just exit.
 			logger.Printf("graceful shutdown timeout: forcing exit")
+			env.closeStatus()
 			exitFunc(1)
 		})
 
@@ -100,6 +94,18 @@ func (env *Environment) signalHandler(p *proxy.Proxy) {
 			logger.Printf("received %s, reloading TLS configuration", sig.String())
 			env.reload()
 		}
+	}
+}
+
+// closeStatus closes the status HTTP server (if configured), once the proxy
+// has drained or the shutdown timeout has fired. Closing the listener rather
+// than leaving it to the process exit makes sure that a status socket of ours
+// (unix:PATH) is unlinked. Open connections are closed without waiting for
+// them, so that a status client cannot hold up the exit.
+func (env *Environment) closeStatus() {
+	if env.statusHTTP != nil {
+		//nolint:errcheck
+		env.statusHTTP.Close()
 	}
 }
 
