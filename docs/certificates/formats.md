@@ -18,7 +18,9 @@ bytes, so you don't need to specify it explicitly.
 | JCEKS | `.jceks` | `--keystore` | Java keystore (JCEKS; convert JKS to PKCS#12); requires `--storepass` |
 
 These options are mutually exclusive with each other and with `--use-workload-api`,
-`--keychain-identity`, and PKCS#11 flags.
+`--keychain-identity`/`--keychain-issuer`, and `--auto-acme-cert`. `--cert`/`--key`
+also cannot be combined with the PKCS#11 flags, which take the
+certificate from `--cert` alone.
 
 ## PEM Files (Separate Cert and Key)
 
@@ -60,11 +62,12 @@ Ed25519{{% since "v1.12.0" %}} or ML-DSA{{% /since %}}).
 {{% since "v1.12.0" %}}
 ### ML-DSA Keys
 
-ML-DSA (FIPS 204) keys and certificates work in every file format:
+[ML-DSA (FIPS 204)](https://csrc.nist.gov/pubs/fips/204/final) keys and certificates work in every file format:
 `--cert`/`--key`, combined PEM, PKCS#12 and JCEKS, in builds with Go 1.27 or
 later. ML-DSA needs TLS 1.3.
 
-An ML-DSA private key has three PKCS#8 encodings:
+An ML-DSA private key has three PKCS#8 encodings
+([RFC 9881, Section 6](https://www.rfc-editor.org/rfc/rfc9881.html#section-6)):
 
 | Encoding | Written by | PEM, JCEKS | PKCS#12 |
 |----------|------------|------------|---------|
@@ -117,7 +120,7 @@ cat server-cert.pem intermediate.pem server-key.pem > server-combined.pem
 
 ## PKCS#12
 
-PKCS#12 (`.p12` / `.pfx`) bundles the certificate chain and private key into a
+[PKCS#12](https://www.rfc-editor.org/rfc/rfc7292.html) (`.p12` / `.pfx`) bundles the certificate chain and private key into a
 single password-protected binary file. This is also the format used when
 importing into the macOS Keychain or Windows Certificate Store (see
 [Keychain Support]({{< ref "keychain.md" >}})).

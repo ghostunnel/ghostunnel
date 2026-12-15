@@ -27,8 +27,9 @@ From the repository root:
 go tool mage website:serve
 ```
 
-This generates the contributors page from Git history, then starts a local
-Hugo server at http://localhost:1313/ with live reload.
+This builds the site, indexes it for search with Pagefind (needs `npx`, i.e.
+Node.js), then starts a local Hugo server at http://localhost:1313/ with live
+reload.
 
 ## Building
 
@@ -43,7 +44,7 @@ This generates the contributors page and builds the site into `website/public/`.
 ```bash
 go tool mage website:contrib   # Generate contributors page from git history
 go tool mage website:build     # Generate contributors + build Hugo site
-go tool mage website:serve     # Generate contributors + start dev server
+go tool mage website:serve     # Build site + search index, start dev server
 ```
 
 ## Content

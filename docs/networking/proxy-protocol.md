@@ -93,15 +93,17 @@ sub-TLVs:
 | Field | Size | Description |
 |-------|------|-------------|
 | Client flags | 1 byte | Bitfield: `0x01` = SSL used, `0x02` = client cert on connection, `0x04` = client cert on session |
-| Verify result | 4 bytes | `0` = certificate verified successfully |
+| Verify result | 4 bytes | `0` = client certificate presented and verified, non-zero otherwise |
 
 Ghostunnel always sets the `0x01` (SSL used) flag. In `tls-full` mode, if the
 client presented a certificate, the `0x02` and `0x04` flags are both set
 (Ghostunnel does not distinguish between certificates presented on the
 connection vs. the session). In `tls` mode the certificate flags are never
-set, even if a client certificate was presented. The verify result is always
-`0`, since Ghostunnel only forwards connections whose certificates passed
-verification.
+set, even if a client certificate was presented. The verify result is `0` when the
+client presented a certificate, since Ghostunnel only forwards connections
+whose certificates passed verification, and `1` when no client certificate was
+presented (e.g. with `--disable-authentication`). This applies in both modes.
+Releases before v1.12.1 always send `0`.
 
 **Nested sub-TLVs (always present in `tls` and `tls-full` modes):**
 
@@ -121,10 +123,9 @@ control or auditing based on client certificate identity. See [Access Control
 Flags]({{< ref "access-flags.md" >}}) for how Ghostunnel itself verifies
 client certificates before forwarding.
 
-Note: `PP2_SUBTYPE_SSL_CLIENT_CERT` (`0x28`) is not part of the original
-HAProxy spec but is supported by the
-[go-proxyproto](https://github.com/pires/go-proxyproto) library and others.
-The spec requires receivers to ignore unknown TLV types, so this is safe.
+Note: `PP2_SUBTYPE_SSL_CLIENT_CERT` (`0x28`) is a later addition to the
+PROXY protocol specification (section 2.2.6), so older receivers may not
+recognize it. The spec allows receivers to skip TLVs they do not understand.
 
 ## Backend Requirements
 
@@ -132,8 +133,8 @@ Your backend must be configured to expect PROXY protocol headers. It needs to
 parse the binary header before reading application data. Most servers and
 frameworks support this:
 
-- **nginx**: `proxy_protocol` parameter on `listen` directive
-- **Apache**: `mod_remoteip` with `RemoteIPProxyProtocol`
+- **nginx**: `proxy_protocol` parameter on the [`listen`](https://nginx.org/en/docs/http/ngx_http_core_module.html#listen) directive
+- **Apache**: `mod_remoteip` with [`RemoteIPProxyProtocol`](https://httpd.apache.org/docs/2.4/mod/mod_remoteip.html#remoteipproxyprotocol)
 - **HAProxy**: `accept-proxy` on `bind` lines
 - **Custom apps**: use a PROXY protocol parsing library for your language
 
@@ -142,5 +143,5 @@ garbage and reject the connection.
 
 ## References
 
-- [PROXY protocol specification](https://www.haproxy.org/download/3.1/doc/proxy-protocol.txt) (HAProxy, covers v1 and v2; see section 2.2 for the TLV type registry)
+- [PROXY protocol specification](https://www.haproxy.org/download/3.4/doc/proxy-protocol.txt) (HAProxy, covers v1 and v2; see section 2.2 for the TLV type registry)
 - [go-proxyproto](https://github.com/pires/go-proxyproto) (Go library used by Ghostunnel)

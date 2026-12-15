@@ -5,7 +5,7 @@ They protect nothing. The certificates are valid until 2126.
 |---|---|
 | `pqroot.crt` | Root CA. Its private key was discarded. |
 | `pqserver.crt`, `pqclient.crt` | Leaf certificates (CN and OU equal to the name) for server and client authentication, valid for `localhost`, `127.0.0.1`, `::1`, their own name and the fake proxy target `qKOjftPTxW`. |
-| `NAME.key` | Private key, PKCS#8 with the seed only (what Go, keytool and `openssl genpkey -provparam ml-dsa.output_formats=seed-only` write). |
+| `NAME.key` | Private key, PKCS#8 with the seed only (what Go, keytool 27+ and `openssl genpkey -provparam ml-dsa.output_formats=seed-only` write). |
 | `NAME-seed-priv.key` | The same key, PKCS#8 with the seed and the expanded key (OpenSSL's default, `seed-priv`). |
 | `NAME.p12`, `NAME.jceks` | Keystores with the leaf, the root and the seed-only key. |
 | `NAME-seed-priv.p12`, `NAME-seed-priv.jceks` | The same keystores with the `seed-priv` key, as `openssl pkcs12 -export` and keytool with `-J-Djdk.mldsa.pkcs8.encoding=both` store it. |

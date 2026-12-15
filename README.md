@@ -72,7 +72,7 @@ for testing. **Note: These are test certificates only and should NOT be used in 
 Ghostunnel is available through [GitHub releases][rel] and through [Docker Hub][hub].
 
 Please note that the official release binaries are best-effort, and are usually
-built directly via GitHub Actions on the latest available images. If you need
+built directly via GitHub Actions. If you need
 compatibility for specific OS versions we recommend building yourself.
 
 Ghostunnel uses the [mage][mage] build system, a make/rake-like build tool using
@@ -128,7 +128,7 @@ in the background, we recommend using a service manager.
 Ghostunnel accepts certificates in multiple different file formats.
 
 The `--keystore` flag can take a PKCS#12 keystore or a combined PEM file with the
-certificate chain and private key as input (format is auto-detected). JCEKS/JKS
+certificate chain and private key as input (format is auto-detected). JCEKS
 keystores are also supported for legacy use cases. The `--cert` / `--key` flags can
 be used to load a certificate chain and key from separate PEM files (instead of a
 combined one).
@@ -355,7 +355,7 @@ guide for using Ghostunnel with a YubiKey.
 Ghostunnel supports loading certificates from the Windows and macOS keychains.
 This is useful if you have identities stored in your local keychain that you
 want to use with Ghostunnel, e.g. if you want your private key(s) to be backed
-by the Secure Enclave on newer Touch ID MacBooks.
+by the Secure Enclave on Touch ID MacBooks.
 
 See [KEYCHAIN](docs/certificates/keychain.md) for details.
 

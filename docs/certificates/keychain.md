@@ -225,7 +225,7 @@ Get-ChildItem Cert:\CurrentUser\My |
 ```
 
 The `-DeleteKey` flag also removes the private key. You can alternatively
-use `certutil -delstore MY <serial-or-thumbprint>`.
+use `certutil -user -delstore MY <serial-or-thumbprint>`.
 
 ## Troubleshooting
 

@@ -56,7 +56,7 @@ features:
     title: Runs Anywhere
     url: /docs/getting-started/quickstart/
     text: >
-      Ships as a single static Go binary with no runtime dependencies. Runs
+      Ships as a single Go binary. Runs
       on Linux, macOS, Windows, and the BSDs.
 ---
 

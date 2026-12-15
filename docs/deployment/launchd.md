@@ -75,12 +75,12 @@ with a status port on `:8082`, forwarding connections to `:8083`:
 ```
 
 `RunAtLoad` starts the service when the plist is bootstrapped (or at boot for
-system daemons). `KeepAlive` restarts the process if it exits unexpectedly,
+system daemons). `KeepAlive` restarts the process whenever it exits,
 equivalent to systemd's `Restart=always`.
 
-Both `SockType` and `SockFamily` must be defined for each socket. If the
-family is omitted, launchd opens two sockets (IPv4 and IPv6) for each key,
-which Ghostunnel does not currently support.
+For TCP sockets, `SockFamily` must be set. If the family is omitted, launchd
+opens two sockets (IPv4 and IPv6) for each key, and Ghostunnel requires
+exactly one socket per key.
 
 ## UNIX Socket Activation
 
@@ -150,7 +150,8 @@ certificate changed.
 
 ## Graceful Shutdown
 
-By default, launchd waits 20 seconds between `SIGTERM` and `SIGKILL`. If
+By default, launchd waits a system-defined time between `SIGTERM` and
+`SIGKILL`. If
 Ghostunnel's `--shutdown-timeout` (default `5m`) exceeds that window, in-flight
 connections will be cut off. To allow the full drain window, raise
 `ExitTimeOut` in the plist:

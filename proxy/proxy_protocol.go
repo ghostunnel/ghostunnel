@@ -148,7 +148,7 @@ func buildSSLTLV(state *tls.ConnectionState, mode ProxyProtocolMode) (proxyproto
 			})
 		}
 
-		// Full DER-encoded client certificate (extension, not in HAProxy spec)
+		// Full DER-encoded client certificate (PROXY protocol spec, section 2.2.6)
 		subTLVs = append(subTLVs, proxyproto.TLV{
 			Type:  proxyproto.PP2_SUBTYPE_SSL_CLIENT_CERT,
 			Value: cert.Raw,
