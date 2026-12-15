@@ -640,16 +640,129 @@ def assert_connection_rejected(client, server, name, timeout_ok=True, timeout=2)
     When timeout_ok is True, a short timeout (default 2s, capped at TIMEOUT)
     is used on the backend accept to avoid waiting the full TIMEOUT (10s) for
     connections that will never be forwarded."""
+    rejected = (ssl.SSLError, ConnectionResetError, ConnectionAbortedError)
     try:
         SocketPair(client, server, timeout=min(timeout, TIMEOUT) if timeout_ok else None)
         raise Exception('failed to reject {0}'.format(name))
-    except (ssl.SSLError, ConnectionResetError, ConnectionAbortedError):
+    except rejected:
         print_ok("{0} correctly rejected".format(name))
     except TimeoutError as exc:
         if timeout_ok:
             print_ok("{0} correctly rejected".format(name))
         else:
             raise Exception('expected ssl.SSLError rejecting {0}, got TimeoutError'.format(name)) from exc
+    except Exception as exc:
+        # TlsClient.connect wraps the handshake error, e.g. when ghostunnel
+        # refuses the client certificate during a TLS 1.2 handshake
+        if not isinstance(exc.__cause__, rejected):
+            raise
+        print_ok("{0} correctly rejected".format(name))
+
+
+# TLS named groups (IANA "TLS Supported Groups" registry).
+TLS_GROUPS = {
+    0x0017: 'P-256',
+    0x0018: 'P-384',
+    0x0019: 'P-521',
+    0x001d: 'X25519',
+    0x0100: 'ffdhe2048',
+    0x0202: 'MLKEM1024',
+    0x11eb: 'SecP256r1MLKEM768',
+    0x11ec: 'X25519MLKEM768',
+    0x11ed: 'SecP384r1MLKEM1024',
+}
+
+CLASSICAL_GROUPS = ('P-256', 'P-384', 'P-521', 'X25519')
+
+
+def capture_client_hello(port, timeout=TIMEOUT):
+    """Accept one plain TCP connection on port, read the TLS ClientHello the
+    peer sends and close the connection without answering. Returns
+    (supported_groups, key_share_groups), each a list of group names (see
+    TLS_GROUPS; unknown groups are given as hex) in the order the peer sent
+    them."""
+    listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    listener.settimeout(timeout)
+    listener.bind((LOCALHOST, port))
+    listener.listen(1)
+    try:
+        conn, _ = listener.accept()
+    finally:
+        listener.close()
+    with conn:
+        conn.settimeout(timeout)
+        # the ClientHello may span several records
+        handshake = b''
+        while len(handshake) < 4 or len(handshake) < 4 + int.from_bytes(handshake[1:4], 'big'):
+            content_type, _, length = struct.unpack('!BHH', recv_exact(conn, 5))
+            if content_type != 22:
+                raise Exception('expected a handshake record, got content type {0}'.format(content_type))
+            handshake += recv_exact(conn, length)
+    if handshake[0] != 1:
+        raise Exception('expected a ClientHello, got handshake type {0}'.format(handshake[0]))
+
+    body = handshake[4:4 + int.from_bytes(handshake[1:4], 'big')]
+    pos = 2 + 32  # legacy_version, random
+    pos += 1 + body[pos]  # legacy_session_id
+    pos += 2 + int.from_bytes(body[pos:pos + 2], 'big')  # cipher_suites
+    pos += 1 + body[pos]  # legacy_compression_methods
+    end = pos + 2 + int.from_bytes(body[pos:pos + 2], 'big')
+    pos += 2
+    extensions = {}
+    while pos < end:
+        ext_type, ext_len = struct.unpack('!HH', body[pos:pos + 4])
+        extensions[ext_type] = body[pos + 4:pos + 4 + ext_len]
+        pos += 4 + ext_len
+
+    def name(group):
+        return TLS_GROUPS.get(group, '0x{0:04x}'.format(group))
+
+    supported_groups = []
+    data = extensions.get(0x000a, b'\x00\x00')
+    for i in range(2, 2 + int.from_bytes(data[:2], 'big'), 2):
+        supported_groups.append(name(int.from_bytes(data[i:i + 2], 'big')))
+
+    key_shares = []
+    data = extensions.get(0x0033, b'\x00\x00')
+    i = 2
+    while i < 2 + int.from_bytes(data[:2], 'big'):
+        group, length = struct.unpack('!HH', data[i:i + 4])
+        key_shares.append(name(group))
+        i += 4 + length
+    return supported_groups, key_shares
+
+
+def openssl_s_client(port, cert, ca, groups, tls_version=None):
+    """Run a TLS handshake against port with the openssl command-line client,
+    which, unlike Python's ssl module, can choose the groups it offers.
+    groups is an OpenSSL -groups list; the first group gets the key share.
+    tls_version is '1.2' or '1.3' to pin the protocol version.
+    Returns (succeeded, output). On success, output holds the
+    "Server Temp Key" line, see openssl_temp_key."""
+    cmd = ['openssl', 's_client',
+           '-connect', '{0}:{1}'.format(LOCALHOST, port),
+           '-servername', 'localhost',
+           '-cert', cert + '.crt', '-key', cert + '.key',
+           '-CAfile', ca + '.crt',
+           '-verify_return_error',
+           '-groups', groups]
+    if tls_version is not None:
+        cmd.append('-tls' + tls_version.replace('.', '_'))
+    print_ok("running: {0}".format(' '.join(cmd)))
+    result = subprocess.run(cmd, stdin=DEVNULL, stdout=subprocess.PIPE,
+                            stderr=subprocess.STDOUT, timeout=TIMEOUT)
+    return result.returncode == 0, result.stdout.decode(errors='replace')
+
+
+def openssl_temp_key(output):
+    """Return the key exchange group of an openssl_s_client handshake, as
+    named in its "Server Temp Key" line: 'X25519', 'P-256', 'P-384' or 'P-521'."""
+    m = re.search(r'Server Temp Key: (?:ECDH, )?(\w+)', output)
+    if not m:
+        raise Exception('no "Server Temp Key" in openssl s_client output:\n' + output)
+    return {'prime256v1': 'P-256', 'secp384r1': 'P-384',
+            'secp521r1': 'P-521'}.get(m.group(1), m.group(1))
 
 
 def create_default_certs(algorithm='ecdsa'):
@@ -958,7 +1071,8 @@ def write_opa_bundle(path, rego):
         add(tar, '/data.json', b'{}')
         add(tar, '/policy/policy.rego', rego.encode())
 
-def wrap_socket(socket, keyfile=None, certfile=None, ca_certs=None, cert_reqs=ssl.CERT_REQUIRED, server_side=False, alpn=None):
+def wrap_socket(socket, keyfile=None, certfile=None, ca_certs=None, cert_reqs=ssl.CERT_REQUIRED, server_side=False, alpn=None,
+                ecdh_curve=None):
     ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     ctx.minimum_version = ssl.TLSVersion.TLSv1_2
     if certfile is not None and keyfile is not None:
@@ -968,6 +1082,9 @@ def wrap_socket(socket, keyfile=None, certfile=None, ca_certs=None, cert_reqs=ss
     ctx.verify_mode = cert_reqs
     if alpn is not None:
         ctx.set_alpn_protocols(alpn)
+    if ecdh_curve is not None:
+        # the only key exchange group the server accepts, e.g. 'prime256v1'
+        ctx.set_ecdh_curve(ecdh_curve)
     return ctx.wrap_socket(socket, server_side=server_side)
 
 def urlopen(path):
@@ -1158,13 +1275,15 @@ class TlsServer(MySocket):
             ca,
             port,
             cert_reqs=ssl.CERT_REQUIRED,
-            alpn=None):
+            alpn=None,
+            ecdh_curve=None):
         super().__init__()
         self.cert = cert
         self.ca = ca
         self.port = port
         self.cert_reqs = cert_reqs
         self.alpn = alpn
+        self.ecdh_curve = ecdh_curve
         self.tls_listener = None
 
     def listen(self):
@@ -1183,7 +1302,8 @@ class TlsServer(MySocket):
                                                 self.cert),
                                             ca_certs='{0}.crt'.format(self.ca),
                                             cert_reqs=self.cert_reqs,
-                                            alpn=self.alpn)
+                                            alpn=self.alpn,
+                                            ecdh_curve=self.ecdh_curve)
 
     def accept(self):
         self.socket, _ = self.tls_listener.accept()
