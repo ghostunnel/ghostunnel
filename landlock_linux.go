@@ -119,9 +119,7 @@ func setupLandlock() error {
 	// Go 1.28's crypto/tls checks server certificates against a local UPKI
 	// revocation cache when one is present. A cache it cannot open is treated
 	// as missing, so without these rules the check would be skipped silently.
-	for _, dir := range upkiRevocationDirs() {
-		fsRules = append(fsRules, landlock.RODirs(dir).IgnoreIfMissing())
-	}
+	fsRules = append(fsRules, upkiRevocationRules()...)
 
 	// Process string flags containing addresses or URLs.
 	for _, addr := range []*string{
@@ -452,6 +450,24 @@ func upkiRevocationDirs() []string {
 		dirs = append(dirs, filepath.Join(userCache, "upki", "revocation"))
 	}
 	return append(dirs, "/var/cache/upki/revocation")
+}
+
+// upkiRevocationRules returns an RO rule for each UPKI revocation cache
+// directory that exists and can be reached. The caches are optional, and a
+// rule for a path that cannot be opened makes go-landlock fail as a whole
+// (IgnoreIfMissing only covers ENOENT), which would leave the process without
+// any sandbox: think of a service that inherits HOME=/root without permission
+// to traverse it. Go skips a cache it cannot open as well, so nothing is lost
+// by leaving such a directory out.
+func upkiRevocationRules() []landlock.Rule {
+	var rules []landlock.Rule
+	for _, dir := range upkiRevocationDirs() {
+		if info, err := os.Stat(dir); err != nil || !info.IsDir() {
+			continue
+		}
+		rules = append(rules, landlock.RODirs(dir).IgnoreIfMissing())
+	}
+	return rules
 }
 
 // certmagicDataDir mirrors the path resolution logic in certmagic's

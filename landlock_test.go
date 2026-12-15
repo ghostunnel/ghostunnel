@@ -292,6 +292,46 @@ func TestLandlockUPKIRevocationDirs(t *testing.T) {
 	}
 }
 
+func TestLandlockUPKIRevocationRules(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("HOME", tmp)
+
+	// A cache that exists gets a rule.
+	cache := filepath.Join(tmp, "cache")
+	if err := os.MkdirAll(filepath.Join(cache, "upki", "revocation"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("XDG_CACHE_HOME", cache)
+	withCache := len(upkiRevocationRules())
+
+	// A cache path below a regular file cannot be opened (ENOTDIR), which
+	// IgnoreIfMissing would not skip. It must not produce a rule.
+	file := filepath.Join(tmp, "file")
+	if err := os.WriteFile(file, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("XDG_CACHE_HOME", file)
+	unreachable := len(upkiRevocationRules())
+
+	// A cache path that is a regular file must not produce a rule either.
+	notDir := filepath.Join(tmp, "notdir")
+	if err := os.MkdirAll(filepath.Join(notDir, "upki"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(notDir, "upki", "revocation"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("XDG_CACHE_HOME", notDir)
+	regularFile := len(upkiRevocationRules())
+
+	if withCache != unreachable+1 {
+		t.Errorf("got %d rules with a cache and %d with an unreachable one, want one more", withCache, unreachable)
+	}
+	if regularFile != unreachable {
+		t.Errorf("got %d rules for a cache path that is a file, want %d", regularFile, unreachable)
+	}
+}
+
 func TestLandlockProxyURLsFromEnv(t *testing.T) {
 	testCases := []struct {
 		name     string
