@@ -49,12 +49,19 @@ def copy_mldsa_fixtures():
 class RootCert:
     """Helper class to create root + signed certs.
 
-    algorithm is one of 'ecdsa' (default), 'rsa' or 'ed25519'. For ML-DSA,
-    use copy_mldsa_fixtures()."""
+    algorithm is one of 'ecdsa' (default, P-256), 'ecdsa-p384', 'rsa' or
+    'ed25519'. For ML-DSA, use copy_mldsa_fixtures()."""
     _KEYGEN = {
-        'ecdsa':   'openssl ecparam -name prime256v1 -genkey -noout -out {0}.key',
-        'rsa':     'openssl genrsa -out {0}.key 2048',
-        'ed25519': 'openssl genpkey -algorithm ed25519 -out {0}.key',
+        'ecdsa':      'openssl ecparam -name prime256v1 -genkey -noout -out {0}.key',
+        'ecdsa-p384': 'openssl ecparam -name secp384r1 -genkey -noout -out {0}.key',
+        'rsa':        'openssl genrsa -out {0}.key 2048',
+        'ed25519':    'openssl genpkey -algorithm ed25519 -out {0}.key',
+    }
+    # Signature digest matching the key size. In TLS 1.3 a P-384 signature
+    # with SHA-256 is not a valid signature algorithm, and OpenSSL peers
+    # refuse to send (or use) a certificate signed that way.
+    _DIGEST = {
+        'ecdsa-p384': ' -sha384',
     }
 
     def __init__(self, name, algorithm='ecdsa'):
@@ -67,11 +74,14 @@ class RootCert:
             shell=True,
             stderr=DEVNULL)
         check_call(
-            'openssl req -x509 -new -key {0}.key -days 5 -out {0}_temp.crt -addext "keyUsage = digitalSignature, cRLSign, keyCertSign" -addext "subjectKeyIdentifier = hash" -subj /C=US/ST=CA/O=ghostunnel/OU={0}'.format(name),
+            'openssl req -x509 -new -key {0}.key{1} -days 5 -out {0}_temp.crt -addext "keyUsage = digitalSignature, cRLSign, keyCertSign" -addext "subjectKeyIdentifier = hash" -subj /C=US/ST=CA/O=ghostunnel/OU={0}'.format(
+                name, self._DIGEST.get(algorithm, '')),
             shell=True)
         os.replace("{0}_temp.crt".format(name), "{0}.crt".format(name))
 
-    def create_signed_cert(self, cn_and_ou, san="IP:127.0.0.1,IP:::1,DNS:localhost", p12_password=''):
+    def create_signed_cert(self, cn_and_ou, san="IP:127.0.0.1,IP:::1,DNS:localhost", p12_password='',
+                           algorithm=None):
+        """Issue a leaf certificate. algorithm defaults to the root's."""
         if p12_password is not None:
             print_ok("generating {0}.key, {0}.crt, {0}.p12".format(cn_and_ou))
         else:
@@ -83,17 +93,18 @@ class RootCert:
         os.write(fd, b"authorityKeyIdentifier=keyid,issuer\n")
         os.write(fd, b"extendedKeyUsage=clientAuth,serverAuth\n")
         os.write(fd, "subjectAltName = {0},DNS:{1}".format(san, cn_and_ou).encode('utf-8'))
-        check_call(self._KEYGEN[self.algorithm].format(cn_and_ou),
+        check_call(self._KEYGEN[algorithm or self.algorithm].format(cn_and_ou),
              shell=True, stderr=DEVNULL)
         check_call(
             "openssl req -new -key {0}.key -out {0}.csr -subj /CN={0}/C=US/ST=CA/O=ghostunnel/OU={0}".format(cn_and_ou),
             shell=True,
             stderr=DEVNULL)
         check_call(
-            "openssl x509 -req -in {0}.csr -CA {1}.crt -CAkey {1}.key -CAcreateserial -out {0}_temp.crt -days 5 -extfile {2}".format(
+            "openssl x509 -req -in {0}.csr -CA {1}.crt -CAkey {1}.key -CAcreateserial -out {0}_temp.crt -days 5 -extfile {2}{3}".format(
                 cn_and_ou,
                 self.name,
-                openssl_config),
+                openssl_config,
+                self._DIGEST.get(self.algorithm, '')),
             shell=True,
             stderr=DEVNULL)
         os.replace("{0}_temp.crt".format(cn_and_ou), "{0}.crt".format(cn_and_ou))
