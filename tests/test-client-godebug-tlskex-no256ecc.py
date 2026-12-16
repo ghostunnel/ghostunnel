@@ -7,8 +7,7 @@ reached, and a backend that only accepts P-256 is refused. Requires a
 ghostunnel built with Go 1.27.5+, which added the setting.
 """
 
-from common import CLASSICAL_GROUPS, LOCALHOST, RootCert, STATUS_PORT, SocketPair, TcpClient, TlsServer, assert_connection_rejected, capture_client_hello, check_tls_policy_support, print_ok, run_ghostunnel, terminate, LISTEN_PORT, TARGET_PORT
-import threading
+from common import CLASSICAL_GROUPS, LOCALHOST, RootCert, STATUS_PORT, SocketPair, TcpClient, TlsServer, assert_connection_rejected, ClientHelloCapture, check_tls_policy_support, print_ok, run_ghostunnel, terminate, LISTEN_PORT, TARGET_PORT
 
 ghostunnel = None
 try:
@@ -28,20 +27,12 @@ try:
                                 extra_env={'GODEBUG': 'tlskex=no256ecc'})
 
     # the groups offered in the ClientHello
-    result = {}
-
-    def capture():
-        result['hello'] = capture_client_hello(TARGET_PORT)
-
-    capturer = threading.Thread(target=capture)
-    capturer.start()
+    # ghostunnel only dials the backend once a client connects to it
+    hello = ClientHelloCapture(TARGET_PORT)
     client = TcpClient(LISTEN_PORT)
     client.connect(20)
-    capturer.join()
+    supported_groups, key_shares = hello.capture()
     client.cleanup()
-    if 'hello' not in result:
-        raise Exception("no ClientHello received")
-    supported_groups, key_shares = result['hello']
     print_ok("supported groups: {0}, key shares: {1}".format(supported_groups, key_shares))
     classical = [g for g in supported_groups if g in CLASSICAL_GROUPS]
     if classical != ['P-384', 'P-521']:

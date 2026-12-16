@@ -675,21 +675,34 @@ TLS_GROUPS = {
 CLASSICAL_GROUPS = ('P-256', 'P-384', 'P-521', 'X25519')
 
 
-def capture_client_hello(port, timeout=TIMEOUT):
-    """Accept one plain TCP connection on port, read the TLS ClientHello the
-    peer sends and close the connection without answering. Returns
-    (supported_groups, key_share_groups), each a list of group names (see
-    TLS_GROUPS; unknown groups are given as hex) in the order the peer sent
-    them."""
-    listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-    listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-    listener.settimeout(timeout)
-    listener.bind((LOCALHOST, port))
-    listener.listen(1)
-    try:
-        conn, _ = listener.accept()
-    finally:
-        listener.close()
+class ClientHelloCapture:
+    """Listens on port right away, so the listener is ready before the peer
+    is made to connect. capture() then accepts one plain TCP connection,
+    reads the TLS ClientHello and closes the connection without answering."""
+
+    def __init__(self, port, timeout=TIMEOUT):
+        self.timeout = timeout
+        self.listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        self.listener.settimeout(timeout)
+        self.listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        if _SO_REUSEPORT is not None:
+            # co-bind with the reservation socket from get_free_port
+            self.listener.setsockopt(socket.SOL_SOCKET, _SO_REUSEPORT, 1)
+        self.listener.bind((LOCALHOST, port))
+        self.listener.listen(1)
+
+    def capture(self):
+        """Returns (supported_groups, key_share_groups), each a list of group
+        names (see TLS_GROUPS; unknown groups are given as hex) in the order
+        the peer sent them."""
+        try:
+            conn, _ = self.listener.accept()
+        finally:
+            self.listener.close()
+        return _read_client_hello(conn, self.timeout)
+
+
+def _read_client_hello(conn, timeout):
     with conn:
         conn.settimeout(timeout)
         # the ClientHello may span several records
@@ -739,7 +752,9 @@ def openssl_s_client(port, cert, ca, groups, tls_version=None):
     groups is an OpenSSL -groups list; the first group gets the key share.
     tls_version is '1.2' or '1.3' to pin the protocol version.
     Returns (succeeded, output). On success, output holds the
-    "Server Temp Key" line, see openssl_temp_key."""
+    "Server Temp Key" line, see openssl_temp_key. If the openssl tool does not
+    support a group in the list, it fails without connecting, and output does
+    not contain "CONNECTED"."""
     cmd = ['openssl', 's_client',
            '-connect', '{0}:{1}'.format(LOCALHOST, port),
            '-servername', 'localhost',
@@ -758,9 +773,10 @@ def openssl_s_client(port, cert, ca, groups, tls_version=None):
 def openssl_temp_key(output):
     """Return the key exchange group of an openssl_s_client handshake, as
     named in its "Server Temp Key" line: 'X25519', 'P-256', 'P-384' or 'P-521'."""
-    m = re.search(r'Server Temp Key: (?:ECDH, )?(\w+)', output)
+    # "Server Temp Key" up to OpenSSL 3.4, "Peer Temp Key" from 3.5
+    m = re.search(r'(?:Server|Peer) Temp Key: (?:ECDH, )?(\w+)', output)
     if not m:
-        raise Exception('no "Server Temp Key" in openssl s_client output:\n' + output)
+        raise Exception('no "Server Temp Key" or "Peer Temp Key" in openssl s_client output:\n' + output)
     return {'prime256v1': 'P-256', 'secp384r1': 'P-384',
             'secp521r1': 'P-521'}.get(m.group(1), m.group(1))
 

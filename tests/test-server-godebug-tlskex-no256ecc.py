@@ -9,8 +9,7 @@ groups it offers. Requires a ghostunnel built with Go 1.27.5+, which added the
 setting.
 """
 
-from common import LOCALHOST, RootCert, STATUS_PORT, SocketPair, TcpClient, TcpServer, TlsClient, check_tls_policy_support, openssl_s_client, openssl_temp_key, print_ok, run_ghostunnel, terminate, LISTEN_PORT, TARGET_PORT
-import ssl
+from common import LOCALHOST, RootCert, STATUS_PORT, TcpClient, check_tls_policy_support, openssl_s_client, openssl_temp_key, print_ok, run_ghostunnel, terminate, LISTEN_PORT, TARGET_PORT
 
 ghostunnel = None
 try:
@@ -31,16 +30,15 @@ try:
                                 extra_env={'GODEBUG': 'tlskex=no256ecc'})
     TcpClient(STATUS_PORT).connect(20)
 
-    # a modern client (OpenSSL 3.5+ offers X25519MLKEM768 by default) connects
-    if ssl.OPENSSL_VERSION_INFO[:2] >= (3, 5):
-        pair = SocketPair(
-            TlsClient('client', 'root', LISTEN_PORT), TcpServer(TARGET_PORT))
-        pair.validate_can_send_from_client("hello", "client -> server")
-        pair.validate_can_send_from_server("world", "server -> client")
-        pair.validate_closing_client_closes_server("client close -> server close")
-        print_ok("ML-KEM hybrid key exchange negotiated")
+    # a client offering only the X25519MLKEM768 hybrid connects (the hybrid
+    # stays allowed although X25519 alone is not); needs openssl 3.5+
+    ok, output = openssl_s_client(LISTEN_PORT, 'client', 'root', 'X25519MLKEM768', '1.3')
+    if ok:
+        print_ok("client offering only X25519MLKEM768 connected")
+    elif 'CONNECTED' not in output:
+        print_ok("skipping ML-KEM client check, the openssl tool does not support X25519MLKEM768")
     else:
-        print_ok("skipping Python client check, ssl module is {0}".format(ssl.OPENSSL_VERSION))
+        raise Exception("client offering only X25519MLKEM768 was refused:\n" + output)
 
     # 256-bit curves only: refused
     for groups in ['X25519', 'P-256', 'X25519:P-256']:
