@@ -121,6 +121,7 @@ Ghostunnel exports the following base metrics:
 | `conn.handshake` | Timer | TLS handshake duration (server mode only) |
 | `conn.lifetime` | Timer | Total connection lifetime |
 {{% since "v1.12.0" %}}| `conn.error` | Counter | I/O errors during data transfer (counted per direction, so one connection can add up to two) |{{% /since %}}
+{{% since "v1.12.1" %}}| `conn.tls` | Counter | Successful TLS handshakes of tunnel connections, labelled by `version`, `group` and `peer_key` (see [below](#tls-parameters)) |{{% /since %}}
 
 All durations are in nanoseconds.
 
@@ -130,6 +131,37 @@ handshake is considerably cheaper, since it skips certificate verification and
 access control, so a reload (which invalidates outstanding sessions, see
 [Session Resumption]({{< ref "reloading.md#session-resumption" >}})) shows up
 as a burst of slower handshakes.
+{{% /since %}}
+
+{{% since "v1.12.1" %}}
+### TLS parameters
+
+`conn.tls` counts every successful handshake of a tunnel connection,
+resumed ones included, by the negotiated TLS version (`1.3`), key exchange
+group (`X25519MLKEM768`, `CurveP256`, or `none` for TLS 1.2 without (EC)DHE)
+and the type of the peer's certificate key (`ECDSA-P256`, `RSA-2048`,
+`Ed25519`, `ML-DSA-65`, or `none` without a client certificate). In server
+mode the peer is the client; in client mode it is the target. See
+[Inventory of Peers]({{< ref "post-quantum.md#inventory-of-peers" >}}) for
+how to use it.
+
+Prometheus exposes it as one series per combination:
+
+```text
+ghostunnel_conn_tls{group="X25519MLKEM768",peer_key="ML-DSA-65",version="1.3"} 42
+```
+
+JSON and Graphite have no labels, so each combination is its own counter,
+with the label values appended to the name in the order version, group,
+peer key. Dots, spaces and slashes in a value become underscores, and an
+empty value becomes `none`:
+
+| Format | Name |
+|--------|------|
+| JSON | `ghostunnel.conn.tls.1_3.X25519MLKEM768.ML-DSA-65` |
+| Graphite | `ghostunnel.conn.tls.1_3.X25519MLKEM768.ML-DSA-65.count` |
+
+A combination appears once it has been counted at least once.
 {{% /since %}}
 
 Ghostunnel also exports Go runtime metrics under `runtime.*`: gauges for
