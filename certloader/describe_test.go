@@ -19,6 +19,7 @@ package certloader
 import (
 	"crypto/tls"
 	"crypto/x509"
+	"crypto/x509/pkix"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -49,6 +50,10 @@ func TestDescribeCertificate(t *testing.T) {
 
 	assert.Equal(t, "CN=localhost (ECDSA-P256 key)", DescribeCertificate(&leafCertificate{cert: &cert}))
 	assert.Equal(t, "no-leaf", DescribeCertificate(&leafCertificate{cert: &tls.Certificate{}}))
+
+	// A certificate with an empty subject still has its key type described.
+	leaf.Subject = pkix.Name{}
+	assert.Equal(t, "<empty subject> (ECDSA-P256 key)", DescribeCertificate(&leafCertificate{cert: &cert}))
 
 	noCert, err := NoCertificate("")
 	require.NoError(t, err)

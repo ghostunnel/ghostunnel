@@ -154,9 +154,11 @@ The `conn.tls` counter on the [status port]({{< ref "metrics.md" >}}) has the
 same fields as labels, so the totals can be broken down by version, group or
 key type. In client mode, the fields describe the target.
 
-The server picks an ML-KEM hybrid whenever the client offers one, so in
-server mode a classical group means the client does not support ML-KEM. In
-client mode, the target's preferences decide.
+On a TLS 1.3 connection, a server with ML-KEM enabled picks an ML-KEM hybrid
+whenever the client offers one, so in server mode a classical group there
+means the client offered none. A TLS 1.2 connection says nothing about ML-KEM
+support, and neither does any connection to a server with ML-KEM turned off
+(`GODEBUG=tlsmlkem=0`). In client mode, the target's preferences decide.
 
 When a handshake fails, for example because `GODEBUG=tlskex=pq` refused a
 classical client, there is no negotiated state to record. In server mode, the
@@ -167,8 +169,10 @@ offered:
 error on TLS handshake from 10.0.0.7:51234: tls: no key exchanges supported by both client and server [offered versions=1.3 groups=X25519,CurveP256]
 ```
 
+For certificates from files, keystores, PKCS#11 and the keychain,
 Ghostunnel's own certificate key type is logged when the certificate is
-loaded, at startup and on every reload:
+loaded, at startup and on every successful reload. Certificates from the
+SPIFFE Workload API and ACME are not logged this way:
 
 ```text
 loaded certificate: CN=server (ECDSA-P256 key)

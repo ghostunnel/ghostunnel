@@ -53,15 +53,16 @@ func (b *baseCertificate) GetIdentifier() string {
 
 // DescribeCertificate returns the subject and key type of cert's current
 // certificate for logging, e.g. "CN=server (ECDSA-P256 key)", or "" if cert
-// holds no certificate.
+// holds no certificate. A certificate with an empty subject, identified by its
+// SANs only, is described as "<empty subject>".
 func DescribeCertificate(cert Certificate) string {
 	id := cert.GetIdentifier()
-	if id == "" {
-		return ""
-	}
 	c, err := cert.GetCertificate(nil)
 	if err != nil || c == nil || c.Leaf == nil {
 		return id
+	}
+	if id == "" {
+		id = "<empty subject>"
 	}
 	return id + " (" + tlsinfo.KeyType(c.Leaf.PublicKey) + " key)"
 }
