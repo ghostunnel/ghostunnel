@@ -7,6 +7,21 @@ package certstore
 #include <wincrypt.h>
 #include <ncrypt.h>
 
+// ML-DSA signing was added to CNG in Windows 11 24H2 and Windows Server 2025.
+// Toolchain headers that predate it (mingw-w64 in particular) lack the flag,
+// and the padding structure is declared here under its own name so the build
+// does not depend on which headers define BCRYPT_PQDSA_PADDING_INFO.
+#ifndef NCRYPT_PAD_PQDSA_FLAG
+#define NCRYPT_PAD_PQDSA_FLAG 0x00000020
+#endif
+
+// Same layout as BCRYPT_PQDSA_PADDING_INFO.
+typedef struct {
+	PUCHAR  pbCtx;
+	ULONG   cbCtx;
+	LPCWSTR pszPrehashAlgId;
+} ghostunnel_pqdsa_padding_info;
+
 char* errMsg(DWORD code) {
 	char* lpMsgBuf;
 	DWORD ret = 0;
@@ -33,6 +48,7 @@ import "C"
 import (
 	"crypto"
 	"crypto/ecdsa"
+	"crypto/mldsa"
 	"crypto/rsa"
 	"crypto/x509"
 	"encoding/asn1"
@@ -58,6 +74,13 @@ const (
 	// NTE_BAD_ALGID — Invalid algorithm specified.
 	NTE_BAD_ALGID = 0x80090008
 )
+
+// maxMLDSAContextLength is the longest context string ML-DSA allows (FIPS 204).
+const maxMLDSAContextLength = 255
+
+// ErrMLDSAUnsupported is returned when an ML-DSA key cannot be used for
+// signing, because of the key's provider or the options asked for.
+var ErrMLDSAUnsupported = errors.New("unsupported ML-DSA signing operation")
 
 // winAPIFlag specifies the flags that should be passed to
 // CryptAcquireCertificatePrivateKey. This impacts whether the CryptoAPI or CNG
@@ -414,8 +437,15 @@ func (wpk *winPrivateKey) Public() crypto.PublicKey {
 	return wpk.publicKey
 }
 
-// Sign implements the crypto.Signer interface.
+// Sign implements the crypto.Signer interface. For RSA and ECDSA keys, digest
+// is the hash of the message. ML-DSA keys sign the message itself, so digest
+// is then the whole message and opts.HashFunc() must be zero, the convention
+// of crypto/mldsa and of crypto/tls.
 func (wpk *winPrivateKey) Sign(rand io.Reader, digest []byte, opts crypto.SignerOpts) ([]byte, error) {
+	if _, isMLDSA := wpk.publicKey.(*mldsa.PublicKey); isMLDSA {
+		return wpk.cngSignMLDSA(opts, digest)
+	}
+
 	if wpk.capiProv != 0 {
 		return wpk.capiSignHash(opts, digest)
 	} else if wpk.cngHandle != 0 {
@@ -511,6 +541,85 @@ func (wpk *winPrivateKey) cngSignHash(opts crypto.SignerOpts, digest []byte) ([]
 	}
 
 	return sig, nil
+}
+
+// mldsaSignContext checks the options of an ML-DSA signing operation and
+// returns the context string to sign with (empty by default). Only pure
+// ML-DSA over the message itself is supported: the pre-hashed variants
+// (HashML-DSA, or an externally computed mu) are not what crypto/tls asks for.
+func mldsaSignContext(opts crypto.SignerOpts) (string, error) {
+	if opts == nil {
+		return "", nil
+	}
+	if hash := opts.HashFunc(); hash != 0 {
+		return "", fmt.Errorf("%w: pre-hashed signing with %v", ErrMLDSAUnsupported, hash)
+	}
+
+	context := ""
+	if mldsaOpts, ok := opts.(*mldsa.Options); ok && mldsaOpts != nil {
+		context = mldsaOpts.Context
+	}
+	if len(context) > maxMLDSAContextLength {
+		return "", fmt.Errorf("%w: context longer than %d bytes", ErrMLDSAUnsupported, maxMLDSAContextLength)
+	}
+	return context, nil
+}
+
+// cngSignMLDSA signs a message with an ML-DSA key using the CNG APIs.
+func (wpk *winPrivateKey) cngSignMLDSA(opts crypto.SignerOpts, message []byte) ([]byte, error) {
+	if wpk.cngHandle == 0 {
+		// CryptoAPI providers have no ML-DSA.
+		return nil, fmt.Errorf("%w: key is not held by a CNG key storage provider", ErrMLDSAUnsupported)
+	}
+
+	context, err := mldsaSignContext(opts)
+	if err != nil {
+		return nil, err
+	}
+
+	// The padding info and the buffers it points to live in C memory, as the
+	// structure holds pointers and is handed to C. A zeroed structure means
+	// pure ML-DSA (no pre-hash algorithm) with an empty context.
+	padInfo := (*C.ghostunnel_pqdsa_padding_info)(C.calloc(1, C.size_t(unsafe.Sizeof(C.ghostunnel_pqdsa_padding_info{}))))
+	if padInfo == nil {
+		return nil, errors.New("unable to allocate padding info")
+	}
+	defer C.free(unsafe.Pointer(padInfo))
+
+	if len(context) > 0 {
+		contextPtr := C.CBytes([]byte(context))
+		defer C.free(contextPtr)
+		padInfo.pbCtx = (*C.UCHAR)(contextPtr)
+		padInfo.cbCtx = C.ULONG(len(context))
+	}
+
+	var (
+		padPtr     = unsafe.Pointer(padInfo)
+		messagePtr = (*C.BYTE)(nil)
+		messageLen = C.DWORD(len(message))
+		flags      = C.DWORD(C.NCRYPT_PAD_PQDSA_FLAG)
+		sigLen     = C.DWORD(0)
+	)
+	if len(message) > 0 {
+		messagePtr = (*C.BYTE)(&message[0])
+	}
+
+	// get signature length
+	if err := checkStatus(C.NCryptSignHash(wpk.cngHandle, padPtr, messagePtr, messageLen, nil, 0, &sigLen, flags)); err != nil {
+		return nil, fmt.Errorf("unable to get ML-DSA signature length: %w", err)
+	}
+	if sigLen == 0 {
+		return nil, errors.New("bad ML-DSA signature length from CNG")
+	}
+
+	// get signature
+	sig := make([]byte, sigLen)
+	sigPtr := (*C.BYTE)(&sig[0])
+	if err := checkStatus(C.NCryptSignHash(wpk.cngHandle, padPtr, messagePtr, messageLen, sigPtr, sigLen, &sigLen, flags)); err != nil {
+		return nil, fmt.Errorf("unable to sign message with ML-DSA: %w", err)
+	}
+
+	return sig[:sigLen], nil
 }
 
 // capiSignHash signs a digest using the CryptoAPI APIs.

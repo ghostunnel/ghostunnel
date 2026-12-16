@@ -24,6 +24,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"runtime"
 	"sort"
 
 	"github.com/ghostunnel/ghostunnel/certstore"
@@ -206,15 +207,29 @@ func serializeChain(chain []*x509.Certificate) [][]byte {
 	return out
 }
 
+// keychainSupportsMLDSA reports whether the certstore signer of this platform
+// can sign with ML-DSA keys. The Windows signer can, through CNG; the macOS
+// Keychain's signing API has no ML-DSA.
+const keychainSupportsMLDSA = runtime.GOOS == "windows"
+
 // checkKeychainKeyType rejects keychain identities whose key the certstore
-// signers cannot use. They sign RSA and ECDSA digests only; an ML-DSA (or
-// Ed25519) identity would load fine and then fail every handshake with an
-// opaque signing error, so it is refused up front instead.
+// signers cannot use. They sign RSA and ECDSA digests, and on Windows ML-DSA
+// messages; any other identity (Ed25519, or ML-DSA on macOS) would load fine
+// and then fail every handshake with an opaque signing error, so it is
+// refused up front instead.
 func checkKeychainKeyType(leaf *x509.Certificate) error {
+	supported := "RSA and ECDSA"
+	if keychainSupportsMLDSA {
+		supported = "RSA, ECDSA and ML-DSA"
+	}
+
 	switch leaf.PublicKeyAlgorithm {
 	case x509.RSA, x509.ECDSA:
 		return nil
-	default:
-		return fmt.Errorf("keychain identity %q has a %s key, but keychain identities only support RSA and ECDSA keys; use --cert/--key or --keystore for %s", leaf.Subject, leaf.PublicKeyAlgorithm, leaf.PublicKeyAlgorithm)
+	case x509.MLDSA:
+		if keychainSupportsMLDSA {
+			return nil
+		}
 	}
+	return fmt.Errorf("keychain identity %q has a %s key, but keychain identities only support %s keys; use --cert/--key or --keystore for %s", leaf.Subject, leaf.PublicKeyAlgorithm, supported, leaf.PublicKeyAlgorithm)
 }

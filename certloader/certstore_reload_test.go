@@ -615,7 +615,14 @@ func TestReload_ClosesResources(t *testing.T) {
 }
 
 func TestReload_RefusesUnsupportedKeyType(t *testing.T) {
-	for _, alg := range []x509.PublicKeyAlgorithm{x509.Ed25519, x509.MLDSA} {
+	algs := []x509.PublicKeyAlgorithm{x509.Ed25519}
+	supported := "only support RSA, ECDSA and ML-DSA keys"
+	if !keychainSupportsMLDSA {
+		algs = append(algs, x509.MLDSA)
+		supported = "only support RSA and ECDSA keys"
+	}
+
+	for _, alg := range algs {
 		t.Run(alg.String(), func(t *testing.T) {
 			cert := newTestCert("my-cert", "ca", 1, time.Now().Add(24*time.Hour))
 			cert.PublicKeyAlgorithm = alg
@@ -635,9 +642,34 @@ func TestReload_RefusesUnsupportedKeyType(t *testing.T) {
 			}
 			err := c.Reload()
 			assert.ErrorContains(t, err, "has a "+alg.String()+" key")
-			assert.ErrorContains(t, err, "only support RSA and ECDSA keys")
+			assert.ErrorContains(t, err, supported)
 		})
 	}
+}
+
+// The Windows signer supports ML-DSA, so the identity is loaded there.
+func TestReload_AcceptsMLDSAWhereSupported(t *testing.T) {
+	if !keychainSupportsMLDSA {
+		t.Skip("the keychain signer of this platform has no ML-DSA")
+	}
+
+	cert := newTestCert("my-cert", "ca", 1, time.Now().Add(24*time.Hour))
+	cert.PublicKeyAlgorithm = x509.MLDSA
+	c := &certstoreCertificate{
+		commonNameOrSerial: "my-cert",
+		logger:             newTestLogger(),
+		openStore: func(_ *log.Logger) (certstore.Store, error) {
+			return &mockStore{
+				identities: []certstore.Identity{
+					&mockIdentity{
+						chain:  []*x509.Certificate{cert},
+						signer: newTestKey(t),
+					},
+				},
+			}, nil
+		},
+	}
+	require.NoError(t, c.Reload())
 }
 
 func TestReload_UnsupportedKeyTypeKeepsPreviousCertificate(t *testing.T) {
