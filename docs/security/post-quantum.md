@@ -132,6 +132,52 @@ with `--auto-acme-cert`, whose CA presents a classical certificate, and an
 OPA policy's `http.send` can only reach ML-DSA servers. Rejections appear in
 the log as handshake errors that name the setting, not as `unauthorized` access control errors.
 
+{{% since "v1.12.1" %}}
+## Inventory of Peers
+
+Before requiring post-quantum algorithms, or excluding the 256-bit curves
+with `GODEBUG=tlskex=no256ecc` or `tlsauth=no256ecc` (see
+[Elliptic Curves]({{< ref "general.md#elliptic-curves" >}})), find out which
+peers would be cut off. Ghostunnel records, for every tunnel connection, the
+negotiated TLS version, the key exchange group, and the type of the peer's
+certificate key, including its curve, size or parameter set (`ECDSA-P256`,
+`RSA-2048`, `Ed25519`, `ML-DSA-65`, or `none` if the peer sent no
+certificate).
+
+The connection log lines end with them:
+
+```text
+opening pipe: tcp:10.0.0.7:51234 [CN=client] <-> tcp:127.0.0.1:8080 [no tls] [tls=1.3 group=X25519 peer-key=ECDSA-P256]
+```
+
+The `conn.tls` counter on the [status port]({{< ref "metrics.md" >}}) has the
+same fields as labels, so the totals can be broken down by version, group or
+key type. In client mode, the fields describe the target.
+
+The server picks an ML-KEM hybrid whenever the client offers one, so in
+server mode a classical group means the client does not support ML-KEM. In
+client mode, the target's preferences decide.
+
+When a handshake fails, for example because `GODEBUG=tlskex=pq` refused a
+classical client, there is no negotiated state to record. In server mode, the
+handshake error then ends with the TLS versions and groups the client
+offered:
+
+```text
+error on TLS handshake from 10.0.0.7:51234: tls: no key exchanges supported by both client and server [offered versions=1.3 groups=X25519,CurveP256]
+```
+
+Ghostunnel's own certificate key type is logged when the certificate is
+loaded, at startup and on every reload:
+
+```text
+loaded certificate: CN=server (ECDSA-P256 key)
+```
+
+These cover the tunnel only. The status port, the HTTPS `--proxy` and the
+`--metrics-url` receiver are not recorded.
+{{% /since %}}
+
 ## Support Matrix and Known Limitations
 
 | Certificate source | ML-DSA support |

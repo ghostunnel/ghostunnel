@@ -1043,6 +1043,15 @@ func serverListen(env *Environment, regoPolicy policy.Policy) error {
 	// The status listener is deliberately left unwrapped: it uses NoClientCert
 	// and has no ACL, and in ACME mode WithoutACMEChallenge clones on every
 	// call, which would defeat the wrapper's per-generation cache.
+	//
+	// When handshake errors are logged, record what each client offered so
+	// that a failed handshake (e.g. one refused by a GODEBUG policy) can be
+	// logged with the versions and groups the client supports.
+	var hellos *certloader.ClientHelloRecorder
+	if proxyLoggerFlags(*quiet)&proxy.LogHandshakeErrors != 0 {
+		hellos = certloader.RecordClientHellos(serverConfig)
+		serverConfig = hellos
+	}
 	tunnelConfig := certloader.BindSessionsToGeneration(serverConfig, &env.sessionGeneration)
 
 	p := proxy.New(
@@ -1060,6 +1069,9 @@ func serverListen(env *Environment, regoPolicy policy.Policy) error {
 		serverProxyProtoMode(),
 		env.proxyMetrics,
 	)
+	if hellos != nil {
+		p.TakeClientHello = hellos.Take
+	}
 
 	if *statusAddress != "" {
 		err := env.serveStatus()
@@ -1440,6 +1452,9 @@ func getTLSConfigSource(disableAuth bool) (certloader.TLSConfigSource, error) {
 	cert, err := buildCertificate(*keystorePath, *certPath, *keyPath, *keystorePass, *caBundlePath, logger)
 	if err != nil {
 		return nil, fmt.Errorf("unable to load certificates: %w", err)
+	}
+	if desc := certloader.DescribeCertificate(cert); desc != "" {
+		logger.Printf("loaded certificate: %s", desc)
 	}
 	return certloader.TLSConfigSourceFromCertificate(cert, logger), nil
 }

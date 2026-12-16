@@ -457,3 +457,55 @@ func renderProm(t *testing.T, r *Registry) string {
 	r.PrometheusHandler().ServeHTTP(rec, req)
 	return rec.Body.String()
 }
+
+// TestLabeledCounterAllFormats checks the conn.tls labelled counter in each
+// output: one Prometheus series per label combination, and one dotted counter
+// per combination in JSON and Graphite, with dots in label values replaced.
+func TestLabeledCounterAllFormats(t *testing.T) {
+	r := NewRegistry("ghostunnel")
+	m := LiveMetrics(r)
+
+	// No series before the first increment, in any format.
+	assert.NotContains(t, renderProm(t, r), "ghostunnel_conn_tls{")
+	raw, err := r.jsonBytes()
+	require.NoError(t, err)
+	for name := range jsonByMetric(t, raw) {
+		assert.NotContains(t, name, "conn.tls")
+	}
+
+	m.TLSCounter.Inc("1.3", "X25519MLKEM768", "ML-DSA-65")
+	m.TLSCounter.Inc("1.3", "X25519MLKEM768", "ML-DSA-65")
+	m.TLSCounter.Inc("1.2", "CurveP256", "")
+
+	prom := renderProm(t, r)
+	assert.Contains(t, prom, `ghostunnel_conn_tls{group="X25519MLKEM768",peer_key="ML-DSA-65",version="1.3"} 2`)
+	assert.Contains(t, prom, `ghostunnel_conn_tls{group="CurveP256",peer_key="",version="1.2"} 1`)
+
+	raw, err = r.jsonBytes()
+	require.NoError(t, err)
+	byName := jsonByMetric(t, raw)
+	assert.EqualValues(t, 2, byName["ghostunnel.conn.tls.1_3.X25519MLKEM768.ML-DSA-65"])
+	assert.EqualValues(t, 1, byName["ghostunnel.conn.tls.1_2.CurveP256.none"])
+
+	var buf bytes.Buffer
+	require.NoError(t, r.writeGraphite(&buf, 1700000000))
+	out := buf.String()
+	assert.Contains(t, out, "ghostunnel.conn.tls.1_3.X25519MLKEM768.ML-DSA-65.count 2 1700000000\n")
+	assert.Contains(t, out, "ghostunnel.conn.tls.1_2.CurveP256.none.count 1 1700000000\n")
+
+	v, ok := r.SingleValue("conn.tls.1_3.X25519MLKEM768.ML-DSA-65")
+	assert.True(t, ok)
+	assert.EqualValues(t, 2, v)
+}
+
+func TestLegacyLabelPath(t *testing.T) {
+	labels := []string{"a", "b", "c"}
+	assert.Equal(t, "1_3.x_y.none", legacyLabelPath(labels, map[string]string{"a": "1.3", "b": "x y", "c": ""}))
+	assert.Equal(t, "p_q.none.none", legacyLabelPath(labels, map[string]string{"a": "p/q"}))
+}
+
+func TestNilLabeledCounterIsNoOp(t *testing.T) {
+	m := NilMetrics()
+	assert.IsType(t, nopLabeledCounter{}, m.TLSCounter)
+	m.TLSCounter.Inc("1.3", "X25519", "none")
+}

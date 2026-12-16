@@ -20,6 +20,8 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"sync/atomic"
+
+	"github.com/ghostunnel/ghostunnel/internal/tlsinfo"
 )
 
 // baseCertificate holds cached certificate and trust store pointers shared by
@@ -47,6 +49,21 @@ func (b *baseCertificate) GetTrustStore() *x509.CertPool {
 // GetIdentifier returns an identifier for the certificate for logging.
 func (b *baseCertificate) GetIdentifier() string {
 	return b.cachedCertificate.Load().Leaf.Subject.String()
+}
+
+// DescribeCertificate returns the subject and key type of cert's current
+// certificate for logging, e.g. "CN=server (ECDSA-P256 key)", or "" if cert
+// holds no certificate.
+func DescribeCertificate(cert Certificate) string {
+	id := cert.GetIdentifier()
+	if id == "" {
+		return ""
+	}
+	c, err := cert.GetCertificate(nil)
+	if err != nil || c == nil || c.Leaf == nil {
+		return id
+	}
+	return id + " (" + tlsinfo.KeyType(c.Leaf.PublicKey) + " key)"
 }
 
 // Certificate wraps a TLS certificate and supports reloading at runtime.
