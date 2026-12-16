@@ -116,6 +116,11 @@ func setupLandlock() error {
 		}
 	}
 
+	// Go 1.28's crypto/tls checks server certificates against a local UPKI
+	// revocation cache when one is present. A cache it cannot open is treated
+	// as missing, so without these rules the check would be skipped silently.
+	fsRules = append(fsRules, upkiRevocationRules()...)
+
 	// Process string flags containing addresses or URLs.
 	for _, addr := range []*string{
 		serverListenAddress,
@@ -432,6 +437,35 @@ func rulesFromCertDir(dir string) []landlock.Rule {
 			continue
 		}
 		rules = append(rules, landlock.RODirs(filepath.Dir(target)).IgnoreIfMissing())
+	}
+	return rules
+}
+
+// upkiRevocationDirs mirrors the platform-default cache discovery in Go's
+// crypto/tls (defaultUPKIRevocationDirectories in upki.go): the per-user cache
+// first, then the system-wide one.
+func upkiRevocationDirs() []string {
+	var dirs []string
+	if userCache, err := os.UserCacheDir(); err == nil && userCache != "" {
+		dirs = append(dirs, filepath.Join(userCache, "upki", "revocation"))
+	}
+	return append(dirs, "/var/cache/upki/revocation")
+}
+
+// upkiRevocationRules returns an RO rule for each UPKI revocation cache
+// directory that exists and can be reached. The caches are optional, and a
+// rule for a path that cannot be opened makes go-landlock fail as a whole
+// (IgnoreIfMissing only covers ENOENT), which would leave the process without
+// any sandbox: think of a service that inherits HOME=/root without permission
+// to traverse it. Go skips a cache it cannot open as well, so nothing is lost
+// by leaving such a directory out.
+func upkiRevocationRules() []landlock.Rule {
+	var rules []landlock.Rule
+	for _, dir := range upkiRevocationDirs() {
+		if info, err := os.Stat(dir); err != nil || !info.IsDir() {
+			continue
+		}
+		rules = append(rules, landlock.RODirs(dir).IgnoreIfMissing())
 	}
 	return rules
 }
