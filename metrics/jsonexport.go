@@ -19,6 +19,7 @@ package metrics
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -111,7 +112,22 @@ func (r *Registry) postOnce(url string, client *http.Client) error {
 	if err != nil {
 		return err
 	}
-	resp, err := client.Post(url, "application/json", bytes.NewReader(raw))
+	postClient := *client
+	postClient.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+		// A redirect to GET discards the metrics payload. Surface its status.
+		if req.Method != http.MethodPost {
+			return http.ErrUseLastResponse
+		}
+		if client.CheckRedirect != nil {
+			return client.CheckRedirect(req, via)
+		}
+		// Keep net/http's default limit for redirects that preserve the POST.
+		if len(via) >= 10 {
+			return errors.New("stopped after 10 redirects")
+		}
+		return nil
+	}
+	resp, err := postClient.Post(url, "application/json", bytes.NewReader(raw))
 	if err != nil {
 		return err
 	}
