@@ -20,6 +20,7 @@ import (
 	"bufio"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log"
 	"net"
@@ -121,7 +122,7 @@ func TestPostOnceNon2xx(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	err := r.postOnce(srv.URL, srv.Client())
+	err := r.postOnce(srv.URL, newPostClient(srv.Client()))
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "500", "the receiver's status should be surfaced")
 }
@@ -137,8 +138,69 @@ func TestPostOnceRejectsRedirect(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	err := r.postOnce(srv.URL+"/post", srv.Client())
+	err := r.postOnce(srv.URL+"/post", newPostClient(srv.Client()))
 	require.ErrorContains(t, err, "302", "redirecting the POST must surface the receiver's status")
+}
+
+// TestPostOnceFollowsPreservingRedirect verifies a 307/308, which keeps the
+// method and body, is followed and delivers the payload to the final endpoint.
+func TestPostOnceFollowsPreservingRedirect(t *testing.T) {
+	for _, code := range []int{http.StatusTemporaryRedirect, http.StatusPermanentRedirect} {
+		t.Run(http.StatusText(code), func(t *testing.T) {
+			r, _ := fixture(t)
+			bodies := make(chan []byte, 1)
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+				if req.URL.Path == "/post" {
+					http.Redirect(w, req, "/final", code)
+					return
+				}
+				assert.Equal(t, "/final", req.URL.Path)
+				assert.Equal(t, http.MethodPost, req.Method)
+				assert.Equal(t, "application/json", req.Header.Get("Content-Type"))
+				b, _ := io.ReadAll(req.Body)
+				bodies <- b
+			}))
+			defer srv.Close()
+
+			require.NoError(t, r.postOnce(srv.URL+"/post", newPostClient(srv.Client())))
+			require.Len(t, bodies, 1, "the final endpoint must receive the POST")
+			var entries []map[string]any
+			require.NoError(t, json.Unmarshal(<-bodies, &entries))
+			assert.NotEmpty(t, entries)
+		})
+	}
+}
+
+// chanLogger forwards log lines to a channel, dropping them when it is full.
+type chanLogger chan string
+
+func (c chanLogger) Printf(format string, args ...any) {
+	select {
+	case c <- fmt.Sprintf(format, args...):
+	default:
+	}
+}
+
+// TestPostLoopReportsRedirect verifies StartPostLoop applies the redirect
+// policy to the client it is given.
+func TestPostLoopReportsRedirect(t *testing.T) {
+	r, _ := fixture(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if req.URL.Path == "/post" {
+			http.Redirect(w, req, "/landing", http.StatusFound)
+		}
+	}))
+	defer srv.Close()
+
+	logs := make(chanLogger, 1)
+	r.StartPostLoop(srv.URL+"/post", srv.Client(), 10*time.Millisecond, logs)
+
+	select {
+	case line := <-logs:
+		assert.Contains(t, line, "302")
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for the redirect to be reported")
+	}
 }
 
 // TestPostOnceSuccess pins the happy path of the status-code check: any 2xx
@@ -150,7 +212,7 @@ func TestPostOnceSuccess(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	assert.NoError(t, r.postOnce(srv.URL, srv.Client()))
+	assert.NoError(t, r.postOnce(srv.URL, newPostClient(srv.Client())))
 }
 
 // TestGraphitePush verifies --metrics-graphite writes the line protocol over TCP.
