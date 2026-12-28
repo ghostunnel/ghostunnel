@@ -126,6 +126,21 @@ func TestPostOnceNon2xx(t *testing.T) {
 	assert.Contains(t, err.Error(), "500", "the receiver's status should be surfaced")
 }
 
+func TestPostOnceRejectsRedirect(t *testing.T) {
+	r, _ := fixture(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if req.URL.Path == "/post" {
+			http.Redirect(w, req, "/landing", http.StatusFound)
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer srv.Close()
+
+	err := r.postOnce(srv.URL+"/post", srv.Client())
+	require.ErrorContains(t, err, "302", "redirecting the POST must surface the receiver's status")
+}
+
 // TestPostOnceSuccess pins the happy path of the status-code check: any 2xx
 // (not just 200) is a successful report.
 func TestPostOnceSuccess(t *testing.T) {
