@@ -93,25 +93,22 @@ func (r *Registry) ServeHTTP(w http.ResponseWriter, _ *http.Request) {
 // Ghostunnel starts at most one post loop at startup and never tears it down
 // before exit, so there is deliberately no stop mechanism.
 func (r *Registry) StartPostLoop(url string, client *http.Client, interval time.Duration, logger Logger) {
+	postClient := newPostClient(client)
 	go func() {
 		ticker := time.NewTicker(interval)
 		defer ticker.Stop()
 		for range ticker.C {
-			if err := r.postOnce(url, client); err != nil {
+			if err := r.postOnce(url, postClient); err != nil {
 				logger.Printf("error reporting metrics to --metrics-url: %v", err)
 			}
 		}
 	}()
 }
 
-// postOnce sends one metrics snapshot. A reachable receiver that rejects the
-// payload (non-2xx) is a failed report, not a success, so the status code is
-// checked and surfaced.
-func (r *Registry) postOnce(url string, client *http.Client) error {
-	raw, err := r.jsonBytes()
-	if err != nil {
-		return err
-	}
+// newPostClient returns a copy of client that only follows redirects which
+// preserve the POST (307/308). Any other redirect is returned as the response,
+// so that postOnce reports its status.
+func newPostClient(client *http.Client) *http.Client {
 	postClient := *client
 	postClient.CheckRedirect = func(req *http.Request, via []*http.Request) error {
 		// A redirect to GET discards the metrics payload. Surface its status.
@@ -127,7 +124,19 @@ func (r *Registry) postOnce(url string, client *http.Client) error {
 		}
 		return nil
 	}
-	resp, err := postClient.Post(url, "application/json", bytes.NewReader(raw))
+	return &postClient
+}
+
+// postOnce sends one metrics snapshot. A reachable receiver that rejects the
+// payload (non-2xx) is a failed report, not a success, so the status code is
+// checked and surfaced. The client should come from newPostClient, so that a
+// redirect which drops the payload counts as a rejection too.
+func (r *Registry) postOnce(url string, client *http.Client) error {
+	raw, err := r.jsonBytes()
+	if err != nil {
+		return err
+	}
+	resp, err := client.Post(url, "application/json", bytes.NewReader(raw))
 	if err != nil {
 		return err
 	}
