@@ -134,16 +134,21 @@ the log as handshake errors that name the setting, not as `unauthorized` access 
 
 ## Support Matrix and Known Limitations
 
-| Certificate source | ML-DSA support |
-|--------------------|----------------|
-| PEM `--cert`/`--key`, combined PEM `--keystore` | Yes{{% since "v1.12.1" %}}. Before v1.12.1{{% /since %}}, with the private key in the [seed-only encoding]({{< ref "formats.md#ml-dsa-keys" >}}) |
-| PKCS#12 `--keystore` | Yes |
-| JCEKS `--keystore` | Yes{{% since "v1.12.1" %}}. Before v1.12.1{{% /since %}}, with the private key in the [seed-only encoding]({{< ref "formats.md#ml-dsa-keys" >}}) |
-| SPIFFE Workload API (`--use-workload-api`) | Yes, if the SPIFFE server issues ML-DSA SVIDs |
-| HTTPS proxy client certificate (`--proxy-cert`/`--proxy-keystore`) | Yes, same as above |
-| PKCS#11 (`--pkcs11-module`) | No. The signer only supports RSA and ECDSA keys. |
-| Keychain (`--keychain-identity`) | {{% since "v1.12.1" %}}On Windows, yes since v1.12.1, with Windows 11 24H2 or Windows Server 2025 and the November 2025 update, or later; see [Keychain Support]({{< ref "keychain.md#post-quantum-ml-dsa-identities" >}}). Otherwise: {{% /since %}}No. The macOS and Windows signers only support RSA and ECDSA keys{{% since "v1.12.1" %}} on macOS and in earlier releases{{% /since %}}. |
-| ACME (`--auto-acme-cert`) | No. The ACME library only creates classical keys; Ghostunnel requests ECDSA P-384. |
+| Certificate source | ML-DSA | Notes |
+|--------------------|--------|-------|
+| PEM (`--cert`/`--key`, or combined `--keystore`) | Yes | |
+| PKCS#12 (`--keystore`) | Yes | |
+| JCEKS (`--keystore`) | Yes | |
+| SPIFFE Workload API (`--use-workload-api`) | Yes | If the SPIFFE server issues ML-DSA SVIDs |
+| HTTPS proxy client certificate (`--proxy-cert`, `--proxy-keystore`) | Yes | Same as PEM, PKCS#12 and JCEKS |
+| Keychain (`--keychain-identity`) | Windows only | Windows 11 24H2 or Windows Server 2025 with the November 2025 update, or later; see [Keychain Support]({{< ref "keychain.md#post-quantum-ml-dsa-identities" >}}) |
+| PKCS#11 (`--pkcs11-module`) | No | The signer supports RSA and ECDSA keys only |
+| ACME (`--auto-acme-cert`) | No | The ACME library creates classical keys only; Ghostunnel requests ECDSA P-384 |
+
+Before v1.12.1, PEM files and JCEKS keystores accepted an ML-DSA private key
+only in the [seed-only encoding]({{< ref "formats.md#ml-dsa-keys" >}}), and
+the Windows keychain had no ML-DSA. On macOS, the Keychain's signing API has
+no ML-DSA in any release.
 
 Go's TLS stack does not support SLH-DSA or composite certificates. The
 `GODEBUG` policies apply to the whole process: there is no way to require
