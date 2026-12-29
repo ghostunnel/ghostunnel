@@ -51,6 +51,12 @@ type Counter interface {
 	Dec(int64)
 }
 
+// LabeledCounter is the hot-path handle of a counter broken down by labels.
+// Inc takes one value per label, in the order the labels were registered.
+type LabeledCounter interface {
+	Inc(labelValues ...string)
+}
+
 // Timer records a duration measured from a start time.
 type Timer interface {
 	UpdateSince(time.Time)
@@ -72,7 +78,15 @@ type Metrics struct {
 	HandshakeTimeoutCounter Counter // accept.timeout
 	HandshakeTimer          Timer   // conn.handshake
 	ConnTimer               Timer   // conn.lifetime
+
+	// TLSCounter counts successful handshakes by negotiated TLS version, key
+	// exchange group and peer certificate key type (see internal/tlsinfo).
+	TLSCounter LabeledCounter // conn.tls{version,group,peer_key}
 }
+
+// TLSLabels are the labels of the conn.tls counter, in the order
+// Metrics.TLSCounter.Inc takes their values.
+var TLSLabels = []string{"version", "group", "peer_key"}
 
 // Duration histogram bucket boundaries, in nanoseconds. Two presets cover the
 // two operational scales Ghostunnel times: short for sub-second events (TLS
@@ -116,13 +130,15 @@ const (
 
 // descriptor records everything the adapters need about one registered metric:
 // its dotted legacy name, the flattened Prometheus family name used to look its
-// value up in a Gather(), and how to render it. Timers carry no extra handle:
+// value up in a Gather(), how to render it, and for a labelled counter its
+// label names. Timers carry no extra handle:
 // count/sum and the classic buckets the percentiles interpolate from all come
 // straight out of the gathered histogram.
 type descriptor struct {
 	dotted   string // e.g. "conn.open", "runtime.mem.alloc"
 	promName string // e.g. "ghostunnel_conn_open" (as gathered)
 	kind     legacyKind
+	labels   []string // label names, in registration order; nil if unlabelled
 }
 
 // Registry owns the single prometheus.Registry plus the metadata the legacy
@@ -177,7 +193,7 @@ func (r *Registry) PrometheusHandler() http.Handler {
 	return promhttp.HandlerFor(r.prom, promhttp.HandlerOpts{})
 }
 
-// LiveMetrics registers the nine connection metrics under their canonical
+// LiveMetrics registers the connection metrics under their canonical
 // names on r and returns handles that record to them. It must be called at
 // most once per registry.
 func LiveMetrics(r *Registry) *Metrics {
@@ -191,6 +207,7 @@ func LiveMetrics(r *Registry) *Metrics {
 		HandshakeTimeoutCounter: r.registerCounter("accept.timeout"),
 		HandshakeTimer:          r.registerTimer("conn.handshake", shortDurationBuckets),
 		ConnTimer:               r.registerTimer("conn.lifetime", longDurationBuckets),
+		TLSCounter:              r.registerLabeledCounter("conn.tls", TLSLabels...),
 	}
 }
 
@@ -208,6 +225,7 @@ func NilMetrics() *Metrics {
 		HandshakeTimeoutCounter: nopCounter{},
 		HandshakeTimer:          nopTimer{},
 		ConnTimer:               nopTimer{},
+		TLSCounter:              nopLabeledCounter{},
 	}
 }
 
@@ -222,6 +240,22 @@ func (r *Registry) registerCounter(dotted string) Counter {
 	r.prom.MustRegister(c)
 	r.addDescriptor(&descriptor{dotted: dotted, promName: fqName(r.namespace, dotted), kind: kindCounter})
 	return promCounter{c}
+}
+
+// registerLabeledCounter registers a prometheus.CounterVec with the given
+// label names. Prometheus exposes one series per label combination. The legacy
+// adapters have no labels, so they render each combination as its own counter,
+// with the label values appended to the dotted name in registration order (see
+// legacyLabelPath).
+func (r *Registry) registerLabeledCounter(dotted string, labels ...string) LabeledCounter {
+	c := prometheus.NewCounterVec(prometheus.CounterOpts{
+		Namespace: r.namespace,
+		Name:      flatten(dotted),
+		Help:      dotted,
+	}, labels)
+	r.prom.MustRegister(c)
+	r.addDescriptor(&descriptor{dotted: dotted, promName: fqName(r.namespace, dotted), kind: kindCounter, labels: labels})
+	return promCounterVec{c}
 }
 
 // newGauge registers a prometheus.Gauge under dotted with the given legacy
@@ -323,11 +357,14 @@ func (r *Registry) snapshot() snap {
 	var s snap
 	for _, d := range descriptors {
 		fam := byName[d.promName]
-		if d.kind == kindTimer {
+		switch {
+		case d.kind == kindTimer:
 			s.timers = append(s.timers, readTimer(d, fam))
-			continue
+		case d.labels != nil:
+			s.singles = append(s.singles, readLabeled(d, fam)...)
+		default:
+			s.singles = append(s.singles, readSingle(d, fam))
 		}
-		s.singles = append(s.singles, readSingle(d, fam))
 	}
 	return s
 }
@@ -346,6 +383,46 @@ func readSingle(d *descriptor, fam *dto.MetricFamily) single {
 	}
 	return v
 }
+
+// readLabeled reads every series of a labelled counter. A labelled counter has
+// no series until it is first incremented, so unlike readSingle it emits
+// nothing, rather than a zero, for a family with no data.
+func readLabeled(d *descriptor, fam *dto.MetricFamily) []single {
+	if fam == nil {
+		return nil
+	}
+	out := make([]single, 0, len(fam.GetMetric()))
+	for _, m := range fam.GetMetric() {
+		values := make(map[string]string, len(m.GetLabel()))
+		for _, l := range m.GetLabel() {
+			values[l.GetName()] = l.GetValue()
+		}
+		out = append(out, single{
+			dotted: d.dotted + "." + legacyLabelPath(d.labels, values),
+			kind:   d.kind,
+			value:  m.GetCounter().GetValue(),
+		})
+	}
+	return out
+}
+
+// legacyLabelPath joins label values, in label order, into the dotted-name
+// suffix the legacy adapters use. Dots, spaces and slashes inside a value
+// would read as extra path segments in Graphite, so they become underscores
+// (e.g. version "1.3" renders as "1_3"); an empty value renders as "none".
+func legacyLabelPath(labels []string, values map[string]string) string {
+	parts := make([]string, len(labels))
+	for i, l := range labels {
+		v := legacyLabelReplacer.Replace(values[l])
+		if v == "" {
+			v = "none"
+		}
+		parts[i] = v
+	}
+	return strings.Join(parts, ".")
+}
+
+var legacyLabelReplacer = strings.NewReplacer(".", "_", " ", "_", "/", "_")
 
 func readTimer(d *descriptor, fam *dto.MetricFamily) timerReading {
 	tr := timerReading{dotted: d.dotted}
@@ -458,6 +535,12 @@ type promCounter struct{ c prometheus.Counter }
 func (p promCounter) Inc(n int64) { p.c.Add(float64(n)) }
 func (p promCounter) Dec(int64)   {}
 
+// promCounterVec adapts a prometheus.CounterVec to the LabeledCounter
+// interface.
+type promCounterVec struct{ c *prometheus.CounterVec }
+
+func (p promCounterVec) Inc(labelValues ...string) { p.c.WithLabelValues(labelValues...).Inc() }
+
 // promGauge adapts a prometheus.Gauge to the Counter interface so conn.open can
 // be both incremented and decremented while presenting a single value.
 type promGauge struct{ g prometheus.Gauge }
@@ -465,11 +548,15 @@ type promGauge struct{ g prometheus.Gauge }
 func (p promGauge) Inc(n int64) { p.g.Add(float64(n)) }
 func (p promGauge) Dec(n int64) { p.g.Sub(float64(n)) }
 
-// nopCounter / nopTimer are the no-op handles returned by NilMetrics.
+// nopCounter / nopLabeledCounter / nopTimer are the no-op handles returned by NilMetrics.
 type nopCounter struct{}
 
 func (nopCounter) Inc(int64) {}
 func (nopCounter) Dec(int64) {}
+
+type nopLabeledCounter struct{}
+
+func (nopLabeledCounter) Inc(...string) {}
 
 type nopTimer struct{}
 

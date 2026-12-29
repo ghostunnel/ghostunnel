@@ -27,6 +27,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/ghostunnel/ghostunnel/internal/tlsinfo"
 	"github.com/ghostunnel/ghostunnel/metrics"
 	sem "golang.org/x/sync/semaphore"
 )
@@ -95,6 +96,12 @@ type Proxy struct {
 	Dial DialFunc
 	// Logger is used to log information messages about connections, errors.
 	Logger Logger
+	// TakeClientHello, if set, is called once for every accepted TLS
+	// connection after its handshake, whether or not the handshake succeeded.
+	// When the handshake failed, a non-empty result (such as the versions and
+	// groups the client offered) is appended to the handshake error log line.
+	// Set it before calling Accept.
+	TakeClientHello func(net.Conn) string
 
 	// Logging flags
 	loggerFlags int
@@ -274,9 +281,17 @@ func (p *Proxy) Accept() {
 			defer cancel()
 
 			err := forceHandshake(ctx, conn, p.metrics)
+			var offered string
+			if p.TakeClientHello != nil {
+				offered = p.TakeClientHello(conn)
+			}
 			if err != nil {
 				p.metrics.ErrorCounter.Inc(1)
-				p.logConditional(LogHandshakeErrors, "error on TLS handshake from %s: %v", conn.RemoteAddr(), err)
+				if offered != "" {
+					p.logConditional(LogHandshakeErrors, "error on TLS handshake from %s: %v [offered %s]", conn.RemoteAddr(), err, offered)
+				} else {
+					p.logConditional(LogHandshakeErrors, "error on TLS handshake from %s: %v", conn.RemoteAddr(), err)
+				}
 				return
 			}
 
@@ -289,6 +304,7 @@ func (p *Proxy) Accept() {
 				p.logConditional(LogConnections, "completed ACME TLS-ALPN-01 challenge from %s; not forwarding to backend", conn.RemoteAddr())
 				return
 			}
+			p.countTLS(conn)
 
 			backend, err := p.Dial(ctx)
 			if err != nil {
@@ -296,6 +312,9 @@ func (p *Proxy) Accept() {
 				p.logConditional(LogConnectionErrors, "error on dial: %v", err)
 				return
 			}
+			// In client mode the backend is the TLS side; its handshake
+			// completed inside Dial.
+			p.countTLS(backend)
 
 			if p.proxyProtocol != ProxyProtocolOff {
 				var tlsState *tls.ConnectionState
@@ -335,6 +354,17 @@ func isACMEChallengeConn(conn net.Conn) bool {
 		return false
 	}
 	return tlsConn.ConnectionState().NegotiatedProtocol == "acme-tls/1"
+}
+
+// countTLS records the negotiated parameters of conn in the conn.tls counter,
+// if conn is a TLS connection. Each connection has at most one TLS side, so a
+// connection is counted once.
+func (p *Proxy) countTLS(conn net.Conn) {
+	if tlsConn, ok := conn.(*tls.Conn); ok {
+		state := tlsConn.ConnectionState()
+		info := tlsinfo.FromState(&state)
+		p.metrics.TLSCounter.Inc(info.Version, info.Group, info.PeerKey)
+	}
 }
 
 // Force handshake. Handshake usually happens on first read/write, but we want
@@ -500,6 +530,15 @@ func (p *Proxy) logConnectionMessage(action string, dst net.Conn, src net.Conn, 
 	if (p.loggerFlags & LogConnections) == 0 {
 		return
 	}
+	// Fields are only ever appended at the end, so that existing log parsers
+	// keep matching the start of the line.
+	tail := connStatsString(forwarded, returned, time.Since(start))
+	if params := tlsParamsString(dst, src); params != "" {
+		if tail != "" {
+			tail += " "
+		}
+		tail += params
+	}
 	p.Logger.Printf(
 		"%s pipe: %s:%s [%s] <-> %s:%s [%s] %s",
 		action,
@@ -509,7 +548,7 @@ func (p *Proxy) logConnectionMessage(action string, dst net.Conn, src net.Conn, 
 		src.RemoteAddr().Network(),
 		src.RemoteAddr().String(),
 		peerCertificatesString(src),
-		connStatsString(forwarded, returned, time.Since(start)),
+		tail,
 	)
 }
 

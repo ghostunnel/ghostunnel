@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"net"
 	"time"
+
+	"github.com/ghostunnel/ghostunnel/internal/tlsinfo"
 )
 
 var byteUnits []string = []string{
@@ -50,4 +52,18 @@ func peerCertificatesString(conn net.Conn) string {
 	}
 
 	return "no tls"
+}
+
+// tlsParamsString describes the negotiated TLS parameters of the first of conns
+// that is a TLS connection, e.g.
+// "[tls=1.3 group=X25519MLKEM768 peer-key=ECDSA-P256]". It returns "" if none
+// is.
+func tlsParamsString(conns ...net.Conn) string {
+	for _, conn := range conns {
+		if tlsConn, ok := conn.(*tls.Conn); ok {
+			state := tlsConn.ConnectionState()
+			return "[" + tlsinfo.FromState(&state).String() + "]"
+		}
+	}
+	return ""
 }

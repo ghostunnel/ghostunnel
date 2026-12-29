@@ -40,9 +40,8 @@ type certTLSConfigSource struct {
 func (c *certTLSConfigSource) Reload() error {
 	err := c.cert.Reload()
 	if err == nil {
-		id := c.cert.GetIdentifier()
-		if id != "" {
-			c.logger.Printf("loaded certificate: %s", id)
+		if desc := DescribeCertificate(c.cert); desc != "" {
+			c.logger.Printf("loaded certificate: %s", desc)
 		}
 	}
 	return err
