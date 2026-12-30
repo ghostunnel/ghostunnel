@@ -26,6 +26,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -131,10 +132,10 @@ func (Go) Man(ctx context.Context) error {
 
 	output, err := sh.Output("./ghostunnel", "--help-man")
 	if err != nil {
-		return fmt.Errorf("failed to generate man page: %w", err)
+		return fmt.Errorf("unable to generate man page: %w", err)
 	}
 	if err := os.WriteFile(manPageFile, []byte(output+"\n"), 0644); err != nil {
-		return fmt.Errorf("failed to write %s: %w", manPageFile, err)
+		return fmt.Errorf("unable to write %q: %w", manPageFile, err)
 	}
 	return nil
 }
@@ -151,6 +152,9 @@ func (Go) Man(ctx context.Context) error {
 // with website:manpage and fails if it differs from the checked-in file, which
 // also catches a table that has drifted from the real builds.
 func (Website) Manpages(ctx context.Context) error {
+	if !slices.Contains(manPagePlatforms, runtime.GOOS) {
+		return fmt.Errorf("man pages can only be generated on %s, not %s (see documentedGOOS in doc.go)", strings.Join(manPagePlatforms, " or "), runtime.GOOS)
+	}
 	mg.CtxDeps(ctx, Go.Build)
 
 	for _, goos := range manPagePlatforms {
@@ -179,11 +183,11 @@ func writeManpage(goos string) error {
 	}
 	output, err := sh.OutputWith(env, "./ghostunnel", "--help-man")
 	if err != nil {
-		return fmt.Errorf("failed to generate %s man page: %w", goos, err)
+		return fmt.Errorf("unable to generate %s man page: %w", goos, err)
 	}
 	manFile := fmt.Sprintf("ghostunnel-%s.1", goos)
 	if err := os.WriteFile(manFile, []byte(output+"\n"), 0644); err != nil {
-		return fmt.Errorf("failed to write %s: %w", manFile, err)
+		return fmt.Errorf("unable to write %q: %w", manFile, err)
 	}
 	return writeManpageMarkdown(goos, manFile)
 }
@@ -196,7 +200,7 @@ func writeManpageMarkdown(goos, manFile string) error {
 	}
 	pandocOutput, err := sh.Output("pandoc", "-f", "man", "-t", "gfm", manFile)
 	if err != nil {
-		return fmt.Errorf("failed to convert man page to markdown: %w", err)
+		return fmt.Errorf("unable to convert man page to markdown: %w", err)
 	}
 
 	// Platform-specific titles, weights, and aliases for Hugo front matter
@@ -230,7 +234,7 @@ func writeManpageMarkdown(goos, manFile string) error {
 
 	manpageMD := fmt.Sprintf("docs/reference/manpage-%s.md", goos)
 	if err := os.WriteFile(manpageMD, buf.Bytes(), 0644); err != nil {
-		return fmt.Errorf("failed to write %s: %w", manpageMD, err)
+		return fmt.Errorf("unable to write %q: %w", manpageMD, err)
 	}
 	return nil
 }

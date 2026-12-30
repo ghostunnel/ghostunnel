@@ -102,10 +102,11 @@ The man page is generated from the binary (`ghostunnel --help-man`) using the
 troff template in `doc.go`; `go tool mage go:man` writes it to `ghostunnel.1`.
 The website pages under `docs/reference/` are produced from it with pandoc and
 are checked in. After changing a flag or `doc.go`, run
-`go tool mage website:manpages` and commit the result. It works on any
-platform: the host's page is generated natively, and for the other platform
-the binary documents that platform's flags from the `platformFeatures` table
-in `doc.go` (set `GHOSTUNNEL_MANPAGE_GOOS` to use it by hand).
+`go tool mage website:manpages` and commit the result. It works on Linux and
+macOS (not Windows, whose binary lacks `--syslog` and has `--eventlog`): the
+host's page is generated natively, and for the other platform the binary
+documents that platform's flags from the `platformFeatures` table in `doc.go`
+(set `GHOSTUNNEL_MANPAGE_GOOS` to use it by hand).
 
 CI (`lint.yml`) regenerates each page natively on its own platform, without
 the table, and fails if it differs from the checked-in file. So a stale page,

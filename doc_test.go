@@ -79,16 +79,30 @@ func TestGenerateManPageAlias(t *testing.T) {
 	stdout := os.Stdout
 	os.Stdout = w
 	defer func() { os.Stdout = stdout }()
+
+	// Drain the pipe concurrently: the page is larger than the pipe buffer
+	// on some platforms (4 KB on Windows), so writing it all before reading
+	// would deadlock.
+	type result struct {
+		data []byte
+		err  error
+	}
+	read := make(chan result, 1)
+	go func() {
+		var buf bytes.Buffer
+		_, err := buf.ReadFrom(r)
+		read <- result{buf.Bytes(), err}
+	}()
+
 	err = generateManPage(context)
 	app.Writer(stdout)
 	require.NoError(t, w.Close())
 	os.Stdout = stdout
 	require.NoError(t, err)
 
-	var buf bytes.Buffer
-	_, err = buf.ReadFrom(r)
-	require.NoError(t, err)
-	assert.Equal(t, renderManPage(t), buf.String())
+	got := <-read
+	require.NoError(t, got.err)
+	assert.Equal(t, renderManPage(t), string(got.data))
 }
 
 // The man page for another platform is generated from platformFeatures rather
@@ -97,6 +111,13 @@ func TestGenerateManPageAlias(t *testing.T) {
 func TestPlatformFeatures(t *testing.T) {
 	if !slices.Contains(manPagePlatforms, runtime.GOOS) {
 		t.Skipf("no man page is generated for %s", runtime.GOOS)
+	}
+	if !certloader.SupportsPKCS11() {
+		// The table describes the release builds, which enable cgo. A build
+		// without it (CGO_ENABLED=0 or -tags nopkcs11) legitimately differs.
+		// CI runs release-style builds, and also regenerates each page
+		// natively, so drift in the table is still caught there.
+		t.Skip("requires a cgo build with PKCS#11 support, like the release builds")
 	}
 	keychain, pkcs11 := platformFeatures(runtime.GOOS)
 	assert.Equal(t, certloader.SupportsKeychain(), keychain, "keychain support for %s", runtime.GOOS)

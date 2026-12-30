@@ -330,6 +330,13 @@ func documentedGOOS() string {
 		fmt.Fprintf(os.Stderr, "%s: unsupported platform %q (supported: %s)\n", manPageGOOSEnv, goos, strings.Join(manPagePlatforms, ", "))
 		exitFunc(2)
 	}
+	// Flags declared in build-tagged files (--syslog, --eventlog) follow the
+	// host, not the override, so only a host that is itself a documented
+	// platform shares enough of the flag set to document the others.
+	if !slices.Contains(manPagePlatforms, runtime.GOOS) {
+		fmt.Fprintf(os.Stderr, "%s: man pages for other platforms can only be generated on %s, not %s\n", manPageGOOSEnv, strings.Join(manPagePlatforms, " or "), runtime.GOOS)
+		exitFunc(2)
+	}
 	return goos
 }
 
