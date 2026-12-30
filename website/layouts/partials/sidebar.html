@@ -6,18 +6,22 @@
   <script src="{{ "/pagefind/pagefind-ui.js" | relURL }}"
     onload='if (typeof PagefindUI !== "undefined") { new PagefindUI({ element: "#search", showSubResults: true, showImages: false }); }'
     onerror="/* pagefind assets absent in local dev; search disabled */"></script>
-  <h3><a href="{{ "docs/" | relURL }}">Documentation</a></h3>
-  {{ partial "docs-version-picker.html" . }}
-  {{ $current := . }}
-  {{ $docs := .Site.GetPage "/docs" }}
-  {{ range $docs.Sections.ByWeight }}
-  <h4><a href="{{ .RelPermalink }}">{{ .Title }}</a></h4>
-  <ul>
-    {{ range .RegularPages.ByWeight }}
-    <li{{ if eq .RelPermalink $current.RelPermalink }} class="active"{{ end }}>
-      <a href="{{ .RelPermalink }}">{{ .Title }}</a>
-    </li>
+  <input type="checkbox" id="docs-menu-toggle" class="docs-menu-toggle" aria-label="Toggle documentation menu">
+  <label for="docs-menu-toggle" class="docs-menu-label" aria-hidden="true">Documentation menu</label>
+  <div class="docs-menu">
+    <h3><a href="{{ "docs/" | relURL }}">Documentation</a></h3>
+    {{ partial "docs-version-picker.html" . }}
+    {{ $current := . }}
+    {{ $docs := .Site.GetPage "/docs" }}
+    {{ range $docs.Sections.ByWeight }}
+    <h4><a href="{{ .RelPermalink }}">{{ .Title }}</a></h4>
+    <ul>
+      {{ range .RegularPages.ByWeight }}
+      <li{{ if eq .RelPermalink $current.RelPermalink }} class="active"{{ end }}>
+        <a href="{{ .RelPermalink }}">{{ .Title }}</a>
+      </li>
+      {{ end }}
+    </ul>
     {{ end }}
-  </ul>
-  {{ end }}
+  </div>
 </aside>

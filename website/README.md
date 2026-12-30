@@ -31,6 +31,14 @@ This builds the site, indexes it for search with Pagefind (needs `npx`, i.e.
 Node.js), then starts a local Hugo server at http://localhost:1313/ with live
 reload.
 
+The server listens on localhost only. To check the site from another device,
+such as a phone on the same network, bind it to all interfaces and open
+`http://<your-ip>:1313/` on the device:
+
+```bash
+GHOSTUNNEL_WEBSITE_BIND=0.0.0.0 go tool mage website:serve
+```
+
 ## Building
 
 ```bash

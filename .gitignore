@@ -26,6 +26,7 @@ test-keys/
 tests/tmp_*
 website/content/contributors.md
 website/hugo.generated*.json
+website/hugo.generated*.toml
 website/.versions/
 website/public/
 website/static/pagefind/
