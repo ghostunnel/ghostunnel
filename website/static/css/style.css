@@ -77,20 +77,23 @@ body {
   font-size: 16px;
   line-height: 1.7;
   color: var(--text);
-  background: var(--bg);
+  /* Safari extends this color into the areas around the page, such as behind
+     the controls beside it on iPhone Duo, so it matches the header. The light
+     page surface is painted by body::before. */
+  background: var(--ink);
   position: relative;
   min-height: 100vh;
 }
 
-/* Soft icy gradient backdrop */
+/* Light page surface with a soft icy gradient on the first screen */
 body::before {
   content: "";
-  position: fixed;
+  position: absolute;
   inset: 0;
   z-index: -2;
   background:
-    radial-gradient(ellipse 80% 60% at 30% 0%, rgba(14, 138, 158, 0.06) 0%, transparent 60%),
-    radial-gradient(ellipse 60% 50% at 85% 90%, rgba(14, 138, 158, 0.04) 0%, transparent 50%),
+    radial-gradient(ellipse 80% 60% at 30% 0%, rgba(14, 138, 158, 0.06) 0%, transparent 60%) 0 0 / 100% 100vh no-repeat,
+    radial-gradient(ellipse 60% 50% at 85% 90%, rgba(14, 138, 158, 0.04) 0%, transparent 50%) 0 0 / 100% 100vh no-repeat,
     var(--bg);
   pointer-events: none;
 }
@@ -1124,6 +1127,13 @@ a:hover {
   flex: 1;
 }
 
+/* The page list is always shown next to the content, and collapsed behind
+   this toggle when stacked above it on small screens (see below). */
+.docs-menu-toggle,
+.docs-menu-label {
+  display: none;
+}
+
 @media (max-width: 768px) {
   .with-sidebar {
     flex-direction: column;
@@ -1140,6 +1150,51 @@ a:hover {
     display: flex;
     flex-wrap: wrap;
     gap: 0.25rem;
+  }
+
+  /* Visually hidden rather than display: none, to stay keyboard accessible */
+  .docs-menu-toggle {
+    display: block;
+    position: absolute;
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .docs-menu-label {
+    display: block;
+    cursor: pointer;
+    padding: 0.6rem 0.75rem;
+    border: 1px solid var(--border-hover);
+    border-radius: 6px;
+    background: var(--bg-card);
+    color: var(--text-heading);
+    font-size: 0.9rem;
+    font-weight: 500;
+  }
+
+  .docs-menu-label::before {
+    content: "\25B8";
+    display: inline-block;
+    margin-right: 0.5em;
+    color: var(--accent);
+  }
+
+  .docs-menu-toggle:checked + .docs-menu-label::before {
+    transform: rotate(90deg);
+  }
+
+  .docs-menu-toggle:focus-visible + .docs-menu-label {
+    outline: 2px solid var(--accent-light);
+    outline-offset: 2px;
+  }
+
+  .docs-menu {
+    display: none;
+    margin-top: 1rem;
+  }
+
+  .docs-menu-toggle:checked ~ .docs-menu {
+    display: block;
   }
 
   .content {
