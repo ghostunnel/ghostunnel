@@ -11,7 +11,8 @@
 *.crt
 *.out
 ghostunnel
-ghostunnel.man
+ghostunnel.1
+ghostunnel-*.1
 mage-bin
 ghostunnel.exe
 ghostunnel.cover

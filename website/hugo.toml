@@ -68,6 +68,13 @@ enableGitInfo = true
 [markup.goldmark.renderer]
   unsafe = true
 
+# The typographer extension turns "--" into an en dash, which mangles the
+# command-line flags that appear outside code spans in the generated man
+# pages, such as the "server --listen=ADDR ..." subsection headings. Keep the
+# other substitutions (smart quotes, ellipses) but leave double hyphens alone.
+[markup.goldmark.extensions.typographer]
+  enDash = "--"
+
 # Hugo 0.171.0 turned on its embedded link render hook by default. That hook
 # rewrites in-page fragment links such as [above](#section) to the page's full
 # path plus fragment, which the offline link checker in CI cannot resolve back

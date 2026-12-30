@@ -31,10 +31,14 @@ jobs:
       - name: Build binary
         env:
           VERSION: ${{ github.ref_name }}
+        # CGO_ENABLED decides whether PKCS#11 is compiled in. If you change
+        # it, update platformFeatures in doc.go, which models these builds
+        # for the man pages on the website.
         run: |
           go tool mage -compile ./mage-bin
-          CGO_ENABLED=1 GOARCH=amd64 ./mage-bin -v go:build
+          CGO_ENABLED=1 GOARCH=amd64 ./mage-bin -v go:man
           mv ghostunnel ghostunnel-linux-amd64
+          mv ghostunnel.1 ghostunnel-linux.1
           CGO_ENABLED=1 GOARCH=arm64 CC=aarch64-linux-gnu-gcc ./mage-bin -v go:build
           mv ghostunnel ghostunnel-linux-arm64
       - name: Upload artifact
@@ -42,6 +46,11 @@ jobs:
         with:
           name: ghostunnel-linux-amd64
           path: ghostunnel-linux-amd64
+      - name: Upload artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: ghostunnel-linux.1
+          path: ghostunnel-linux.1
       - name: Upload artifact
         uses: actions/upload-artifact@v7
         with:
@@ -65,12 +74,16 @@ jobs:
       - name: Build binary
         env:
           VERSION: ${{ github.ref_name }}
+        # CGO_ENABLED decides whether PKCS#11 is compiled in. If you change
+        # it, update platformFeatures in doc.go, which models these builds
+        # for the man pages on the website.
         run: |
           go tool mage -compile ./mage-bin
           CGO_ENABLED=1 GOARCH=amd64 ./mage-bin -v go:build
           mv ghostunnel ghostunnel-darwin-amd64
-          CGO_ENABLED=1 GOARCH=arm64 ./mage-bin -v go:build
+          CGO_ENABLED=1 GOARCH=arm64 ./mage-bin -v go:man
           mv ghostunnel ghostunnel-darwin-arm64
+          mv ghostunnel.1 ghostunnel-darwin.1
           lipo -create -output ghostunnel-darwin-universal ghostunnel-darwin-amd64 ghostunnel-darwin-arm64
       - name: Codesign binaries
         env:
@@ -105,6 +118,11 @@ jobs:
         with:
           name: ghostunnel-darwin-universal
           path: ghostunnel-darwin-universal
+      - name: Upload artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: ghostunnel-darwin.1
+          path: ghostunnel-darwin.1
 
   build-windows:
     name: Build (Windows)

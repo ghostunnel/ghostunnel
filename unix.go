@@ -29,8 +29,11 @@ import (
 var (
 	shutdownSignals = []os.Signal{syscall.SIGINT, syscall.SIGTERM}
 	refreshSignals  = []os.Signal{syscall.SIGHUP, syscall.SIGUSR1}
-	syslogFlag      = app.Flag("syslog", "Send logs to syslog instead of stdout (Unix/macOS only).").Bool()
-	newSyslogger    = gsyslog.NewLogger
+	// Present on every platform with a man page (Linux and macOS), so the
+	// platform table in doc.go need not know about it. Flags that differ
+	// between those platforms belong in init() in main.go instead.
+	syslogFlag   = app.Flag("syslog", "Send logs to syslog instead of stdout (Unix/macOS only).").Bool()
+	newSyslogger = gsyslog.NewLogger
 )
 
 func useSystemLog() bool {

@@ -26,6 +26,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -114,26 +115,92 @@ func (Go) Lint(ctx context.Context) error {
 	return nil
 }
 
-// Man generates the Ghostunnel man page from the built binary.
-// Also generates docs/reference/manpage-<os>.md from the man page using
-// pandoc, with Hugo front matter prepended for the website.
+// manPageFile is the man page written by go:man for the host platform. The
+// per-platform files written by website:manpages are named ghostunnel-<os>.1.
+// All are build artifacts (see .gitignore); the checked-in output is the
+// Markdown under docs/reference/.
+const manPageFile = "ghostunnel.1"
+
+// manPageGOOSEnv and manPagePlatforms mirror the definitions in main.go.
+const manPageGOOSEnv = "GHOSTUNNEL_MANPAGE_GOOS"
+
+var manPagePlatforms = []string{"linux", "darwin"}
+
+// Man generates the Ghostunnel man page (ghostunnel.1) from the built binary.
 func (Go) Man(ctx context.Context) error {
 	mg.CtxDeps(ctx, Go.Build)
 
-	output, err := sh.Output("./ghostunnel", "--help-custom-man")
+	output, err := sh.Output("./ghostunnel", "--help-man")
 	if err != nil {
-		return fmt.Errorf("failed to generate man page: %w", err)
+		return fmt.Errorf("unable to generate man page: %w", err)
 	}
-
-	if err := os.WriteFile("ghostunnel.man", []byte(output), 0644); err != nil {
-		return fmt.Errorf("failed to write ghostunnel.man: %w", err)
+	if err := os.WriteFile(manPageFile, []byte(output+"\n"), 0644); err != nil {
+		return fmt.Errorf("unable to write %q: %w", manPageFile, err)
 	}
+	return nil
+}
 
-	// Generate docs/reference/manpage-<os>.md from the man page using pandoc
-	manpageMD := fmt.Sprintf("docs/reference/manpage-%s.md", runtime.GOOS)
-	pandocOutput, err := sh.Output("pandoc", "-f", "man", "-t", "gfm", "ghostunnel.man")
+// Manpages regenerates docs/reference/manpage-<os>.md for every documented
+// platform (Linux and macOS) by converting the man page to Markdown with
+// pandoc, with Hugo front matter prepended for the website. The host's page is
+// generated natively; for the other platforms the binary documents that
+// platform's flags from a table of its release build (see manPageGOOSEnv and
+// platformFeatures in doc.go), so this runs anywhere. Re-run it after changing
+// flags or the man page template in doc.go and commit the result.
+//
+// CI (lint.yml) regenerates each platform's page natively on that platform
+// with website:manpage and fails if it differs from the checked-in file, which
+// also catches a table that has drifted from the real builds.
+func (Website) Manpages(ctx context.Context) error {
+	if !slices.Contains(manPagePlatforms, runtime.GOOS) {
+		return fmt.Errorf("man pages can only be generated on %s, not %s (see documentedGOOS in doc.go)", strings.Join(manPagePlatforms, " or "), runtime.GOOS)
+	}
+	mg.CtxDeps(ctx, Go.Build)
+
+	for _, goos := range manPagePlatforms {
+		if err := writeManpage(goos); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// Manpage regenerates docs/reference/manpage-<os>.md for the host platform
+// only, from the host's native flag set (never from the platform table). This
+// is what CI runs on each platform to check the checked-in pages.
+func (Website) Manpage(ctx context.Context) error {
+	mg.CtxDeps(ctx, Go.Build)
+	return writeManpage(runtime.GOOS)
+}
+
+// writeManpage generates the man page for goos and converts it to Markdown.
+// The environment override is only set for a foreign platform, so that the
+// host's own page always reflects the binary as built.
+func writeManpage(goos string) error {
+	env := map[string]string{}
+	if goos != runtime.GOOS {
+		env[manPageGOOSEnv] = goos
+	}
+	output, err := sh.OutputWith(env, "./ghostunnel", "--help-man")
 	if err != nil {
-		return fmt.Errorf("failed to convert man page to markdown: %w", err)
+		return fmt.Errorf("unable to generate %s man page: %w", goos, err)
+	}
+	manFile := fmt.Sprintf("ghostunnel-%s.1", goos)
+	if err := os.WriteFile(manFile, []byte(output+"\n"), 0644); err != nil {
+		return fmt.Errorf("unable to write %q: %w", manFile, err)
+	}
+	return writeManpageMarkdown(goos, manFile)
+}
+
+// writeManpageMarkdown converts the given man page to Markdown with pandoc and
+// writes it to docs/reference/manpage-<goos>.md with Hugo front matter.
+func writeManpageMarkdown(goos, manFile string) error {
+	if _, err := exec.LookPath("pandoc"); err != nil {
+		return fmt.Errorf("pandoc is required to convert the man page to Markdown (e.g. brew install pandoc): %w", err)
+	}
+	pandocOutput, err := sh.Output("pandoc", "-f", "man", "-t", "gfm", manFile)
+	if err != nil {
+		return fmt.Errorf("unable to convert man page to markdown: %w", err)
 	}
 
 	// Platform-specific titles, weights, and aliases for Hugo front matter
@@ -146,11 +213,11 @@ func (Go) Man(ctx context.Context) error {
 		"linux":  {title: "Man Page (Linux)", weight: 10, alias: "/docs/manpage-linux/"},
 	}
 
-	meta, ok := manPageMeta[runtime.GOOS]
+	meta, ok := manPageMeta[goos]
 	if !ok {
-		meta.title = fmt.Sprintf("Man Page (%s)", runtime.GOOS)
+		meta.title = fmt.Sprintf("Man Page (%s)", goos)
 		meta.weight = 30
-		meta.alias = fmt.Sprintf("/docs/manpage-%s/", runtime.GOOS)
+		meta.alias = fmt.Sprintf("/docs/manpage-%s/", goos)
 	}
 
 	var buf bytes.Buffer
@@ -162,14 +229,48 @@ func (Go) Man(ctx context.Context) error {
 	fmt.Fprintf(&buf, "  - %s\n", meta.alias)
 	fmt.Fprintf(&buf, "---\n\n")
 	fmt.Fprintf(&buf, "> This man page was generated from the %s binary. Some flags may differ on other platforms.\n\n", meta.title[len("Man Page ("):len(meta.title)-1])
-	buf.WriteString(pandocOutput)
+	buf.WriteString(addFlagAnchors(pandocOutput))
 	buf.WriteString("\n")
 
+	manpageMD := fmt.Sprintf("docs/reference/manpage-%s.md", goos)
 	if err := os.WriteFile(manpageMD, buf.Bytes(), 0644); err != nil {
-		return fmt.Errorf("failed to write %s: %w", manpageMD, err)
+		return fmt.Errorf("unable to write %q: %w", manpageMD, err)
 	}
-
 	return nil
+}
+
+// flagEntryRe matches the first line of a flag entry in the Markdown that
+// pandoc produces from the man page's .TP entries, e.g. **`--keystore`**=*PATH*.
+var flagEntryRe = regexp.MustCompile("^\\*\\*`(--[a-z0-9-]+)`\\*\\*")
+
+// addFlagAnchors gives every flag entry in the man page Markdown an HTML
+// anchor so that other pages can deep-link to a flag: #--keystore for a
+// global flag, #server--listen for a flag of the server command. (Hugo only
+// generates ids for headings, and the flags are deliberately not headings.)
+// Only the OPTIONS and COMMANDS sections hold flag entries; elsewhere a line
+// may merely begin with a reference to a flag.
+func addFlagAnchors(md string) string {
+	lines := strings.Split(md, "\n")
+	inFlagSection := false
+	scope := ""
+	for i, line := range lines {
+		switch {
+		case strings.HasPrefix(line, "# "):
+			section := strings.TrimSpace(line[2:])
+			inFlagSection = section == "OPTIONS" || section == "COMMANDS"
+			scope = ""
+		case strings.HasPrefix(line, "## "):
+			scope = ""
+			if fields := strings.Fields(line[3:]); len(fields) > 0 {
+				scope = fields[0]
+			}
+		case inFlagSection:
+			if m := flagEntryRe.FindStringSubmatch(line); m != nil {
+				lines[i] = fmt.Sprintf(`<a id="%s%s"></a>%s`, scope, m[1], line)
+			}
+		}
+	}
+	return strings.Join(lines, "\n")
 }
 
 // Codesign signs a macOS binary using the codesign tool. The binary argument
@@ -380,7 +481,7 @@ func sbomTargets(path string) ([]string, error) {
 
 	var binaries []string
 	for _, match := range matches {
-		if isSbomFile(match) {
+		if isSbomFile(match) || isManPage(match) {
 			continue
 		}
 		fi, err := os.Stat(match)
@@ -399,6 +500,12 @@ func sbomTargets(path string) ([]string, error) {
 // isSbomFile reports whether name is an SBOM produced by sbom:generate.
 func isSbomFile(name string) bool {
 	return strings.HasSuffix(name, ".spdx.json") || strings.HasSuffix(name, ".cdx.json")
+}
+
+// isManPage reports whether a release asset is a man page (e.g.
+// ghostunnel-linux.1) rather than a binary.
+func isManPage(name string) bool {
+	return strings.HasSuffix(name, ".1")
 }
 
 // generateSbom runs syft on a single binary, writing SPDX and CycloneDX
