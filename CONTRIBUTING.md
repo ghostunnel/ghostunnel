@@ -51,6 +51,7 @@ go tool mage test:keys             # Generate test certificates in test-keys/
 go tool mage test:bench            # Go microbenchmarks with allocation stats
 go tool mage go:man                # Generate the man page (ghostunnel.1) from the built binary
 go tool mage website:manpages      # Regenerate docs/reference/manpage-*.md for Linux and macOS (needs pandoc)
+go tool mage website:manpage       # Regenerate only this platform's page, natively (what CI checks)
 go tool mage docker:build          # Build Docker images
 go tool mage sbom:generate PATH    # Generate SPDX/CycloneDX SBOMs for a binary or dist/ dir (needs syft)
 go tool mage -l                    # List all available targets
@@ -100,12 +101,19 @@ benchstat /tmp/bench-base.txt /tmp/bench-head.txt
 The man page is generated from the binary (`ghostunnel --help-man`) using the
 troff template in `doc.go`; `go tool mage go:man` writes it to `ghostunnel.1`.
 The website pages under `docs/reference/` are produced from it with pandoc and
-are checked in, and CI (`lint.yml`) fails if they are out of date. After
-changing a flag or `doc.go`, run `go tool mage website:manpages` and commit the
-result. It works on any platform: with `GHOSTUNNEL_MANPAGE_GOOS` set, the
-binary documents another platform's flags (see `platformFeatures` in
-`doc.go`, which must mirror the release builds). CI pins the pandoc version;
-use the same version locally if the output differs.
+are checked in. After changing a flag or `doc.go`, run
+`go tool mage website:manpages` and commit the result. It works on any
+platform: the host's page is generated natively, and for the other platform
+the binary documents that platform's flags from the `platformFeatures` table
+in `doc.go` (set `GHOSTUNNEL_MANPAGE_GOOS` to use it by hand).
+
+CI (`lint.yml`) regenerates each page natively on its own platform, without
+the table, and fails if it differs from the checked-in file. So a stale page,
+or a `platformFeatures` table that no longer matches the real builds, both
+fail CI. **If you add a flag that only exists on some platforms or builds,
+register it in `init()` in `main.go` and update `platformFeatures`**; see the
+comments there. CI pins the pandoc version; use the same version locally if
+the output differs.
 
 ### Viewing Coverage
 

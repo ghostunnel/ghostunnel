@@ -308,8 +308,10 @@ func init() {
 // manPageGOOSEnv names the environment variable that selects which platform's
 // flags the man page documents. It is only honored when generating the man
 // page (--help-man or --help-custom-man), so that the website's reference
-// pages for every platform can be produced from a single binary. Normal runs
-// always register the host platform's flags.
+// pages for every platform can be produced from a single binary. Normal runs,
+// and man pages generated for the host platform, always register the flags the
+// binary was actually built with; only a foreign platform's page is derived
+// from the platformFeatures table below.
 const manPageGOOSEnv = "GHOSTUNNEL_MANPAGE_GOOS"
 
 // manPagePlatforms are the platforms a man page can be generated for.
@@ -334,8 +336,19 @@ func documentedGOOS() string {
 // platformFeatures reports whether the release build for the given platform
 // supports the keychain and PKCS#11, which decide the optional flags the man
 // page documents. The keychain exists on macOS and Windows; PKCS#11 needs cgo,
-// which the Linux and macOS release builds enable. TestPlatformFeatures checks
-// this table against the host's actual build on every CI platform.
+// which the Linux and macOS release builds enable (CGO_ENABLED=1 in
+// .github/workflows/release.yml).
+//
+// KEEP IN SYNC: this table is a hand-written model of the platform-specific
+// flags registered in init() in main.go. Update it, and the registration in
+// init(), whenever you add or remove a flag that depends on the platform or
+// the build configuration (runtime.GOOS, a build tag, certloader.Supports*),
+// or change the release build matrix. Nothing else may register flags
+// conditionally on the platform, or the pages generated for other platforms
+// will silently omit them. Two checks catch drift: TestPlatformFeatures
+// compares the table with the host's real build, and CI regenerates every
+// platform's page natively (without this table) and fails if it differs
+// from the checked-in docs/reference/manpage-<os>.md.
 func platformFeatures(goos string) (keychain, pkcs11 bool) {
 	return goos == "darwin" || goos == "windows", goos == "linux" || goos == "darwin"
 }

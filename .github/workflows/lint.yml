@@ -23,9 +23,17 @@ jobs:
       - name: golangci-lint
         run: go tool mage go:lint
 
+  # Each platform regenerates its own man page natively, from the flags the
+  # binary was actually built with, and compares it with the checked-in page.
+  # Besides catching stale pages this verifies the platform table in doc.go
+  # that website:manpages uses to generate the other platform's page.
   manpages:
     name: Man pages up to date
-    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ ubuntu-24.04, macos-latest ]
+    runs-on: ${{ matrix.os }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -39,8 +47,8 @@ jobs:
           # Pinned: pandoc's Markdown output varies between versions, which
           # would show up here as spurious drift. Keep in sync with CLAUDE.md.
           version: "3.12.1"
-      - name: Regenerate man page Markdown
-        run: go tool mage -v website:manpages
+      - name: Regenerate this platform's man page Markdown
+        run: go tool mage -v website:manpage
       - name: Check for drift
         run: |
           if ! git diff --exit-code -- docs/reference; then

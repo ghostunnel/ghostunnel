@@ -31,7 +31,10 @@ import (
 var (
 	shutdownSignals = []os.Signal{os.Interrupt}
 	refreshSignals  = []os.Signal{ /* Not supported on Windows */ }
-	eventlogFlag    = app.Flag("eventlog", "Send logs to Windows Event Log instead of stdout (Windows only).").Bool()
+	// Windows has no man page, so this flag is not covered by the platform
+	// table in doc.go. Flags that differ between Linux and macOS belong in
+	// init() in main.go instead.
+	eventlogFlag = app.Flag("eventlog", "Send logs to Windows Event Log instead of stdout (Windows only).").Bool()
 
 	// serviceStopCh is written to by the Windows Service Control Manager stop
 	// handler to trigger a graceful shutdown of the running proxy.

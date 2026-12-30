@@ -141,28 +141,51 @@ func (Go) Man(ctx context.Context) error {
 
 // Manpages regenerates docs/reference/manpage-<os>.md for every documented
 // platform (Linux and macOS) by converting the man page to Markdown with
-// pandoc, with Hugo front matter prepended for the website. The binary can
-// emit the man page for a platform other than the host (see manPageGOOSEnv in
-// main.go), so this runs anywhere. CI checks that the checked-in Markdown
-// matches what this target produces, so re-run it after changing flags or the
-// man page template in doc.go.
+// pandoc, with Hugo front matter prepended for the website. The host's page is
+// generated natively; for the other platforms the binary documents that
+// platform's flags from a table of its release build (see manPageGOOSEnv and
+// platformFeatures in doc.go), so this runs anywhere. Re-run it after changing
+// flags or the man page template in doc.go and commit the result.
+//
+// CI (lint.yml) regenerates each platform's page natively on that platform
+// with website:manpage and fails if it differs from the checked-in file, which
+// also catches a table that has drifted from the real builds.
 func (Website) Manpages(ctx context.Context) error {
 	mg.CtxDeps(ctx, Go.Build)
 
 	for _, goos := range manPagePlatforms {
-		output, err := sh.OutputWith(map[string]string{manPageGOOSEnv: goos}, "./ghostunnel", "--help-man")
-		if err != nil {
-			return fmt.Errorf("failed to generate %s man page: %w", goos, err)
-		}
-		manFile := fmt.Sprintf("ghostunnel-%s.1", goos)
-		if err := os.WriteFile(manFile, []byte(output+"\n"), 0644); err != nil {
-			return fmt.Errorf("failed to write %s: %w", manFile, err)
-		}
-		if err := writeManpageMarkdown(goos, manFile); err != nil {
+		if err := writeManpage(goos); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// Manpage regenerates docs/reference/manpage-<os>.md for the host platform
+// only, from the host's native flag set (never from the platform table). This
+// is what CI runs on each platform to check the checked-in pages.
+func (Website) Manpage(ctx context.Context) error {
+	mg.CtxDeps(ctx, Go.Build)
+	return writeManpage(runtime.GOOS)
+}
+
+// writeManpage generates the man page for goos and converts it to Markdown.
+// The environment override is only set for a foreign platform, so that the
+// host's own page always reflects the binary as built.
+func writeManpage(goos string) error {
+	env := map[string]string{}
+	if goos != runtime.GOOS {
+		env[manPageGOOSEnv] = goos
+	}
+	output, err := sh.OutputWith(env, "./ghostunnel", "--help-man")
+	if err != nil {
+		return fmt.Errorf("failed to generate %s man page: %w", goos, err)
+	}
+	manFile := fmt.Sprintf("ghostunnel-%s.1", goos)
+	if err := os.WriteFile(manFile, []byte(output+"\n"), 0644); err != nil {
+		return fmt.Errorf("failed to write %s: %w", manFile, err)
+	}
+	return writeManpageMarkdown(goos, manFile)
 }
 
 // writeManpageMarkdown converts the given man page to Markdown with pandoc and

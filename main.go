@@ -173,6 +173,10 @@ var (
 func init() {
 	// Platform-specific flags: for normal runs the host's capabilities decide,
 	// when generating the man page for another platform its release build's.
+	//
+	// KEEP IN SYNC: every flag that exists only on some platforms or builds
+	// must be registered here, conditioned on goos/hasKeychain/hasPKCS11, and
+	// reflected in platformFeatures in doc.go. See the comment there.
 	goos := documentedGOOS()
 	hasKeychain, hasPKCS11 := certloader.SupportsKeychain(), certloader.SupportsPKCS11()
 	if goos != runtime.GOOS {

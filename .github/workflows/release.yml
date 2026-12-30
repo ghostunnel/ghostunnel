@@ -31,6 +31,9 @@ jobs:
       - name: Build binary
         env:
           VERSION: ${{ github.ref_name }}
+        # CGO_ENABLED decides whether PKCS#11 is compiled in. If you change
+        # it, update platformFeatures in doc.go, which models these builds
+        # for the man pages on the website.
         run: |
           go tool mage -compile ./mage-bin
           CGO_ENABLED=1 GOARCH=amd64 ./mage-bin -v go:man
@@ -71,6 +74,9 @@ jobs:
       - name: Build binary
         env:
           VERSION: ${{ github.ref_name }}
+        # CGO_ENABLED decides whether PKCS#11 is compiled in. If you change
+        # it, update platformFeatures in doc.go, which models these builds
+        # for the man pages on the website.
         run: |
           go tool mage -compile ./mage-bin
           CGO_ENABLED=1 GOARCH=amd64 ./mage-bin -v go:build
