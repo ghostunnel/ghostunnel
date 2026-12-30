@@ -104,7 +104,7 @@ are checked in, and CI (`lint.yml`) fails if they are out of date. After
 changing a flag or `doc.go`, run `go tool mage website:manpages` and commit the
 result. It works on any platform: with `GHOSTUNNEL_MANPAGE_GOOS` set, the
 binary documents another platform's flags (see `platformFeatures` in
-`main.go`, which must mirror the release builds). CI pins the pandoc version;
+`doc.go`, which must mirror the release builds). CI pins the pandoc version;
 use the same version locally if the output differs.
 
 ### Viewing Coverage
