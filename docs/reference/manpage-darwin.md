@@ -83,12 +83,12 @@ Start a ghostunnel in server mode to proxy connections from
 localhost:8443 to localhost:8080, while only allowing connections from
 client certificates with CN=client:
 
-        ghostunnel server \
-            --listen localhost:8443 \
-            --target localhost:8080 \
-            --keystore server-keystore.p12 \
-            --cacert cacert.pem \
-            --allow-cn client
+    ghostunnel server \
+        --listen localhost:8443 \
+        --target localhost:8080 \
+        --keystore server-keystore.p12 \
+        --cacert cacert.pem \
+        --allow-cn client
 
 To set allowed clients, you must specify at least one of
 **--allow-all**, **--allow-cn**, **--allow-ou**, **--allow-dns**,
@@ -114,12 +114,12 @@ Start a ghostunnel in client mode to proxy connections from
 localhost:8080 to localhost:8443, doing only hostname verification to
 validate the server certificate:
 
-        ghostunnel client \
-            --listen localhost:8080 \
-            --target localhost:8443 \
-            --cert client-cert.pem \
-            --key client-key.pem \
-            --cacert cacert.pem
+    ghostunnel client \
+        --listen localhost:8080 \
+        --target localhost:8443 \
+        --cert client-cert.pem \
+        --key client-key.pem \
+        --cacert cacert.pem
 
 Use **--override-server-name** to override the server name used for
 hostname verification. Various access control flags exist to perform
