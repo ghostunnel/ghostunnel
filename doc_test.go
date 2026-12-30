@@ -19,10 +19,13 @@ package main
 import (
 	"bytes"
 	"os"
+	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
 	kingpin "github.com/alecthomas/kingpin/v2"
+	"github.com/ghostunnel/ghostunnel/certloader"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -86,6 +89,38 @@ func TestGenerateManPageAlias(t *testing.T) {
 	_, err = buf.ReadFrom(r)
 	require.NoError(t, err)
 	assert.Equal(t, renderManPage(t), buf.String())
+}
+
+// The man page for another platform is generated from platformFeatures rather
+// than from the host's build, so the table must match what the host's own
+// release-style build actually supports. This runs on every CI platform.
+func TestPlatformFeatures(t *testing.T) {
+	if !slices.Contains(manPagePlatforms, runtime.GOOS) {
+		t.Skipf("no man page is generated for %s", runtime.GOOS)
+	}
+	keychain, pkcs11 := platformFeatures(runtime.GOOS)
+	assert.Equal(t, certloader.SupportsKeychain(), keychain, "keychain support for %s", runtime.GOOS)
+	assert.Equal(t, certloader.SupportsPKCS11(), pkcs11, "PKCS#11 support for %s", runtime.GOOS)
+}
+
+func TestDocumentedGOOS(t *testing.T) {
+	other := "linux"
+	if runtime.GOOS == "linux" {
+		other = "darwin"
+	}
+	t.Setenv(manPageGOOSEnv, other)
+
+	args := os.Args
+	defer func() { os.Args = args }()
+
+	os.Args = []string{"ghostunnel", "server", "--listen", "localhost:8443"}
+	assert.Equal(t, runtime.GOOS, documentedGOOS(), "override must be ignored outside man page generation")
+
+	os.Args = []string{"ghostunnel", "--help-man"}
+	assert.Equal(t, other, documentedGOOS())
+
+	os.Args = []string{"ghostunnel", "--help-custom-man"}
+	assert.Equal(t, other, documentedGOOS())
 }
 
 func TestManEscape(t *testing.T) {

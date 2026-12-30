@@ -114,13 +114,16 @@ func (Go) Lint(ctx context.Context) error {
 	return nil
 }
 
-// Man page files written by go:man and website:manpages. Both are build
-// artifacts (see .gitignore); the checked-in output is the Markdown under
-// docs/reference/.
-const (
-	manPageFile      = "ghostunnel.1"
-	linuxManPageFile = "ghostunnel-linux.1"
-)
+// manPageFile is the man page written by go:man for the host platform. The
+// per-platform files written by website:manpages are named ghostunnel-<os>.1.
+// All are build artifacts (see .gitignore); the checked-in output is the
+// Markdown under docs/reference/.
+const manPageFile = "ghostunnel.1"
+
+// manPageGOOSEnv and manPagePlatforms mirror the definitions in main.go.
+const manPageGOOSEnv = "GHOSTUNNEL_MANPAGE_GOOS"
+
+var manPagePlatforms = []string{"linux", "darwin"}
 
 // Man generates the Ghostunnel man page (ghostunnel.1) from the built binary.
 func (Go) Man(ctx context.Context) error {
@@ -136,80 +139,30 @@ func (Go) Man(ctx context.Context) error {
 	return nil
 }
 
-// Manpage generates docs/reference/manpage-<os>.md for the current platform
-// by converting the man page (see go:man) to Markdown with pandoc, with Hugo
-// front matter prepended for the website. CI checks that the checked-in
-// Markdown matches what this target produces, so re-run it after changing
-// flags or the man page template in doc.go.
-func (Website) Manpage(ctx context.Context) error {
-	mg.CtxDeps(ctx, Go.Man)
-	return writeManpageMarkdown(runtime.GOOS, manPageFile)
-}
-
-// Manpages regenerates the man page Markdown for every documented platform.
-// The current platform is generated natively (see website:manpage); the Linux
-// page is generated in a Docker container when not running on Linux. The
-// macOS page can only be generated on macOS, since it depends on the flags
-// compiled into the macOS binary.
+// Manpages regenerates docs/reference/manpage-<os>.md for every documented
+// platform (Linux and macOS) by converting the man page to Markdown with
+// pandoc, with Hugo front matter prepended for the website. The binary can
+// emit the man page for a platform other than the host (see manPageGOOSEnv in
+// main.go), so this runs anywhere. CI checks that the checked-in Markdown
+// matches what this target produces, so re-run it after changing flags or the
+// man page template in doc.go.
 func (Website) Manpages(ctx context.Context) error {
-	mg.CtxDeps(ctx, Website.Manpage)
-	if runtime.GOOS == "linux" {
-		return nil
-	}
-	if runtime.GOOS != "darwin" {
-		printf("note: the macOS man page can only be regenerated on macOS\n")
-	}
+	mg.CtxDeps(ctx, Go.Build)
 
-	if _, err := exec.LookPath("docker"); err != nil {
-		return fmt.Errorf("docker is required to generate the Linux man page on %s: %w", runtime.GOOS, err)
-	}
-	goVersion, err := goModVersion()
-	if err != nil {
-		return err
-	}
-	modCache, err := sh.Output("go", "env", "GOMODCACHE")
-	if err != nil {
-		return fmt.Errorf("failed to determine GOMODCACHE: %w", err)
-	}
-	cwd, err := os.Getwd()
-	if err != nil {
-		return err
-	}
-
-	// Build inside the container (the host cannot run a Linux binary) and
-	// print the man page to stdout. The source tree is mounted read-only;
-	// -buildvcs=false avoids git refusing to read a checkout owned by a
-	// different user, at the cost of the date in the man page header, which
-	// is not part of the Markdown output anyway.
-	script := fmt.Sprintf("go build -buildvcs=false -ldflags '-X main.version=%s' -o /tmp/ghostunnel . && /tmp/ghostunnel --help-man", getVersion())
-	output, err := sh.Output("docker", "run", "--rm",
-		"-v", cwd+":/src:ro",
-		"-v", strings.TrimSpace(modCache)+":/go/pkg/mod",
-		"-w", "/src",
-		"golang:"+goVersion,
-		"sh", "-c", script)
-	if err != nil {
-		return fmt.Errorf("failed to generate Linux man page in Docker: %w", err)
-	}
-	if err := os.WriteFile(linuxManPageFile, []byte(output+"\n"), 0644); err != nil {
-		return fmt.Errorf("failed to write %s: %w", linuxManPageFile, err)
-	}
-	return writeManpageMarkdown("linux", linuxManPageFile)
-}
-
-// goModVersion returns the Go version declared in go.mod (e.g. "1.27.5"),
-// used to pick a matching golang Docker image.
-func goModVersion() (string, error) {
-	data, err := os.ReadFile("go.mod")
-	if err != nil {
-		return "", fmt.Errorf("failed to read go.mod: %w", err)
-	}
-	for _, line := range strings.Split(string(data), "\n") {
-		if v, ok := strings.CutPrefix(line, "go "); ok {
-			return strings.TrimSpace(v), nil
+	for _, goos := range manPagePlatforms {
+		output, err := sh.OutputWith(map[string]string{manPageGOOSEnv: goos}, "./ghostunnel", "--help-man")
+		if err != nil {
+			return fmt.Errorf("failed to generate %s man page: %w", goos, err)
+		}
+		manFile := fmt.Sprintf("ghostunnel-%s.1", goos)
+		if err := os.WriteFile(manFile, []byte(output+"\n"), 0644); err != nil {
+			return fmt.Errorf("failed to write %s: %w", manFile, err)
+		}
+		if err := writeManpageMarkdown(goos, manFile); err != nil {
+			return err
 		}
 	}
-	return "", errors.New("no go directive found in go.mod")
+	return nil
 }
 
 // writeManpageMarkdown converts the given man page to Markdown with pandoc and

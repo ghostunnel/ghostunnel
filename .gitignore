@@ -12,7 +12,7 @@
 *.out
 ghostunnel
 ghostunnel.1
-ghostunnel-linux.1
+ghostunnel-*.1
 mage-bin
 ghostunnel.exe
 ghostunnel.cover

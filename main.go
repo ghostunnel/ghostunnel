@@ -170,12 +170,55 @@ var (
 	// Man page /help
 )
 
+// manPageGOOSEnv names the environment variable that selects which platform's
+// flags the man page documents. It is only honored when generating the man
+// page (--help-man or --help-custom-man), so that the website's reference
+// pages for every platform can be produced from a single binary. Normal runs
+// always register the host platform's flags.
+const manPageGOOSEnv = "GHOSTUNNEL_MANPAGE_GOOS"
+
+// manPagePlatforms are the platforms a man page can be generated for.
+var manPagePlatforms = []string{"linux", "darwin"}
+
+// documentedGOOS returns the platform whose flags are registered: the host
+// platform, or the one named by manPageGOOSEnv when generating the man page.
+func documentedGOOS() string {
+	goos := os.Getenv(manPageGOOSEnv)
+	if goos == "" || !slices.ContainsFunc(os.Args[1:], func(arg string) bool {
+		return arg == "--help-man" || arg == "--help-custom-man"
+	}) {
+		return runtime.GOOS
+	}
+	if !slices.Contains(manPagePlatforms, goos) {
+		fmt.Fprintf(os.Stderr, "%s: unsupported platform %q (supported: %s)\n", manPageGOOSEnv, goos, strings.Join(manPagePlatforms, ", "))
+		exitFunc(2)
+	}
+	return goos
+}
+
+// platformFeatures reports whether the release build for the given platform
+// supports the keychain and PKCS#11, which decide the optional flags the man
+// page documents. The keychain exists on macOS and Windows; PKCS#11 needs cgo,
+// which the Linux and macOS release builds enable. TestPlatformFeatures checks
+// this table against the host's actual build on every CI platform.
+func platformFeatures(goos string) (keychain, pkcs11 bool) {
+	return goos == "darwin" || goos == "windows", goos == "linux" || goos == "darwin"
+}
+
 func init() {
+	// Platform-specific flags: for normal runs the host's capabilities decide,
+	// when generating the man page for another platform its release build's.
+	goos := documentedGOOS()
+	hasKeychain, hasPKCS11 := certloader.SupportsKeychain(), certloader.SupportsPKCS11()
+	if goos != runtime.GOOS {
+		hasKeychain, hasPKCS11 = platformFeatures(goos)
+	}
+
 	// Optional keychain identity flag, if compiled for a supported platform
-	if certloader.SupportsKeychain() {
+	if hasKeychain {
 		keychainIdentity = app.Flag("keychain-identity", "Use local keychain identity with given serial/common name (instead of keystore file).").PlaceHolder("CN").String()
 		keychainIssuer = app.Flag("keychain-issuer", "Use local keychain identity with given issuer name (instead of keystore file).").PlaceHolder("CN").String()
-		if runtime.GOOS == "darwin" {
+		if goos == "darwin" {
 			keychainRequireToken = app.Flag("keychain-require-token", "Require keychain identity to be from a physical token (sets 'access group' to 'token', macOS only).").Bool()
 		} else {
 			// The "require token" flag doesn't do anything on Windows/Linux, so we hide it.
@@ -185,13 +228,13 @@ func init() {
 	}
 
 	// Optional PKCS#11 flags, if compiled with CGO enabled
-	if certloader.SupportsPKCS11() {
+	if hasPKCS11 {
 		pkcs11Module = app.Flag("pkcs11-module", "Path to PKCS11 module (SO) file (optional).").Envar("PKCS11_MODULE").PlaceHolder("PATH").ExistingFile()
 		pkcs11TokenLabel = app.Flag("pkcs11-token-label", "Token label for slot/key in PKCS11 module (optional).").Envar("PKCS11_TOKEN_LABEL").PlaceHolder("LABEL").String()
 		pkcs11PIN = app.Flag("pkcs11-pin", "PIN code for slot/key in PKCS11 module (optional).").Envar("PKCS11_PIN").PlaceHolder("PIN").String()
 	}
 
-	if runtime.GOOS == "linux" {
+	if goos == "linux" {
 		// Deprecated flag: Landlock is now enabled by default.
 		app.Flag("use-landlock", "").Hidden().Bool()
 

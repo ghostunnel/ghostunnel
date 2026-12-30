@@ -50,8 +50,7 @@ go tool mage test:docker           # Full suite in Docker (includes PKCS#11/Soft
 go tool mage test:keys             # Generate test certificates in test-keys/
 go tool mage test:bench            # Go microbenchmarks with allocation stats
 go tool mage go:man                # Generate the man page (ghostunnel.1) from the built binary
-go tool mage website:manpage       # Regenerate docs/reference/manpage-<os>.md for this platform (needs pandoc)
-go tool mage website:manpages      # Same for all platforms (Linux via Docker when not on Linux)
+go tool mage website:manpages      # Regenerate docs/reference/manpage-*.md for Linux and macOS (needs pandoc)
 go tool mage docker:build          # Build Docker images
 go tool mage sbom:generate PATH    # Generate SPDX/CycloneDX SBOMs for a binary or dist/ dir (needs syft)
 go tool mage -l                    # List all available targets
@@ -102,9 +101,11 @@ The man page is generated from the binary (`ghostunnel --help-man`) using the
 troff template in `doc.go`; `go tool mage go:man` writes it to `ghostunnel.1`.
 The website pages under `docs/reference/` are produced from it with pandoc and
 are checked in, and CI (`lint.yml`) fails if they are out of date. After
-changing a flag or `doc.go`, run `go tool mage website:manpages` (uses Docker
-for the Linux page when not on Linux) and commit the result. CI pins the pandoc
-version; use the same version locally if the output differs.
+changing a flag or `doc.go`, run `go tool mage website:manpages` and commit the
+result. It works on any platform: with `GHOSTUNNEL_MANPAGE_GOOS` set, the
+binary documents another platform's flags (see `platformFeatures` in
+`main.go`, which must mirror the release builds). CI pins the pandoc version;
+use the same version locally if the output differs.
 
 ### Viewing Coverage
 
