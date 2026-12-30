@@ -2,7 +2,6 @@
 title: Outbound Proxies
 description: Reach the target through an HTTP CONNECT, HTTPS CONNECT, or SOCKS5 proxy in client mode, including client certificate authentication to the proxy.
 weight: 20
-since: v1.12.0
 ---
 
 In client mode, Ghostunnel normally opens a direct TCP connection to

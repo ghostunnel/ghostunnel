@@ -27,7 +27,6 @@ Multiple `GODEBUG` settings are separated by commas. There is no setting that
 turns ML-DSA certificates off. A peer with an ML-DSA certificate is accepted
 whenever it passes the other checks.
 
-{{% since "v1.12.0" %}}
 To require post-quantum algorithms:
 
 | Setting | Effect |
@@ -37,13 +36,12 @@ To require post-quantum algorithms:
 
 These two are policies: Go enforces them on every TLS connection in the
 process, regardless of configuration. They were added in Go 1.27.5, which
-release builds of Ghostunnel use since v1.12.0. Go ignores settings it does
-not know, so a binary built from source with an older Go silently ignores
-them; `ghostunnel --version` shows the Go version a binary was built with.
+release builds of Ghostunnel use. Go ignores settings it does not know, so a
+binary built from source with an older Go silently ignores them;
+`ghostunnel --version` shows the Go version a binary was built with.
 A value other than `all`, `no256ecc` or `pq` makes Ghostunnel panic at
 startup. For the `no256ecc` value, see
 [Elliptic Curves]({{< ref "general.md#elliptic-curves" >}}).
-{{% /since %}}
 
 ## Post-Quantum Key Exchange
 
@@ -55,7 +53,6 @@ curve. An attacker has to break both, so Ghostunnel counts hybrids as
 post-quantum. Go's [`CurvePreferences`][curve-prefs] documentation has the
 current list of groups and the `GODEBUG` settings that turn them off.
 
-{{% since "v1.12.0" %}}
 `GODEBUG=tlskex=pq` removes the classical fallback. Ghostunnel then only
 offers and accepts the three hybrids, and a peer that supports none of them
 fails the handshake. The policy only removes groups: pure `MLKEM1024`, which
@@ -77,7 +74,6 @@ ACME CA's servers with `--auto-acme-cert`.
 `tlskex=pq` is a policy that Go enforces on top of them. Setting `tlskex=pq`
 together with `tlsmlkem=0` leaves no key exchange at all, and every
 handshake fails.
-{{% /since %}}
 
 ## Post-Quantum Certificates
 
@@ -87,19 +83,12 @@ ML-DSA certificates and keys from PEM files and use them in TLS 1.3
 handshakes, and can verify peers with ML-DSA certificates. No extra
 configuration is needed.
 
-{{% since "v1.12.0" %}}
-ML-DSA keys also work in PKCS#12 keystores (`--keystore`), including keys in
-the seed-and-expanded-key encoding that OpenSSL writes by default; PEM files{{% since "v1.12.1" %}} and JCEKS keystores in releases before v1.12.1{{% /since %}} need the seed-only encoding. See
+ML-DSA keys also work in PKCS#12 and JCEKS keystores (`--keystore`), in the
+seed-only encoding as well as the seed-and-expanded-key encoding that OpenSSL
+writes by default. See
 [Certificate Formats]({{< ref "formats.md#ml-dsa-keys" >}}). X509-SVIDs
 and trust bundles from the SPIFFE Workload API can use ML-DSA too.
-{{% /since %}}
 
-{{% since "v1.12.1" %}}
-Since v1.12.1, the seed-and-expanded-key encoding is accepted in PEM files and
-JCEKS keystores as well.
-{{% /since %}}
-
-{{% since "v1.12.0" %}}
 Accepting ML-DSA certificates does not make authentication post-quantum on
 its own: during a migration the trust bundle usually holds a classical root
 too, and a classical certificate under it is still accepted.
@@ -147,10 +136,7 @@ access control errors.
 | PKCS#11 (`--pkcs11-module`) | No | The signer supports RSA and ECDSA keys only |
 | ACME (`--auto-acme-cert`) | No | The ACME library creates classical keys only; Ghostunnel requests ECDSA P-384 |
 
-Before v1.12.1, PEM files and JCEKS keystores accepted an ML-DSA private key
-only in the [seed-only encoding]({{< ref "formats.md#ml-dsa-keys" >}}), and
-the Windows keychain had no ML-DSA. On macOS, the Keychain's signing API has
-no ML-DSA in any release.
+On macOS, the Keychain's signing API has no ML-DSA.
 
 Go's TLS stack does not support SLH-DSA or composite certificates. The
 `GODEBUG` policies apply to the whole process: there is no way to require
@@ -180,7 +166,6 @@ either. The policy removes the classical algorithms from
 `signature_algorithms_cert`, which leaves it empty, and Go does not send an
 empty extension. OpenSSL peers then send their ML-DSA certificates. This
 only helps deployments that can require ML-DSA from every peer.
-{{% /since %}}
 
 [crypto-mldsa]: https://pkg.go.dev/crypto/mldsa
 [crypto-mlkem]: https://pkg.go.dev/crypto/mlkem

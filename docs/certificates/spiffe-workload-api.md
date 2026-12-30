@@ -39,7 +39,6 @@ ghostunnel server `
     --allow-uri spiffe://domain.test/frontend
 ```
 
-{{% since "v1.12.0" %}}
 X509-SVIDs with post-quantum (ML-DSA) keys are supported, both as
 Ghostunnel's own identity and for peers. The SPIFFE server that issues them,
 such as SPIRE, must support ML-DSA too. `GODEBUG=tlsauth=pq` (Go 1.27.5 or
@@ -47,7 +46,6 @@ later) requires an ML-DSA key in Ghostunnel's own SVID and in the peer's.
 It does not check the rest of the peer's chain or the trust bundle, because
 the SPIFFE library verifies those, not Go's TLS stack. See
 [Post-Quantum Cryptography]({{< ref "post-quantum.md" >}}).
-{{% /since %}}
 
 ## Authorization
 
@@ -88,8 +86,7 @@ At startup, Ghostunnel waits up to `--use-workload-api-timeout` (default `10m`) 
 first certificate to arrive from the Workload API before treating it as a
 fatal error. This covers deployments where the SPIRE agent is slow to attest
 at boot (e.g. fresh nodes, or Ghostunnel starting before `spire-agent` under
-systemd or Kubernetes). Setting the flag to `0` restores the pre-v1.11.1
-behavior of waiting indefinitely.
+systemd or Kubernetes). Setting the flag to `0` waits indefinitely.
 
 ## Trust Bundle Updates
 
@@ -99,13 +96,11 @@ bundle. When the SPIFFE provider (e.g. SPIRE) rotates certificates or
 updates the trust bundle, Ghostunnel picks up the changes without requiring
 a manual reload or restart.
 
-{{% since "v1.12.0" %}}
 Updates apply to new full handshakes. A client that resumes a TLS session is
 not re-checked against an updated trust bundle until the next reload. If
 removing a CA from the trust bundle must also cut off clients that resume
 sessions, set `--timed-reload`. See
 [Session Resumption]({{< ref "reloading.md#session-resumption" >}}).
-{{% /since %}}
 
 ## Demo
 

@@ -2,7 +2,6 @@
 title: Software Bill of Materials
 description: Where to find SPDX and CycloneDX SBOMs for release binaries and Docker images, and how to inspect them.
 weight: 30
-since: v1.11.4
 ---
 
 Ghostunnel releases ship with a Software Bill of Materials (SBOM) listing

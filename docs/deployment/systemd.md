@@ -36,8 +36,6 @@ WantedBy=multi-user.target
 
 ## Notify and Watchdog
 
-*Available since v1.8.0.*
-
 Ghostunnel supports systemd's [notify][sd-notify] and watchdog functionality.
 This allows systemd to know when Ghostunnel is ready and to automatically
 restart it if it becomes unresponsive.

@@ -48,11 +48,10 @@ disabled), which is why port 443 is required.
 ## Post-Quantum Certificates
 
 Post-quantum (ML-DSA) certificates are not available through ACME.
-Ghostunnel's ACME certificates use classical ECDSA keys{{% since "v1.12.0" %}}
-(P-384 since v1.12.0){{% /since %}}: the ACME library only generates classical
-keys, and neither it nor Go's TLS stack supports the Merkle Tree Certificates
-that [Let's Encrypt plans to issue][le-pq-certs] for post-quantum
-authentication.
+Ghostunnel's ACME certificates use classical ECDSA P-384 keys: the ACME
+library only generates classical keys, and neither it nor Go's TLS stack
+supports the Merkle Tree Certificates that
+[Let's Encrypt plans to issue][le-pq-certs] for post-quantum authentication.
 The key exchange is still post-quantum when the client supports it. See
 [Post-Quantum Cryptography]({{< ref "post-quantum.md" >}}).
 
@@ -72,14 +71,12 @@ intervention or `--timed-reload` is needed for ACME certificates.
 If a valid certificate already exists locally, Ghostunnel loads it from cache
 on startup without contacting the CA.
 
-{{% since "v1.12.0" %}}
-Since v1.12.0, certificate keys are ECDSA P-384, as Let's Encrypt
+Certificate keys are ECDSA P-384, as Let's Encrypt
 [recommends](https://letsencrypt.org/2026/12/03/crypto-algorithms) for ACME
 clients. v1.11.x and earlier used P-256. A new key is generated at each
 renewal, so an existing P-256 certificate is replaced by a P-384 one the next
 time it renews. The key of the ACME account itself stays P-256; it only signs
 requests to the CA and is not used in TLS handshakes.
-{{% /since %}}
 
 ## Renewal Under mTLS
 

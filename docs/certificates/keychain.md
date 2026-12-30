@@ -124,8 +124,8 @@ Get-ChildItem Cert:\CurrentUser\My | Format-Table Subject, Thumbprint, NotAfter
 (Personal) certificate store at three locations, in this order:
 
 1. **CURRENT_USER**: the current user's certificates
-2. **CURRENT_SERVICE**: the current service account's certificates (since v1.8.1)
-3. **LOCAL_MACHINE**: machine-wide certificates (since v1.8.1; may require elevation)
+2. **CURRENT_SERVICE**: the current service account's certificates
+3. **LOCAL_MACHINE**: machine-wide certificates (may require elevation)
 
 The CURRENT_USER store must be accessible — failure to open it is an error.
 The CURRENT_SERVICE and LOCAL_MACHINE stores are skipped if they fail to
@@ -152,13 +152,11 @@ When both flags are specified, Ghostunnel selects certificates where both
 attributes match (logical AND). If multiple certificates match, the one with
 the latest expiration date (NotAfter) is used.
 
-The selected identity must have an RSA or ECDSA key{{% since "v1.12.1" %}}, or,
-on Windows since v1.12.1, an ML-DSA key{{% /since %}}. Signing with a keychain
-key goes through the platform's own cryptographic APIs, so these are the key
-types the macOS and Windows signers support. Use PEM or PKCS#12 files for
-other identities.
+The selected identity must have an RSA or ECDSA key, or, on Windows, an
+ML-DSA key. Signing with a keychain key goes through the platform's own
+cryptographic APIs, so these are the key types the macOS and Windows signers
+support. Use PEM or PKCS#12 files for other identities.
 
-{{% since "v1.12.1" %}}
 ### Post-Quantum (ML-DSA) Identities
 
 On Windows, an identity with an ML-DSA key can be used like any other. This
@@ -170,7 +168,6 @@ the identity cannot be imported or signing fails, and with it every handshake.
 
 On macOS, ML-DSA identities are not supported, as the Keychain's signing API
 has no ML-DSA.
-{{% /since %}}
 
 See [Post-Quantum Cryptography]({{< ref "post-quantum.md" >}}).
 

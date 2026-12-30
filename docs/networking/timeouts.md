@@ -2,7 +2,6 @@
 title: Timeouts & Connection Lifecycle
 description: How Ghostunnel bounds connection establishment, idle connections, and half-closed connections, and the flags that control each timeout.
 weight: 25
-since: v1.12.0
 aliases:
   - /docs/timeouts/
 ---

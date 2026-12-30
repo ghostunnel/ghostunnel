@@ -26,21 +26,19 @@ supported file formats and chain ordering.
 | `--cacert PATH` | Path to CA bundle file (PEM/X509). Uses system trust store by default. |
 | `--use-workload-api` | Retrieve the certificate and root CAs via the SPIFFE Workload API. See [SPIFFE]({{< ref "spiffe-workload-api.md" >}}). |
 | `--use-workload-api-addr ADDR` | Retrieve certificates and root CAs via the SPIFFE Workload API at the specified address (implies `--use-workload-api`). See [SPIFFE]({{< ref "spiffe-workload-api.md" >}}). |
-| `--use-workload-api-timeout DURATION` | Timeout for the initial certificate fetch from the SPIFFE Workload API at startup (default `10m`). Set to `0` to wait indefinitely, which restores the behavior before v1.11.1. See [SPIFFE]({{< ref "spiffe-workload-api.md" >}}). |
+| `--use-workload-api-timeout DURATION` | Timeout for the initial certificate fetch from the SPIFFE Workload API at startup (default `10m`). Set to `0` to wait indefinitely. See [SPIFFE]({{< ref "spiffe-workload-api.md" >}}). |
 
 ### TLS
 
 | Flag | Description |
 |------|-------------|
 | `--alpn PROTOS` | Set of protocols to negotiate via [ALPN](https://datatracker.ietf.org/doc/html/rfc7301), comma-separated, in order of preference (e.g. `h2,http/1.1`). Unset by default, which disables ALPN. See [Security]({{< ref "general.md#alpn" >}}) for negotiation behavior and caveats. |
-| `--min-tls-version VERSION` | {{% since "v1.12.1" %}}Minimum TLS version to negotiate (`TLS1.2` or `TLS1.3`). Defaults to `TLS1.2`. See [Security]({{< ref "general.md#minimum-tls-version" >}}).{{% /since %}} |
+| `--min-tls-version VERSION` | Minimum TLS version to negotiate (`TLS1.2` or `TLS1.3`). Defaults to `TLS1.2`. See [Security]({{< ref "general.md#minimum-tls-version" >}}). |
 
-{{% since "v1.12.0" %}}
 Post-quantum algorithms are required through Go's `GODEBUG` environment
 variable (`tlskex=pq` and `tlsauth=pq`, Go 1.27.5 or later) rather than
 through flags. See
 [Post-Quantum Cryptography]({{< ref "post-quantum.md" >}}).
-{{% /since %}}
 
 ### Keychain
 
@@ -71,18 +69,14 @@ See [HSM/PKCS#11]({{< ref "hsm-pkcs11.md" >}}).
 | `--timed-reload DURATION` | | Reload keystores at the given interval, refreshing the listener/client on changes. |
 | `--shutdown-timeout DURATION` | `5m` | Process shutdown timeout. Terminates after timeout even if connections are still open. |
 | `--connect-timeout DURATION` | `10s` | Timeout for establishing connections and handshakes. |
-| `--close-timeout DURATION` | `60s` | Timeout for closing connections when one side terminates. Zero means immediate closure.{{% since "v1.12.0" %}} The timeout resets whenever data is transferred.{{% /since %}} |
+| `--close-timeout DURATION` | `60s` | Timeout for closing connections when one side terminates. Zero means immediate closure. The timeout resets whenever data is transferred. |
 | `--max-conn-lifetime DURATION` | `0s` | Maximum lifetime for connections post handshake. Zero means infinite. |
 | `--max-concurrent-conns N` | `0` | Maximum number of concurrent connections. Zero means infinite. |
 
-The `--close-timeout` default was raised from `1s` to `60s` in v1.11.1.
-
-{{% since "v1.12.0" %}}
 `--idle-timeout DURATION` (default `0s`, disabled) closes a connection when no
 data is transferred in either direction for this long. See
-[Timeouts & Connection Lifecycle](../../networking/timeouts/) for how the
+[Timeouts & Connection Lifecycle]({{< ref "timeouts.md" >}}) for how the
 timeouts interact.
-{{% /since %}}
 
 ### Metrics
 
@@ -204,10 +198,9 @@ for `systemd:NAME` and `launchd:NAME` addresses.
 |------|-------------|
 | `--unsafe-listen` | Do not limit listen to localhost, `127.0.0.1`, `[::1]`, or UNIX sockets. See [Security]({{< ref "general.md" >}}). |
 | `--override-server-name NAME` | Override the server name used for hostname verification. |
-| `--proxy URL` | Connect to target over given proxy (HTTP CONNECT{{% since "v1.12.0" %}}, HTTPS CONNECT{{% /since %}} or SOCKS5). |
+| `--proxy URL` | Connect to target over given proxy (HTTP CONNECT, HTTPS CONNECT or SOCKS5). |
 | `--disable-authentication` | Disable client authentication, no certificate will be provided to the server. |
 
-{{% since "v1.12.0" %}}
 ### Proxy TLS
 
 `--proxy` also accepts `https://` URLs, for HTTP CONNECT proxies reached
@@ -222,7 +215,6 @@ an `https://` proxy URL. See
 | `--proxy-key PATH` | Path to private key for the proxy client certificate (PEM with private key). |
 | `--proxy-storepass PASS` | Password for proxy keystore (PKCS#12 or JCEKS; optional for PKCS#12). |
 | `--proxy-cacert PATH` | Path to CA bundle file (PEM/X509) for verifying the proxy. Uses `--cacert` by default. |
-{{% /since %}}
 
 ### Server Verification
 
@@ -287,7 +279,6 @@ Several flags can also be set via environment variables.
 | `PKCS11_TOKEN_LABEL` | `--pkcs11-token-label` |
 | `PKCS11_PIN` | `--pkcs11-pin` |
 
-{{% since "v1.12.0" %}}
 The [proxy TLS flags](#proxy-tls) for an `https://` proxy can also be set
 via environment variables:
 
@@ -298,4 +289,3 @@ via environment variables:
 | `PROXY_KEY_PATH` | `--proxy-key` |
 | `PROXY_KEYSTORE_PASS` | `--proxy-storepass` |
 | `PROXY_CACERT_PATH` | `--proxy-cacert` |
-{{% /since %}}

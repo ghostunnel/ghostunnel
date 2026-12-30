@@ -52,7 +52,7 @@ with `spiffe://ghostunnel/client1` or `spiffe://ghostunnel/client2` URI SANs (as
 well as other values). See documentation for the [wildcard][wildcard] package
 for more information.
 
-* `--allow-spki-pin` (*available since v1.11.1*)
+* `--allow-spki-pin`
 
 Allow clients whose leaf certificate's public key matches the given SPKI pin,
 of the form `<algo>:<base64-digest>`, where `<algo>` is one of `sha256`,
@@ -80,7 +80,7 @@ withhold a pinned certificate because it chains to no advertised CA).
 > `input.certificate.RawSubjectPublicKeyInfo` (its SHA-256 is the SPKI pin). See
 > [Open Policy Agent](#open-policy-agent) below.
 
-* `--allow-policy` and `--allow-query` (*OPA bundle support since v1.9.0*)
+* `--allow-policy` and `--allow-query`
 
 Allow clients where a Rego policy evaluates to `true` with the given query.
 For more information, see [Open Policy Agent](#open-policy-agent) below.
@@ -94,12 +94,10 @@ and anyone can connect. Mutually exclusive with other access control flags.
 
 Ghostunnel verifies client certificates before forwarding connections, but
 backends may also need to know the client's identity for their own access
-control, logging, or auditing. Use `--proxy-protocol-mode=tls-full` (available
-since v1.10.0) to forward the client certificate (CN, full DER-encoded cert) to
-the backend via [PROXY protocol v2]({{< ref "proxy-protocol.md" >}}) TLV
-extensions.
+control, logging, or auditing. Use `--proxy-protocol-mode=tls-full` to
+forward the client certificate (CN, full DER-encoded cert) to the backend via
+[PROXY protocol v2]({{< ref "proxy-protocol.md" >}}) TLV extensions.
 
-{{% since "v1.12.0" %}}
 ## Post-Quantum Authentication
 
 To require post-quantum authentication, set Go's `GODEBUG=tlsauth=pq`
@@ -118,7 +116,6 @@ GODEBUG=tlsauth=pq ghostunnel server [...] --cert pqserver.pem --key pqserver.ke
 
 See [Post-Quantum Cryptography]({{< ref "post-quantum.md#post-quantum-certificates" >}})
 for details.
-{{% /since %}}
 
 ## Client Mode
 
@@ -177,7 +174,7 @@ with `spiffe://ghostunnel/server1` or `spiffe://ghostunnel/server2` URI SANs (as
 well as other values). See documentation for the [wildcard][wildcard] package
 for more information.
 
-* `--verify-spki-pin` (*available since v1.11.1*)
+* `--verify-spki-pin`
 
 Verify the public key of the server's leaf certificate against the given SPKI
 pin, of the form `<algo>:<base64-digest>`, where `<algo>` is one of `sha256`,
@@ -204,7 +201,7 @@ typical DNS-over-TLS (DoT) setup that motivates SPKI pinning.
 > via `--verify-policy` over `input.certificate.RawSubjectPublicKeyInfo` (its
 > SHA-256 is the SPKI pin). See [Open Policy Agent](#open-policy-agent) below.
 
-* `--verify-policy` and `--verify-query` (*OPA bundle support since v1.9.0*)
+* `--verify-policy` and `--verify-query`
 
 Verify that a Rego policy evaluates to `true` with the given query.
 For more information, see [Open Policy Agent](#open-policy-agent) below.
@@ -221,8 +218,6 @@ when the backend does not require mutual TLS.
 
 ## Open Policy Agent
 
-*Available since v1.7.0, OPA bundle support available since v1.9.0.*
-
 Ghostunnel supports [Open Policy Agent][opa] (OPA) in both server and client
 mode. The policy must be an [OPA bundle][opa-bundles] on disk. In server mode,
 `--allow-policy`/`--allow-query` may be combined with the other access control
@@ -238,10 +233,8 @@ on connections that resume a TLS session; see
 mode, Ghostunnel never resumes sessions, so `--verify-policy` is evaluated on
 every connection.
 
-{{% since "v1.12.0" %}}
 A reload invalidates outstanding sessions, so a policy change also reaches
 clients that would otherwise resume.
-{{% /since %}}
 
 [opa]: https://www.openpolicyagent.org/
 [opa-bundles]: https://www.openpolicyagent.org/docs/latest/management-bundles/

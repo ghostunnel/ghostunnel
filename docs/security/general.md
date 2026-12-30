@@ -11,7 +11,6 @@ Ghostunnel's TLS settings, address restrictions, and Landlock sandboxing.
 Ghostunnel requires TLS 1.2 or later. [TLS 1.3][rfc8446] is negotiated when
 both sides support it; earlier versions of TLS are not supported.
 
-{{% since "v1.12.1" %}}
 ### Minimum TLS Version
 
 The `--min-tls-version` flag sets the lowest TLS version Ghostunnel accepts.
@@ -27,7 +26,6 @@ tunnel, the status port (`--status`), an HTTPS `--proxy` and the
 ```bash
 ghostunnel server --min-tls-version=TLS1.3 ...
 ```
-{{% /since %}}
 
 ### Cipher Suites
 
@@ -36,7 +34,6 @@ and cannot be configured by the application. For TLS 1.2, the configured cipher
 suites all use authenticated encryption (AEAD). Older CBC-mode ciphers are not
 enabled.
 
-{{% since "v1.12.0" %}}
 ### Elliptic Curves
 
 Key exchange groups and certificate key algorithms come from Go's
@@ -68,9 +65,8 @@ in the process, regardless of what the application configured. Both also
 accept the value `pq`, which allows post-quantum algorithms only; see
 [Post-Quantum Cryptography]({{< ref "post-quantum.md" >}}). Go's
 [`GODEBUG` documentation][godebug-128] has the details. All three settings
-were added in Go 1.27.5, which release builds of Ghostunnel use since
-v1.12.0; a binary built with an older Go ignores them.
-{{% /since %}}
+were added in Go 1.27.5, which release builds of Ghostunnel use; a binary
+built from source with an older Go ignores them.
 
 ### Post-Quantum Cryptography
 
@@ -79,8 +75,6 @@ post-quantum (ML-DSA) certificates. See
 [Post-Quantum Cryptography]({{< ref "post-quantum.md" >}}).
 
 ### ALPN
-
-*Available since v1.11.3.*
 
 The `--alpn` flag sets the protocols to negotiate via [ALPN][rfc7301],
 comma-separated (e.g. `h2,http/1.1`). The list is given in order of
@@ -178,8 +172,6 @@ permissions, which are kernel-enforced via VFS and survive OS upgrades.
 
 ## Landlock Sandboxing
 
-*Available since v1.8.0. Enabled by default since v1.9.0.*
-
 On Linux, Ghostunnel uses [Landlock][landlock] to restrict its own process
 privileges after startup. Landlock is a kernel-level access control mechanism
 that limits which files and network ports a process can access.
@@ -205,8 +197,6 @@ network rules, it logs a note and applies the filesystem rules only; on a
 kernel without Landlock at all, it continues without sandboxing.
 
 ### Disabling Landlock
-
-*Available since v1.9.0.*
 
 Landlock can be disabled with `--disable-landlock` if it causes issues with
 your deployment. This is not recommended. Landlock is also automatically

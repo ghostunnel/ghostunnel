@@ -70,8 +70,6 @@ more on pprof, see the [`runtime/pprof`][pprof] and
 
 ## Shutdown Endpoint
 
-*Available since v1.8.1.*
-
 If `--enable-shutdown` is set, a `/_shutdown` endpoint is available on the
 status port. Sending an HTTP POST request to this endpoint will trigger a
 graceful shutdown of the Ghostunnel process. Any other HTTP method returns 405
@@ -92,17 +90,14 @@ connection to `--target`; Ghostunnel expects a 200 response.
 The `/_status` JSON response includes:
 
 * `backend_ok`: boolean indicating if the backend check passed
-* `backend_status`: `ok` or `critical`{{% since "v1.12.1" %}} (`unknown` while
-  shutting down){{% /since %}}
+* `backend_status`: `ok` or `critical` (`unknown` while shutting down)
 * `backend_error`: the error message if the check failed
 
 If the backend check fails, the `/_status` endpoint returns HTTP 503.
-{{% since "v1.12.1" %}}
 It also returns HTTP 503, with message `stopping`, for as long as connections
 drain during a [graceful shutdown]({{< ref "graceful-shutdown.md" >}}). The
 backend is not checked then: `backend_ok` is `false` and `backend_status` is
 `unknown`.
-{{% /since %}}
 
 ## Metric Names
 
@@ -111,24 +106,22 @@ Ghostunnel exports the following base metrics:
 | Metric | Type | Description |
 |--------|------|-------------|
 | `conn.open` | Gauge | Number of currently open connections |
-| `conn.timeout` | Counter | Connections closed by a timeout during data transfer{{% since "v1.12.0" %}} (`--idle-timeout`, `--close-timeout`, or `--max-conn-lifetime`; see [Timeouts]({{< ref "timeouts.md" >}})){{% /since %}} |
+| `conn.timeout` | Counter | Connections closed by a timeout during data transfer (`--idle-timeout`, `--close-timeout`, or `--max-conn-lifetime`; see [Timeouts]({{< ref "timeouts.md" >}})) |
 | `accept.total` | Counter | Total connection attempts accepted |
 | `accept.success` | Counter | Connections successfully established |
 | `accept.error` | Counter | Failed connection attempts |
 | `accept.timeout` | Counter | TLS handshake timeouts (server mode only) |
 | `conn.handshake` | Timer | TLS handshake duration (server mode only) |
 | `conn.lifetime` | Timer | Total connection lifetime |
-{{% since "v1.12.0" %}}| `conn.error` | Counter | I/O errors during data transfer (counted per direction, so one connection can add up to two) |{{% /since %}}
+| `conn.error` | Counter | I/O errors during data transfer (counted per direction, so one connection can add up to two) |
 
 All durations are in nanoseconds.
 
-{{% since "v1.12.0" %}}
 `conn.handshake` covers resumed handshakes as well as full ones. A resumed
 handshake is considerably cheaper, since it skips certificate verification and
 access control. A reload invalidates outstanding sessions (see
 [Session Resumption]({{< ref "reloading.md#session-resumption" >}})), so it
 shows up as a burst of slower handshakes.
-{{% /since %}}
 
 Ghostunnel also exports Go runtime metrics under `runtime.*`: gauges for
 memory usage, goroutines, and garbage collection (refreshed every
@@ -157,7 +150,7 @@ sub-metrics:
 | `ghostunnel.conn.handshake.99-percentile` | 99th percentile |
 
 Ghostunnel v1.11.x and earlier also emit `min` and `max` for each
-timer.{{% since "v1.12.0" %}} See [Migrating from v1.11.x](#migrating-from-v111x).{{% /since %}}
+timer. See [Migrating from v1.11.x](#migrating-from-v111x).
 
 Each metric is returned as a JSON object with `timestamp`, `metric`, `value`,
 and `hostname` fields.
@@ -170,7 +163,6 @@ with underscores to comply with Prometheus naming conventions. The standard
 [`client_golang`](https://github.com/prometheus/client_golang) are also
 exported.
 
-{{% since "v1.12.0" %}}
 > **Changed in v1.12.0.** Metric types and timer series changed; see
 > [Migrating from v1.11.x](#migrating-from-v111x).
 
@@ -195,7 +187,6 @@ e.g. `histogram_quantile(0.99, rate(ghostunnel_conn_handshake_bucket[5m]))` for
 a windowed p99. Each timer is also available as a
 [native histogram](https://prometheus.io/docs/specs/native_histograms/) to
 scrapers that request one.
-{{% /since %}}
 
 ### Ghostunnel v1.11.x and earlier
 
@@ -247,12 +238,11 @@ Metrics are always available via the status port endpoints (`/_metrics/json`,
 
 * `--metrics-graphite=ADDR`: push to a Graphite instance via raw TCP ([plaintext protocol](https://graphite.readthedocs.io/en/latest/feeding-carbon.html#the-plaintext-protocol)). Names
   are dot-separated as in JSON, with a suffix such as `.count`, `.value`, or
-  `.99-percentile`.{{% since "v1.12.0" %}} Metrics are pushed at the interval
-  set by `--metrics-interval` (default: 30s).{{% /since %}}
+  `.99-percentile`. Metrics are pushed at the interval
+  set by `--metrics-interval` (default: 30s).
 * `--metrics-url=URL`: push via HTTP POST (JSON format) at the interval set by
   `--metrics-interval` (default: 30s).
 
-{{% since "v1.12.0" %}}
 ## Migrating from v1.11.x
 
 Ghostunnel v1.12.0 uses a new metrics backend. Metric names are unchanged,
@@ -301,7 +291,6 @@ interpolated from the histogram's buckets (the same method as PromQL's
 estimate above the highest bucket boundary is reported at that boundary. For
 accurate, aggregatable percentiles, scrape the Prometheus endpoint and use
 `histogram_quantile`.
-{{% /since %}}
 
 ## Exposing Status Port with HTTP Instead of HTTPS
 

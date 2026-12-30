@@ -29,11 +29,9 @@ useful for debugging inside the container, and they support PKCS#11. The
 tags without a suffix, `ghostunnel/ghostunnel:latest` and
 `ghostunnel/ghostunnel:v1.x.x`, point to the Alpine image.
 
-{{% since "v1.11.4" %}}
 Each published image carries an SBOM attestation. The
-[Software Bill of Materials](../../security/sbom/) page explains how to
+[Software Bill of Materials]({{< ref "sbom.md" >}}) page explains how to
 retrieve it.
-{{% /since %}}
 
 ## Running in Docker
 

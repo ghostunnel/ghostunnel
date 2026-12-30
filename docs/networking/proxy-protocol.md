@@ -29,7 +29,7 @@ ghostunnel server \
 ```
 
 To also include TLS metadata and/or client certificate details, use the
-`--proxy-protocol-mode` flag (*available since v1.10.0*):
+`--proxy-protocol-mode` flag:
 
 | Mode | What is sent |
 |------|-------------|
@@ -102,7 +102,7 @@ set, even if a client certificate was presented. The verify result is `0` when
 the client presented a certificate, since Ghostunnel only forwards connections
 whose certificates passed verification, and `1` when no client certificate was
 presented (e.g. with `--disable-authentication`), in both `tls` and `tls-full`
-modes. Releases before v1.12.1 always send `0`.
+modes.
 
 **Nested sub-TLVs (always present in `tls` and `tls-full` modes):**
 
