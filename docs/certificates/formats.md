@@ -12,15 +12,15 @@ bytes, so you don't need to specify it explicitly.
 
 | Format | Extensions | Flag | Notes |
 |--------|-----------|------|-------|
-| PEM (separate files) | `.pem`, `.crt` + `.pem` | `--cert` + `--key` | Most common; leaf cert must be first in chain |
+| PEM (separate files) | `.pem` or `.crt` | `--cert` + `--key` | Most common; leaf cert must be first in chain |
 | PEM (combined) | `.pem` | `--keystore` | Single file with cert chain and private key |
 | PKCS#12 | `.p12`, `.pfx` | `--keystore` | Binary bundle; optional `--storepass` for password |
-| JCEKS | `.jceks` | `--keystore` | Java keystore (JCEKS; convert JKS to PKCS#12); requires `--storepass` |
+| JCEKS | `.jceks` | `--keystore` | Java keystore; requires `--storepass`. Convert JKS keystores to PKCS#12 first |
 
 These options are mutually exclusive with each other and with `--use-workload-api`,
-`--keychain-identity`/`--keychain-issuer`, and `--auto-acme-cert`. `--cert`/`--key`
-also cannot be combined with the PKCS#11 flags, which take the
-certificate from `--cert` alone.
+`--keychain-identity`/`--keychain-issuer`, and `--auto-acme-cert`. The PKCS#11
+flags take the certificate chain from `--cert` and the private key from the
+module, so they cannot be combined with `--key` or `--keystore`.
 
 ## PEM Files (Separate Cert and Key)
 
@@ -57,14 +57,13 @@ itself is not included — the client must already have it.
 ```
 
 The key file must contain a single PEM-encoded private key (RSA, ECDSA,
-Ed25519{{% since "v1.12.0" %}} or ML-DSA{{% /since %}}).
+Ed25519 or ML-DSA).
 
-{{% since "v1.12.0" %}}
 ### ML-DSA Keys
 
-[ML-DSA (FIPS 204)](https://csrc.nist.gov/pubs/fips/204/final) keys and certificates work in every file format:
-`--cert`/`--key`, combined PEM, PKCS#12 and JCEKS, in builds with Go 1.27 or
-later. ML-DSA needs TLS 1.3.
+In builds with Go 1.27 or later, [ML-DSA (FIPS 204)](https://csrc.nist.gov/pubs/fips/204/final) keys and
+certificates work in every file format: `--cert`/`--key`, combined PEM,
+PKCS#12 and JCEKS. ML-DSA requires TLS 1.3.
 
 An ML-DSA private key has three PKCS#8 encodings
 ([RFC 9881, Section 6](https://www.rfc-editor.org/rfc/rfc9881.html#section-6)):
@@ -72,30 +71,20 @@ An ML-DSA private key has three PKCS#8 encodings
 | Encoding | Written by | PEM, JCEKS | PKCS#12 |
 |----------|------------|------------|---------|
 | seed-only | Go, OpenSSL with `ml-dsa.output_formats=seed-only` | Yes | Yes |
-| seed and expanded key (`seed-priv`) | OpenSSL 3.5 (default) | {{% since "v1.12.1" %}}Yes since v1.12.1; before,{{% /since %}} No | Yes; the seed is used |
+| seed and expanded key (`seed-priv`) | OpenSSL 3.5 (default) | Yes | Yes; the seed is used |
 | expanded key only (`priv-only`) | OpenSSL without a retained seed | No | No |
 
-A key from `openssl genpkey -algorithm ML-DSA-65` therefore works in a PKCS#12
-keystore as is. To use it as a PEM file,{{% since "v1.12.1" %}}&#32;in releases before v1.12.1,{{% /since %}} write it in the seed-only encoding:
-
-```bash
-openssl pkey -provparam ml-dsa.output_formats=seed-only \
-    -in server-key.pem -out server-key-seed.pem
-```
+A key from `openssl genpkey -algorithm ML-DSA-65` therefore works as is in
+every format. Java's `keytool` (JDK 27) writes the seed-only encoding by
+default and `seed-priv` with `-J-Djdk.mldsa.pkcs8.encoding=both`; both work.
+A key that holds only the expanded key, as `keytool` writes in JDK 24 to 26
+or with `jdk.mldsa.pkcs8.encoding=expandedkey`, is rejected; create the key
+again. Ready-made ML-DSA test files in all formats are in the repository
+under
+[`tests/testdata/mldsa/`](https://github.com/ghostunnel/ghostunnel/tree/master/tests/testdata/mldsa).
 
 See [Post-Quantum Cryptography]({{< ref "post-quantum.md" >}}) for the
 settings that require post-quantum algorithms.
-{{% /since %}}
-
-{{% since "v1.12.1" %}}
-Since v1.12.1, the seed-and-expanded-key encoding is accepted in PEM files and
-JCEKS keystores as well, so a key from `openssl genpkey` works as is in every
-format. Java's keytool (JDK 27) writes the seed-only encoding by default and
-`seed-priv` with `-J-Djdk.mldsa.pkcs8.encoding=both`; both work. A key that
-holds only the expanded key, as keytool writes in JDK 24 to 26 or with
-`jdk.mldsa.pkcs8.encoding=expandedkey`, is rejected; create the key again.
-Ready-made ML-DSA test files in all formats are in `tests/testdata/mldsa/`.
-{{% /since %}}
 
 ## PEM Keystore (Combined File)
 
@@ -148,12 +137,10 @@ openssl pkcs12 -export \
 
 See the [openssl-pkcs12][openssl-pkcs12] man page for all options.
 
-{{% since "v1.12.0" %}}
 PKCS#12 keystores may hold ML-DSA keys, in the seed-only encoding or in
 OpenSSL's default `seed-priv` encoding (see [ML-DSA Keys](#ml-dsa-keys)). The
 `openssl pkcs12 -export` command above works for ML-DSA keys with OpenSSL 3.5
 or later.
-{{% /since %}}
 
 [openssl-pkcs12]: https://docs.openssl.org/master/man1/openssl-pkcs12/
 
@@ -171,7 +158,7 @@ ghostunnel server \
     --allow-cn client
 ```
 
-If you have a JKS keystore, support is limited. You can convert it to PKCS#12  like this:
+JKS keystores have only limited support; convert them to PKCS#12 instead:
 
 ```bash
 keytool -importkeystore \
@@ -194,8 +181,8 @@ cat root-ca.pem intermediate-ca.pem > cacert.pem
 
 Ghostunnel detects the format of `--keystore` first from the file extension
 (`.pem`, `.crt`, `.p12`, `.pfx`, `.jceks`, `.jks`, and similar), and falls back
-to inspecting the first few bytes when the extension is unrecognized. This
-supports PEM, JCEKS and PKCS#12 formats. Files passed to `--cert`/`--key` skip
+to inspecting the first few bytes when the extension is unrecognized.
+Auto-detection covers PEM, JCEKS and PKCS#12. Files passed to `--cert`/`--key` skip
 auto-detection and are always parsed as PEM.
 
 ## Common Operations

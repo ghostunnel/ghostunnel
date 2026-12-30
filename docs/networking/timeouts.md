@@ -2,7 +2,6 @@
 title: Timeouts & Connection Lifecycle
 description: How Ghostunnel bounds connection establishment, idle connections, and half-closed connections, and the flags that control each timeout.
 weight: 25
-since: v1.12.0
 aliases:
   - /docs/timeouts/
 ---
@@ -48,15 +47,15 @@ timeout expires instead of holding the connection open.
 
 ## Idle Connections (`--idle-timeout`)
 
-While both directions are open, `--idle-timeout` closes a connection that has
-had no data move in either direction for that long. Traffic in either
+While both directions are open, `--idle-timeout` closes a connection once no
+data has moved in either direction for that long. Traffic in either
 direction keeps the whole connection alive, so a long download where the
 client sends nothing is not affected.
 
 The default is `0` (disabled): an open connection with no traffic stays up
-until `--max-conn-lifetime`, if set. Enable it to reclaim connections from
-clients that disappeared without closing them, such as crashed hosts or
-dropped NAT mappings.
+indefinitely, or until `--max-conn-lifetime` if that is set. Enable it to
+reclaim connections from clients that disappeared without closing them, such
+as crashed hosts or dropped NAT mappings.
 
 ## Half-Closed Connections (`--close-timeout`)
 
@@ -71,7 +70,7 @@ in the other direction keeps flowing.
 `--close-timeout` closes the connection once no data has been transferred for
 that long. Any data resets the timer, so a slow but active response is not cut
 off. Without this timeout, a peer that never finishes its side could hold the
-connection, and a `--max-concurrent-conns` slot, open forever. Setting
+connection (and its `--max-concurrent-conns` slot) open forever. Setting
 `--close-timeout` to zero closes the connection as soon as one side
 half-closes.
 
@@ -80,8 +79,9 @@ the half-close, regardless of activity.
 
 ## Maximum Connection Lifetime (`--max-conn-lifetime`)
 
-`--max-conn-lifetime` closes a connection once it reaches the given age after
-the handshake, however active it is. It applies alongside the other timeouts;
+`--max-conn-lifetime` closes a connection once it reaches the given age,
+counted from the end of connection setup, no matter how active it is. It
+applies alongside the other timeouts;
 whichever fires first closes the connection. The default is `0` (no limit).
 
 Use it to force periodic reconnection, for example so that long-lived

@@ -30,29 +30,28 @@ ghostunnel server \
 
 Ghostunnel defaults to using [Let's Encrypt][letsencrypt] as the ACME CA. You
 can specify a different ACME CA URL using `--auto-acme-ca`. To test against a
-non-production CA (e.g. Let's Encrypt's staging environment), use
-`--auto-acme-testca=URL` with the staging CA's directory URL (e.g.
-`--auto-acme-testca=https://acme-staging-v02.api.letsencrypt.org/directory`).
-When set, the `--auto-acme-ca` flag is ignored.
+non-production CA, pass its directory URL to `--auto-acme-testca` (e.g.
+`--auto-acme-testca=https://acme-staging-v02.api.letsencrypt.org/directory`
+for Let's Encrypt's staging environment). When set, `--auto-acme-ca` is
+ignored.
 
 ## Requirements
 
 ACME is only supported in server mode. Ghostunnel must either be listening on
-a public interface on tcp/443, or have tcp/443 forwarded to it (e.g. via a
+a public interface on port 443, or have port 443 forwarded to it (e.g. via a
 systemd socket or iptables). Public DNS records must exist for the FQDN that
 resolve to the public listening interface IP.
 
 Ghostunnel uses the [TLS-ALPN-01][tls-alpn-01] challenge type (HTTP-01 is
-disabled), so port 443 must be reachable.
+disabled), which is why port 443 is required.
 
 ## Post-Quantum Certificates
 
 Post-quantum (ML-DSA) certificates are not available through ACME.
-Ghostunnel's ACME certificates use classical ECDSA keys{{% since "v1.12.0" %}}
-(P-384 since v1.12.0){{% /since %}}: the ACME library only generates classical
-keys, and neither it nor Go's TLS stack supports the Merkle Tree Certificates
-that [Let's Encrypt plans to issue][le-pq-certs] for post-quantum
-authentication.
+Ghostunnel's ACME certificates use classical ECDSA P-384 keys: the ACME
+library only generates classical keys, and neither it nor Go's TLS stack
+supports the Merkle Tree Certificates that
+[Let's Encrypt plans to issue][le-pq-certs] for post-quantum authentication.
 The key exchange is still post-quantum when the client supports it. See
 [Post-Quantum Cryptography]({{< ref "post-quantum.md" >}}).
 
@@ -72,30 +71,28 @@ intervention or `--timed-reload` is needed for ACME certificates.
 If a valid certificate already exists locally, Ghostunnel loads it from cache
 on startup without contacting the CA.
 
-{{% since "v1.12.0" %}}
-Since v1.12.0, certificate keys are ECDSA P-384, as Let's Encrypt
+Certificate keys are ECDSA P-384, as Let's Encrypt
 [recommends](https://letsencrypt.org/2026/12/03/crypto-algorithms) for ACME
 clients. v1.11.x and earlier used P-256. A new key is generated at each
 renewal, so an existing P-256 certificate is replaced by a P-384 one the next
 time it renews. The key of the ACME account itself stays P-256; it only signs
 requests to the CA and is not used in TLS handshakes.
-{{% /since %}}
 
 ## Renewal Under mTLS
 
 Renewal works even when client certificate authentication is enabled with
 flags like `--allow-cn`, `--allow-ou`, or `--allow-dns`. To check that
 you control the domain, the ACME CA opens a TLS connection to port 443 that
-advertises the `acme-tls/1` ALPN protocol and presents no client cert.
-Ghostunnel lets that one handshake complete without requiring a client cert.
-Every other connection still needs a valid client cert as configured.
+advertises the `acme-tls/1` ALPN protocol and presents no client certificate.
+Ghostunnel lets that one handshake complete without requiring one. Every
+other connection still needs a valid client certificate as configured.
 
 Several rules keep this exemption from turning into a way around mTLS:
 
 - The ClientHello must offer exactly `["acme-tls/1"]` as its ALPN list. A
   client that offers `acme-tls/1` alongside another protocol such as `h2`
-  is treated as a normal client and must present a valid client cert.
-- The ClientHello must include a (non-empty) SNI server name, since the
+  is treated as a normal client and must present a valid client certificate.
+- The ClientHello must include a non-empty SNI server name, since the
   TLS-ALPN-01 challenge certificate is selected by SNI. A client offering
   `acme-tls/1` without SNI is treated as a normal client.
 - The relaxed handshake pins ALPN to `acme-tls/1` and cannot fall back to a
@@ -107,7 +104,7 @@ Several rules keep this exemption from turning into a way around mTLS:
   backend. The validator only reads the challenge certificate from the
   handshake and never sends application data.
 
-There are no flags to configure this. It is always on when ACME is enabled.
+This behavior has no flags; it is always on when ACME is enabled.
 
 ## Revoking or Force-Renewing
 

@@ -2,7 +2,6 @@
 title: Outbound Proxies
 description: Reach the target through an HTTP CONNECT, HTTPS CONNECT, or SOCKS5 proxy in client mode, including client certificate authentication to the proxy.
 weight: 20
-since: v1.12.0
 ---
 
 In client mode, Ghostunnel normally opens a direct TCP connection to
@@ -14,11 +13,11 @@ or modify the tunneled traffic.
 
 ## Supported Proxy Types
 
-| Scheme | Connection to proxy | Notes |
-|--------|---------------------|-------|
-| `http://host:port` | Plaintext | HTTP [`CONNECT`](https://www.rfc-editor.org/rfc/rfc9110.html#CONNECT) tunnel. Port defaults to `80`. |
-| `https://host:port` | TLS | HTTP `CONNECT` tunnel over TLS. Port defaults to `443`. Supports client certificate authentication to the proxy (see below). |
-| `socks5://host:port` | Plaintext | [SOCKS5](https://www.rfc-editor.org/rfc/rfc1928.html) tunnel. Port defaults to `1080`. `socks5h://` is accepted as an alias; with either scheme, the proxy resolves the target hostname. |
+| Scheme | Connection to proxy | Tunnel |
+|--------|---------------------|--------|
+| `http://host:port` | Plaintext | HTTP [`CONNECT`](https://www.rfc-editor.org/rfc/rfc9110.html#CONNECT); default port `80` |
+| `https://host:port` | TLS | HTTP `CONNECT`; default port `443`; supports client certificates (see below) |
+| `socks5://host:port` | Plaintext | [SOCKS5](https://www.rfc-editor.org/rfc/rfc1928.html); default port `1080`; `socks5h://` is accepted as an alias |
 
 ```bash
 ghostunnel client \
@@ -29,8 +28,9 @@ ghostunnel client \
     --proxy http://proxy.example.com:3128
 ```
 
-Since the target only needs to be resolvable by the proxy, Ghostunnel skips
-resolving `--target` on startup whenever `--proxy` is set, as if
+The proxy resolves the target hostname with every scheme (including
+`socks5://`). Since the target only needs to be resolvable by the proxy,
+Ghostunnel skips resolving `--target` on startup whenever `--proxy` is set, as if
 `--skip-resolve` were given. Hostname verification of the target still uses
 the hostname from `--target` (or `--override-server-name`).
 
@@ -38,8 +38,8 @@ Credentials embedded in the proxy URL (`http://user:pass@proxy`) are sent
 to HTTP CONNECT proxies as basic authentication (`Proxy-Authorization`) and
 to SOCKS5 proxies as username/password authentication. With `http://` and
 `socks5://` proxies they cross the network in plaintext; an `https://` proxy
-protects them, or can replace them with a client certificate as described
-below.
+protects them in transit, or lets you replace them with a client certificate
+as described below.
 
 ## HTTPS Proxies
 
@@ -74,7 +74,7 @@ their own credential. It is independent of the `--keystore` or
 | `--proxy-keystore PATH` | Keystore with the proxy client certificate and key (combined PEM, PKCS#12, or JCEKS). |
 | `--proxy-cert PATH` / `--proxy-key PATH` | Proxy client certificate chain and private key as separate PEM files. |
 | `--proxy-storepass PASS` | Password for `--proxy-keystore` (required for JCEKS, optional for PKCS#12). |
-| `--proxy-cacert PATH` | CA bundle for verifying the proxy. Defaults to `--cacert`. |
+| `--proxy-cacert PATH` | CA bundle for verifying the proxy. Defaults to `--cacert`, then the system trust store. |
 
 `--proxy-keystore` and `--proxy-cert`/`--proxy-key` are mutually exclusive,
 and `--proxy-storepass` can only be used with `--proxy-keystore`. All of these
@@ -99,7 +99,7 @@ ghostunnel client \
 Like the other credential flags, these can also be set through environment
 variables (`PROXY_KEYSTORE_PATH`, `PROXY_CERT_PATH`, `PROXY_KEY_PATH`,
 `PROXY_KEYSTORE_PASS`, `PROXY_CACERT_PATH`). See
-[Flags]({{< ref "flags.md" >}}).
+[Command-Line Flags]({{< ref "flags.md" >}}).
 
 ### Reloading
 
@@ -115,8 +115,8 @@ certificate. See [Certificate Reloading]({{< ref "reloading.md" >}}).
 a separate limit for each step. The TCP connection to the proxy, the TLS
 handshake with an `https://` proxy, the `CONNECT` or SOCKS5 exchange with the
 proxy, and the TLS handshake with the target through the tunnel must all
-complete within it. A proxy that accepts the connection but never answers
-makes the connection fail once the timeout expires. Once the tunnel is
+complete within it. If the proxy accepts the connection but never answers,
+the connection fails when the timeout expires. Once the tunnel is
 established, `--idle-timeout`, `--close-timeout`, and `--max-conn-lifetime`
 apply just as they do to a direct connection. See
 [Timeouts & Connection Lifecycle]({{< ref "timeouts.md" >}}).

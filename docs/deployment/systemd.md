@@ -36,8 +36,6 @@ WantedBy=multi-user.target
 
 ## Notify and Watchdog
 
-*Available since v1.8.0.*
-
 Ghostunnel supports systemd's [notify][sd-notify] and watchdog functionality.
 This allows systemd to know when Ghostunnel is ready and to automatically
 restart it if it becomes unresponsive.
@@ -45,9 +43,9 @@ restart it if it becomes unresponsive.
 When running as a [`Type=notify-reload`][systemd-service] service:
 
 * **Notify**: Ghostunnel signals readiness to systemd after it has successfully
-  loaded certificates and started listening. Systemd will not consider the
-  service "started" until this signal is received.
-* **Watchdog**: Ghostunnel periodically sends a heartbeat to systemd at half the
+  loaded certificates and started listening. systemd does not consider the
+  service started until it receives this signal.
+* **Watchdog**: Ghostunnel sends a heartbeat to systemd at half the
   interval specified by [`WatchdogSec`](https://www.freedesktop.org/software/systemd/man/latest/systemd.service.html#WatchdogSec=). If systemd does not receive a heartbeat
   within the configured interval, it considers the process hung and takes the
   action specified by `Restart` (typically restarting the service).
@@ -88,20 +86,21 @@ WantedBy=multi-user.target
 * The `WatchdogSec` value should be set based on your tolerance for downtime.
   A value of `5` (5 seconds) is a reasonable default. Very low values (e.g. `1`)
   may cause spurious restarts under heavy load.
-* Watchdog and notify functionality is only available on Linux. On other
-  platforms, manage restarts via your service manager's native mechanisms.
+* Watchdog and notify functionality is Linux-only; see
+  [Launchd]({{< ref "launchd.md" >}}) and
+  [Windows Service]({{< ref "windows-service.md" >}}) for the other platforms.
 
 ## Socket Activation
 
 Ghostunnel supports systemd [socket activation][systemd-socket] for on-demand
-startup. Socket activation is supported for the `--listen` and `--status`
-flags by passing an address of the form `systemd:<name>`, where `<name>`
-matches the `FileDescriptorName` in the socket unit (see
+startup. Pass an address of the form `systemd:<name>` to `--listen` or
+`--status`, where `<name>` matches the `FileDescriptorName` in the socket unit
+(see
 [sd_listen_fds(3)](https://www.freedesktop.org/software/systemd/man/latest/sd_listen_fds.html)).
 
 ### Socket Unit
 
-A `ghostunnel.socket` unit for listening on `*:8443`:
+A `ghostunnel.socket` unit for listening on `0.0.0.0:8443`:
 
 ```ini {file="ghostunnel.socket"}
 [Unit]
@@ -140,8 +139,8 @@ WantedBy=multi-user.target
 ```
 
 The `FileDescriptorName` in `ghostunnel.socket` must match the name passed to
-`--listen`. If multiple sockets are needed (e.g. for a status port), use the
-name to distinguish them.
+`--listen`. If you need several sockets (e.g. one for the status port), give
+each its own `FileDescriptorName`.
 
 ### UNIX Socket Variant
 

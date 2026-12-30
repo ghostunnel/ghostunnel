@@ -5,5 +5,5 @@ weight: 30
 ---
 
 Ghostunnel enforces mutual TLS by default. This section covers the TLS settings
-(protocol versions, cipher suites, sandboxing) and shows how to configure
-access control rules to determine which peers are permitted.
+(protocol versions, cipher suites, post-quantum algorithms), Landlock
+sandboxing, and the access control rules that decide which peers may connect.

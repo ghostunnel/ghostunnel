@@ -50,7 +50,7 @@ confirmation prompt. Omit it if you prefer per-application access control.
 You can also **double-click the `.p12` file** in Finder or use the
 [Keychain Access][apple-keychain-access] app to import through the GUI.
 
-**Verify** the import succeeded:
+**Verify** the import:
 
 ```bash
 security find-identity -v
@@ -79,7 +79,7 @@ ghostunnel server \
     --listen localhost:8443 \
     --target localhost:8080 \
     --cacert cacert.pem \
-    --allow-ou client
+    --allow-cn client
 ```
 
 This flag is only available on macOS.
@@ -102,8 +102,8 @@ certutil -f -user -p "<password>" -importpfx MY server.p12
 ```
 
 This imports the certificate and private key into the current user's "MY"
-(Personal) store. The `-user` flag targets the current user context. To import
-into the Local Machine store instead, omit `-user` (and run as administrator).
+(Personal) store (`-user`). To import into the Local Machine store instead,
+omit `-user` and run as administrator.
 
 **Using PowerShell**:
 
@@ -119,13 +119,13 @@ Import-PfxCertificate -FilePath server.p12 `
 Get-ChildItem Cert:\CurrentUser\My | Format-Table Subject, Thumbprint, NotAfter
 ```
 
-**Which stores does Ghostunnel search?** When `--keychain-identity` is used
-on Windows, Ghostunnel searches the "MY" (Personal) certificate store at
-three locations, in this order:
+**Which stores does Ghostunnel search?** When `--keychain-identity` or
+`--keychain-issuer` is used on Windows, Ghostunnel searches the "MY"
+(Personal) certificate store at three locations, in this order:
 
-1. **CURRENT_USER**, the current user's certificates
-2. **CURRENT_SERVICE**, the current service account's certificates (if accessible, *since v1.8.1*)
-3. **LOCAL_MACHINE**, machine-wide certificates (if accessible; may require elevation, *since v1.8.1*)
+1. **CURRENT_USER**: the current user's certificates
+2. **CURRENT_SERVICE**: the current service account's certificates
+3. **LOCAL_MACHINE**: machine-wide certificates (may require elevation)
 
 The CURRENT_USER store must be accessible — failure to open it is an error.
 The CURRENT_SERVICE and LOCAL_MACHINE stores are skipped if they fail to
@@ -152,25 +152,22 @@ When both flags are specified, Ghostunnel selects certificates where both
 attributes match (logical AND). If multiple certificates match, the one with
 the latest expiration date (NotAfter) is used.
 
-The selected identity must have an RSA or ECDSA key{{% since "v1.12.1" %}}, or,
-on Windows since v1.12.1, an ML-DSA key{{% /since %}}. Signing with a keychain
-key goes through the platform's own cryptographic APIs, so these are the key
-types the macOS and Windows signers support. Use PEM or PKCS#12 files for
-other identities.
+The selected identity must have an RSA or ECDSA key, or, on Windows, an
+ML-DSA key. Signing with a keychain key goes through the platform's own
+cryptographic APIs, so these are the key types the macOS and Windows signers
+support. Use PEM or PKCS#12 files for other identities.
 
-{{% since "v1.12.1" %}}
 ### Post-Quantum (ML-DSA) Identities
 
 On Windows, an identity with an ML-DSA key can be used like any other. This
 needs a Windows version whose certificate store and CNG support ML-DSA:
 Windows 11 24H2 or Windows Server 2025 with the November 2025 update, or
 later. The private key has to be held by a CNG key storage provider; the
-legacy CryptoAPI providers have no ML-DSA. On an older Windows version the
-identity cannot be imported, or signing fails and every handshake with it.
+legacy CryptoAPI providers have no ML-DSA. On an older Windows version, either
+the identity cannot be imported or signing fails, and with it every handshake.
 
-On macOS, ML-DSA identities are not supported: the Keychain's signing API has
-no ML-DSA. Use PEM or PKCS#12 files for ML-DSA identities there.
-{{% /since %}}
+On macOS, ML-DSA identities are not supported, as the Keychain's signing API
+has no ML-DSA.
 
 See [Post-Quantum Cryptography]({{< ref "post-quantum.md" >}}).
 
@@ -178,7 +175,7 @@ See [Post-Quantum Cryptography]({{< ref "post-quantum.md" >}}).
 
 ### macOS
 
-Load an identity from the login keychain by subject name:
+Load an identity by common name or serial number:
 
 ```bash
 ghostunnel client \
@@ -188,7 +185,7 @@ ghostunnel client \
     --cacert cacert.pem
 ```
 
-Or filter by issuer name:
+Or by issuer common name:
 
 ```bash
 ghostunnel client \
@@ -215,11 +212,12 @@ ghostunnel client `
 
 ## Certificate Reloading
 
-Keychain certificates support reloading via `SIGHUP`/`SIGUSR1` (Unix only) or
-`--timed-reload` (all platforms). On reload, Ghostunnel re-queries the keychain for a
-certificate matching the same identity/issuer criteria. If the certificate
-has been updated in the keychain (e.g. renewed), the new certificate will
-be used for subsequent connections.
+Keychain certificates support reloading via `SIGHUP`/`SIGUSR1` (macOS) or
+`--timed-reload` (macOS and Windows). On reload, Ghostunnel re-queries the
+keychain for a certificate matching the same identity/issuer criteria. If the
+certificate has been updated in the keychain (e.g. renewed), the new
+certificate will be used for subsequent connections. See
+[Certificate Reloading]({{< ref "reloading.md" >}}).
 
 ## Removing Certificates
 

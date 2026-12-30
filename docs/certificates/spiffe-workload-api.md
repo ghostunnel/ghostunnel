@@ -15,13 +15,11 @@ X.509 roots. Peers are expected to present SPIFFE
 [X509-SVIDs](https://github.com/spiffe/spiffe/blob/main/standards/X509-SVID.md),
 which are verified using SPIFFE authentication.
 
-To enable workload API support, set the `SPIFFE_ENDPOINT_SOCKET` environment
-variable or pass the `--use-workload-api-addr` flag. Either of these implicitly
-enables `--use-workload-api`, so the explicit flag is not required when the
-address is provided. You can also pass `--use-workload-api` on its own if the
-environment variable is already set.
+To enable Workload API support, pass the `--use-workload-api-addr` flag or
+set the `SPIFFE_ENDPOINT_SOCKET` environment variable. Either one implies
+`--use-workload-api`, so that flag is not needed on its own.
 
-On UNIX systems (Linux, macOS):
+On Unix systems (Linux, macOS):
 
 ```bash
 ghostunnel server \
@@ -41,30 +39,26 @@ ghostunnel server `
     --allow-uri spiffe://domain.test/frontend
 ```
 
-{{% since "v1.12.0" %}}
-X.509-SVIDs with post-quantum (ML-DSA) keys are supported, both as
+X509-SVIDs with post-quantum (ML-DSA) keys are supported, both as
 Ghostunnel's own identity and for peers. The SPIFFE server that issues them,
 such as SPIRE, must support ML-DSA too. `GODEBUG=tlsauth=pq` (Go 1.27.5 or
 later) requires an ML-DSA key in Ghostunnel's own SVID and in the peer's.
 It does not check the rest of the peer's chain or the trust bundle, because
 the SPIFFE library verifies those, not Go's TLS stack. See
 [Post-Quantum Cryptography]({{< ref "post-quantum.md" >}}).
-{{% /since %}}
 
 ## Authorization
 
-The identity of the peer, i.e. the
+The peer's identity, its
 [SPIFFE ID](https://github.com/spiffe/spiffe/blob/main/standards/SPIFFE-ID.md),
-is embedded as a URI SAN on the X509-SVID. Accordingly, the existing `--verify-uri` and `--allow-uri`
-flags can be used to authorize the peer.
+is embedded as a URI SAN in the X509-SVID, so the `--allow-uri` (server) and
+`--verify-uri` (client) flags can be used to authorize the peer.
 
 Note that in client mode, SPIFFE authentication replaces the standard
 hostname verification that applies with other certificate sources: the
 server is verified as presenting a valid X509-SVID chaining to the trust
 bundle, not as matching the target hostname. Use `--verify-uri` to pin the
 expected SPIFFE ID.
-
-The following examples show how to authorize peers in server and client mode:
 
 As a server:
 
@@ -89,10 +83,10 @@ ghostunnel client \
 ## Startup Timeout
 
 At startup, Ghostunnel waits up to `--use-workload-api-timeout` (default `10m`) for the
-first certificate to arrive from the Workload API before treating it as a fatal error. This
-covers deployments where the SPIRE agent is slow to attest at boot (e.g. fresh nodes, or
-ghostunnel racing spire-agent under systemd or Kubernetes). Setting the flag to `0` restores
-the pre-v1.11.1 behavior of waiting indefinitely.
+first certificate to arrive from the Workload API before treating it as a
+fatal error. This covers deployments where the SPIRE agent is slow to attest
+at boot (e.g. fresh nodes, or Ghostunnel starting before `spire-agent` under
+systemd or Kubernetes). Setting the flag to `0` waits indefinitely.
 
 ## Trust Bundle Updates
 
@@ -102,13 +96,11 @@ bundle. When the SPIFFE provider (e.g. SPIRE) rotates certificates or
 updates the trust bundle, Ghostunnel picks up the changes without requiring
 a manual reload or restart.
 
-{{% since "v1.12.0" %}}
 Updates apply to new full handshakes. A client that resumes a TLS session is
 not re-checked against an updated trust bundle until the next reload. If
 removing a CA from the trust bundle must also cut off clients that resume
 sessions, set `--timed-reload`. See
 [Session Resumption]({{< ref "reloading.md#session-resumption" >}}).
-{{% /since %}}
 
 ## Demo
 

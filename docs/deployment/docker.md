@@ -6,40 +6,36 @@ aliases:
   - /docs/docker/
 ---
 
-Docker images are published to [Docker Hub][hub] on each release. Three
-variants are available:
-
-| Variant | Tag | Base |
-|---------|-----|------|
-| Alpine | `ghostunnel/ghostunnel:latest-alpine`, `ghostunnel/ghostunnel:v1.x.x-alpine` | Alpine Linux |
-| Debian | `ghostunnel/ghostunnel:latest-debian`, `ghostunnel/ghostunnel:v1.x.x-debian` | Debian Slim |
-| Distroless | `ghostunnel/ghostunnel:latest-distroless`, `ghostunnel/ghostunnel:v1.x.x-distroless` | Distroless (`gcr.io/distroless/base-nossl:nonroot`) |
-
-The `latest` tags always point to the most recent release. The bare
-`ghostunnel/ghostunnel:latest` and `ghostunnel/ghostunnel:v1.x.x` tags are
-aliases for the Alpine variant.
-
-{{% since "v1.11.4" %}}
-Every published image carries an SBOM attestation; see the
-[Software Bill of Materials](../../security/sbom/) page for how to inspect it.
-{{% /since %}}
-
-## Pulling an Image
+Ghostunnel images are published to [Docker Hub][hub] with each release. Use
+the Distroless image unless you need a shell or PKCS#11:
 
 ```bash
-# Distroless (smallest, no shell)
+# Latest release
 docker pull ghostunnel/ghostunnel:latest-distroless
 
-# Alpine (includes shell, good for debugging)
-docker pull ghostunnel/ghostunnel:latest-alpine
-
-# Debian (includes shell and package manager)
-docker pull ghostunnel/ghostunnel:latest-debian
+# Pinned to a release
+docker pull ghostunnel/ghostunnel:v1.x.x-distroless
 ```
+
+The Distroless image is built on `gcr.io/distroless/base-nossl:nonroot`. It
+holds the Ghostunnel binary and the libraries it needs, nothing else: there
+is no shell and no package manager, and the process runs as a non-root user.
+This keeps the image small and its attack surface minimal. It does not
+support PKCS#11, which needs a shared library loaded at runtime.
+
+Alpine and Debian images are published as well, with the `-alpine` and
+`-debian` suffixes in place of `-distroless`. They include a shell, which is
+useful for debugging inside the container, and they support PKCS#11. The
+tags without a suffix, `ghostunnel/ghostunnel:latest` and
+`ghostunnel/ghostunnel:v1.x.x`, point to the Alpine image.
+
+Each published image carries an SBOM attestation. The
+[Software Bill of Materials]({{< ref "sbom.md" >}}) page explains how to
+retrieve it.
 
 ## Running in Docker
 
-Mount your certificate files into the container and pass flags as normal:
+Mount the certificate files into the container and pass flags as usual:
 
 ```bash
 docker run --rm \
@@ -56,10 +52,10 @@ docker run --rm \
     --allow-cn client
 ```
 
-Note the use of `0.0.0.0` for `--listen` (to bind all interfaces inside the
-container) and `host.docker.internal` for `--target` (to reach services on
-the Docker host). `--unsafe-target` is required since `host.docker.internal`
-is not localhost.
+Listening on `0.0.0.0` binds all interfaces inside the container, so the
+published port reaches the tunnel. `host.docker.internal` resolves to the
+Docker host, which is how the tunnel reaches a backend running there. It is
+not a localhost address, so `--unsafe-target` is required.
 
 ## Building Images from Source
 

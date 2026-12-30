@@ -15,7 +15,7 @@ TLS, using a self-signed CA for testing.
 # Homebrew
 brew install ghostunnel
 
-# Or pull a Docker image (see Docker docs for all variants)
+# Or pull a Docker image
 docker pull ghostunnel/ghostunnel:latest-distroless
 ```
 
@@ -37,8 +37,8 @@ certificates. The steps below generate certificates for
 testing and development only.
 
 You need a CA, a server certificate, and a client certificate. The rest of
-this guide uses the paths from `test-keys/`, so adjust if you use a different
-method.
+this guide uses the paths from `test-keys/`, so adjust them if you generate
+certificates another way.
 
 **From the Ghostunnel repo** (requires Go):
 
@@ -46,14 +46,15 @@ method.
 go tool mage test:keys
 ```
 
-This creates a `test-keys/` directory with everything you need: CA cert,
-server cert+key, client cert+key, and PKCS#12 keystores.
+This creates a `test-keys/` directory with everything you need: the CA
+certificate, server and client certificates with their keys, and PKCS#12
+keystores.
 
 **Using [cfssl](https://github.com/cloudflare/cfssl)**: cfssl is a full-featured
 PKI toolkit that can generate CAs and sign certificates. See the
 [cfssl documentation](https://github.com/cloudflare/cfssl#readme) for usage.
 
-**Using OpenSSL** manually: see the [openssl-req](https://docs.openssl.org/master/man1/openssl-req/)
+**Using OpenSSL manually**: see the [openssl-req](https://docs.openssl.org/master/man1/openssl-req/)
 and [openssl-x509](https://docs.openssl.org/master/man1/openssl-x509/) docs
 for creating CAs and signing certificates.
 
@@ -69,8 +70,8 @@ python3 -m http.server 8080 &
 ## Run Ghostunnel Server
 
 In a new terminal, start a server that listens for TLS on port 8443 and
-forwards plaintext to the backend on port 8080. Only clients with CN=client
-are allowed:
+forwards plaintext to the backend on port 8080. Only clients whose
+certificate has `CN=client` are allowed:
 
 ```bash
 ghostunnel server \
@@ -114,14 +115,14 @@ curl speaks plain HTTP.
 
 The Ghostunnel client accepted a plaintext connection from curl, wrapped it
 in TLS with the client certificate, and forwarded it to the Ghostunnel
-server. The server verified the client cert (CN=client), unwrapped TLS, and
+server. The server verified the client cert (`CN=client`), unwrapped TLS, and
 forwarded the plaintext request to the backend.
 
 ## Next Steps
 
 - [Command-Line Flags]({{< ref "flags.md" >}}): full flag reference
 - [Certificate Formats]({{< ref "formats.md" >}}): PEM, PKCS#12, JCEKS, and chain ordering
-- [Certificate Reloading]({{< ref "reloading.md" >}}): hotswap certificates without restarting
+- [Certificate Reloading]({{< ref "reloading.md" >}}): reload certificates without restarting
 - [Access Control Flags]({{< ref "access-flags.md" >}}): control who can connect (CN, OU, DNS/URI SAN, OPA)
 - [ACME Support]({{< ref "acme.md" >}}): automatic certificates from Let's Encrypt
 - [Metrics & Profiling]({{< ref "metrics.md" >}}): status port, Prometheus metrics, pprof
