@@ -134,14 +134,32 @@ func TestDocumentedGOOS(t *testing.T) {
 	args := os.Args
 	defer func() { os.Args = args }()
 
+	// Record exit codes instead of exiting: documentedGOOS rejects the
+	// override on hosts that are not themselves documented platforms.
+	exits := []int{}
+	exitFunc = func(ret int) { exits = append(exits, ret) }
+	defer func() { exitFunc = os.Exit }() //nolint:forbidigo // restoring the default
+
 	os.Args = []string{"ghostunnel", "server", "--listen", "localhost:8443"}
 	assert.Equal(t, runtime.GOOS, documentedGOOS(), "override must be ignored outside man page generation")
+	assert.Empty(t, exits)
 
-	os.Args = []string{"ghostunnel", "--help-man"}
-	assert.Equal(t, other, documentedGOOS())
+	for _, flag := range []string{"--help-man", "--help-custom-man"} {
+		exits = exits[:0]
+		os.Args = []string{"ghostunnel", flag}
+		got := documentedGOOS()
+		if slices.Contains(manPagePlatforms, runtime.GOOS) {
+			assert.Equal(t, other, got, "%s should honor the override on %s", flag, runtime.GOOS)
+			assert.Empty(t, exits)
+		} else {
+			assert.Equal(t, []int{2}, exits, "%s should reject the override on %s", flag, runtime.GOOS)
+		}
+	}
 
-	os.Args = []string{"ghostunnel", "--help-custom-man"}
-	assert.Equal(t, other, documentedGOOS())
+	exits = exits[:0]
+	t.Setenv(manPageGOOSEnv, "plan9")
+	documentedGOOS()
+	assert.Equal(t, []int{2}, exits, "unsupported platforms must be rejected")
 }
 
 func TestManEscape(t *testing.T) {
