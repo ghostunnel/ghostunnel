@@ -1648,6 +1648,11 @@ const (
 	// docsPreviewEnv builds the main site with unreleased documentation
 	// included, for reviewing it locally.
 	docsPreviewEnv = "GHOSTUNNEL_DOCS_PREVIEW"
+
+	// websiteBindEnv names the interface the Hugo dev server listens on. It is
+	// unset by default, so the server is reachable from this machine only; set
+	// it to 0.0.0.0 to open the site to other devices on the network.
+	websiteBindEnv = "GHOSTUNNEL_WEBSITE_BIND"
 )
 
 // Kinds of documentation version, see docsVersion.
@@ -2143,6 +2148,9 @@ func sortedDocsVersions(versions []*docsVersion) []*docsVersion {
 // (via Website.Build) and mounted through website/static/pagefind so search
 // works in local dev; it reflects the site as of startup and won't pick up
 // later edits until you restart. Requires Hugo to be installed.
+//
+// The server listens on localhost unless GHOSTUNNEL_WEBSITE_BIND names another
+// interface, such as 0.0.0.0 to check the site from a phone on the same network.
 func (Website) Serve(ctx context.Context) error {
 	mg.CtxDeps(ctx, Website.Build)
 	if err := sh.Run("npx", "--yes", "pagefind@1.5.2",
@@ -2150,5 +2158,10 @@ func (Website) Serve(ctx context.Context) error {
 		"--output-path", "website/static/pagefind"); err != nil {
 		return err
 	}
-	return sh.RunV("hugo", "server", "--source", "website", "--config", hugoConfigFiles)
+	args := []string{"server", "--source", "website", "--config", hugoConfigFiles}
+	if bind := os.Getenv(websiteBindEnv); bind != "" {
+		fmt.Printf("Listening on %s (%s is set)\n", bind, websiteBindEnv)
+		args = append(args, "--bind", bind)
+	}
+	return sh.RunV("hugo", args...)
 }
