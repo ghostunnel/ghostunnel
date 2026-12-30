@@ -69,9 +69,9 @@ enableGitInfo = true
   unsafe = true
 
 # The typographer extension turns "--" into an en dash, which mangles the
-# command-line flags in the generated man page (rendered as **--flag** rather
-# than inline code). Keep the other substitutions (smart quotes, ellipses) but
-# leave double hyphens alone.
+# command-line flags that appear outside code spans in the generated man
+# pages, such as the "server --listen=ADDR ..." subsection headings. Keep the
+# other substitutions (smart quotes, ellipses) but leave double hyphens alone.
 [markup.goldmark.extensions.typographer]
   enDash = "--"
 

@@ -22,3 +22,32 @@ jobs:
           cache: false
       - name: golangci-lint
         run: go tool mage go:lint
+
+  manpages:
+    name: Man pages up to date
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ ubuntu-24.04, macos-latest ]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Set up pandoc
+        uses: pandoc/actions/setup@v1
+        with:
+          # Pinned: pandoc's Markdown output varies between versions, which
+          # would show up here as spurious drift. Keep in sync with CLAUDE.md.
+          version: "3.12.1"
+      - name: Regenerate man page Markdown
+        run: go tool mage -v website:manpage
+      - name: Check for drift
+        run: |
+          if ! git diff --exit-code -- docs/reference; then
+            echo "::error::docs/reference is out of date; run 'go tool mage website:manpages' and commit the result"
+            exit 1
+          fi

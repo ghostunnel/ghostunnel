@@ -114,24 +114,111 @@ func (Go) Lint(ctx context.Context) error {
 	return nil
 }
 
-// Man generates the Ghostunnel man page from the built binary.
-// Also generates docs/reference/manpage-<os>.md from the man page using
-// pandoc, with Hugo front matter prepended for the website.
+// Man page files written by go:man and website:manpages. Both are build
+// artifacts (see .gitignore); the checked-in output is the Markdown under
+// docs/reference/.
+const (
+	manPageFile      = "ghostunnel.1"
+	linuxManPageFile = "ghostunnel-linux.1"
+)
+
+// Man generates the Ghostunnel man page (ghostunnel.1) from the built binary.
 func (Go) Man(ctx context.Context) error {
 	mg.CtxDeps(ctx, Go.Build)
 
-	output, err := sh.Output("./ghostunnel", "--help-custom-man")
+	output, err := sh.Output("./ghostunnel", "--help-man")
 	if err != nil {
 		return fmt.Errorf("failed to generate man page: %w", err)
 	}
+	if err := os.WriteFile(manPageFile, []byte(output+"\n"), 0644); err != nil {
+		return fmt.Errorf("failed to write %s: %w", manPageFile, err)
+	}
+	return nil
+}
 
-	if err := os.WriteFile("ghostunnel.man", []byte(output), 0644); err != nil {
-		return fmt.Errorf("failed to write ghostunnel.man: %w", err)
+// Manpage generates docs/reference/manpage-<os>.md for the current platform
+// by converting the man page (see go:man) to Markdown with pandoc, with Hugo
+// front matter prepended for the website. CI checks that the checked-in
+// Markdown matches what this target produces, so re-run it after changing
+// flags or the man page template in doc.go.
+func (Website) Manpage(ctx context.Context) error {
+	mg.CtxDeps(ctx, Go.Man)
+	return writeManpageMarkdown(runtime.GOOS, manPageFile)
+}
+
+// Manpages regenerates the man page Markdown for every documented platform.
+// The current platform is generated natively (see website:manpage); the Linux
+// page is generated in a Docker container when not running on Linux. The
+// macOS page can only be generated on macOS, since it depends on the flags
+// compiled into the macOS binary.
+func (Website) Manpages(ctx context.Context) error {
+	mg.CtxDeps(ctx, Website.Manpage)
+	if runtime.GOOS == "linux" {
+		return nil
+	}
+	if runtime.GOOS != "darwin" {
+		printf("note: the macOS man page can only be regenerated on macOS\n")
 	}
 
-	// Generate docs/reference/manpage-<os>.md from the man page using pandoc
-	manpageMD := fmt.Sprintf("docs/reference/manpage-%s.md", runtime.GOOS)
-	pandocOutput, err := sh.Output("pandoc", "-f", "man", "-t", "gfm", "ghostunnel.man")
+	if _, err := exec.LookPath("docker"); err != nil {
+		return fmt.Errorf("docker is required to generate the Linux man page on %s: %w", runtime.GOOS, err)
+	}
+	goVersion, err := goModVersion()
+	if err != nil {
+		return err
+	}
+	modCache, err := sh.Output("go", "env", "GOMODCACHE")
+	if err != nil {
+		return fmt.Errorf("failed to determine GOMODCACHE: %w", err)
+	}
+	cwd, err := os.Getwd()
+	if err != nil {
+		return err
+	}
+
+	// Build inside the container (the host cannot run a Linux binary) and
+	// print the man page to stdout. The source tree is mounted read-only;
+	// -buildvcs=false avoids git refusing to read a checkout owned by a
+	// different user, at the cost of the date in the man page header, which
+	// is not part of the Markdown output anyway.
+	script := fmt.Sprintf("go build -buildvcs=false -ldflags '-X main.version=%s' -o /tmp/ghostunnel . && /tmp/ghostunnel --help-man", getVersion())
+	output, err := sh.Output("docker", "run", "--rm",
+		"-v", cwd+":/src:ro",
+		"-v", strings.TrimSpace(modCache)+":/go/pkg/mod",
+		"-w", "/src",
+		"golang:"+goVersion,
+		"sh", "-c", script)
+	if err != nil {
+		return fmt.Errorf("failed to generate Linux man page in Docker: %w", err)
+	}
+	if err := os.WriteFile(linuxManPageFile, []byte(output+"\n"), 0644); err != nil {
+		return fmt.Errorf("failed to write %s: %w", linuxManPageFile, err)
+	}
+	return writeManpageMarkdown("linux", linuxManPageFile)
+}
+
+// goModVersion returns the Go version declared in go.mod (e.g. "1.27.5"),
+// used to pick a matching golang Docker image.
+func goModVersion() (string, error) {
+	data, err := os.ReadFile("go.mod")
+	if err != nil {
+		return "", fmt.Errorf("failed to read go.mod: %w", err)
+	}
+	for _, line := range strings.Split(string(data), "\n") {
+		if v, ok := strings.CutPrefix(line, "go "); ok {
+			return strings.TrimSpace(v), nil
+		}
+	}
+	return "", errors.New("no go directive found in go.mod")
+}
+
+// writeManpageMarkdown converts the given man page to Markdown with pandoc and
+// writes it to docs/reference/manpage-<goos>.md with Hugo front matter.
+func writeManpageMarkdown(goos, manFile string) error {
+	if _, err := exec.LookPath("pandoc"); err != nil {
+		return fmt.Errorf("pandoc is required to convert the man page to Markdown (e.g. brew install pandoc): %w", err)
+	}
+	pandocOutput, err := sh.Output("pandoc", "-f", "man", "-t", "gfm", manFile)
 	if err != nil {
 		return fmt.Errorf("failed to convert man page to markdown: %w", err)
 	}
@@ -146,11 +233,11 @@ func (Go) Man(ctx context.Context) error {
 		"linux":  {title: "Man Page (Linux)", weight: 10, alias: "/docs/manpage-linux/"},
 	}
 
-	meta, ok := manPageMeta[runtime.GOOS]
+	meta, ok := manPageMeta[goos]
 	if !ok {
-		meta.title = fmt.Sprintf("Man Page (%s)", runtime.GOOS)
+		meta.title = fmt.Sprintf("Man Page (%s)", goos)
 		meta.weight = 30
-		meta.alias = fmt.Sprintf("/docs/manpage-%s/", runtime.GOOS)
+		meta.alias = fmt.Sprintf("/docs/manpage-%s/", goos)
 	}
 
 	var buf bytes.Buffer
@@ -162,14 +249,48 @@ func (Go) Man(ctx context.Context) error {
 	fmt.Fprintf(&buf, "  - %s\n", meta.alias)
 	fmt.Fprintf(&buf, "---\n\n")
 	fmt.Fprintf(&buf, "> This man page was generated from the %s binary. Some flags may differ on other platforms.\n\n", meta.title[len("Man Page ("):len(meta.title)-1])
-	buf.WriteString(pandocOutput)
+	buf.WriteString(addFlagAnchors(pandocOutput))
 	buf.WriteString("\n")
 
+	manpageMD := fmt.Sprintf("docs/reference/manpage-%s.md", goos)
 	if err := os.WriteFile(manpageMD, buf.Bytes(), 0644); err != nil {
 		return fmt.Errorf("failed to write %s: %w", manpageMD, err)
 	}
-
 	return nil
+}
+
+// flagEntryRe matches the first line of a flag entry in the Markdown that
+// pandoc produces from the man page's .TP entries, e.g. **`--keystore`**=*PATH*.
+var flagEntryRe = regexp.MustCompile("^\\*\\*`(--[a-z0-9-]+)`\\*\\*")
+
+// addFlagAnchors gives every flag entry in the man page Markdown an HTML
+// anchor so that other pages can deep-link to a flag: #--keystore for a
+// global flag, #server--listen for a flag of the server command. (Hugo only
+// generates ids for headings, and the flags are deliberately not headings.)
+// Only the OPTIONS and COMMANDS sections hold flag entries; elsewhere a line
+// may merely begin with a reference to a flag.
+func addFlagAnchors(md string) string {
+	lines := strings.Split(md, "\n")
+	inFlagSection := false
+	scope := ""
+	for i, line := range lines {
+		switch {
+		case strings.HasPrefix(line, "# "):
+			section := strings.TrimSpace(line[2:])
+			inFlagSection = section == "OPTIONS" || section == "COMMANDS"
+			scope = ""
+		case strings.HasPrefix(line, "## "):
+			scope = ""
+			if fields := strings.Fields(line[3:]); len(fields) > 0 {
+				scope = fields[0]
+			}
+		case inFlagSection:
+			if m := flagEntryRe.FindStringSubmatch(line); m != nil {
+				lines[i] = fmt.Sprintf(`<a id="%s%s"></a>%s`, scope, m[1], line)
+			}
+		}
+	}
+	return strings.Join(lines, "\n")
 }
 
 // Codesign signs a macOS binary using the codesign tool. The binary argument
@@ -380,7 +501,7 @@ func sbomTargets(path string) ([]string, error) {
 
 	var binaries []string
 	for _, match := range matches {
-		if isSbomFile(match) {
+		if isSbomFile(match) || isManPage(match) {
 			continue
 		}
 		fi, err := os.Stat(match)
@@ -399,6 +520,12 @@ func sbomTargets(path string) ([]string, error) {
 // isSbomFile reports whether name is an SBOM produced by sbom:generate.
 func isSbomFile(name string) bool {
 	return strings.HasSuffix(name, ".spdx.json") || strings.HasSuffix(name, ".cdx.json")
+}
+
+// isManPage reports whether a release asset is a man page (e.g.
+// ghostunnel-linux.1) rather than a binary.
+func isManPage(name string) bool {
+	return strings.HasSuffix(name, ".1")
 }
 
 // generateSbom runs syft on a single binary, writing SPDX and CycloneDX
