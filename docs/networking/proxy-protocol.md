@@ -15,8 +15,6 @@ access control, or audit based on client identity without their own TLS stack.
 
 ## Enabling
 
-See [Command-Line Flags]({{< ref "flags.md" >}}) for the full flag reference.
-
 Pass `--proxy-protocol` in server mode to enable PROXY protocol v2 with
 connection info (source/destination IP and port):
 
@@ -47,11 +45,12 @@ ghostunnel server ... --proxy-protocol-mode=tls
 ghostunnel server ... --proxy-protocol-mode=tls-full
 ```
 
-`--proxy-protocol-mode` and `--proxy-protocol` are mutually exclusive; use one
-or the other, not both.
+Pass either `--proxy-protocol` or `--proxy-protocol-mode`, not both.
 
-The backend will receive a PROXY protocol v2 binary header on each new
-connection, followed by the normal application data stream.
+Each forwarded connection then starts with the PROXY protocol v2 header,
+followed by the application data.
+
+See [Command-Line Flags]({{< ref "flags.md" >}}) for the full flag reference.
 
 ## What Ghostunnel Sends
 
@@ -99,11 +98,11 @@ Ghostunnel always sets the `0x01` (SSL used) flag. In `tls-full` mode, if the
 client presented a certificate, the `0x02` and `0x04` flags are both set
 (Ghostunnel does not distinguish between certificates presented on the
 connection vs. the session). In `tls` mode the certificate flags are never
-set, even if a client certificate was presented. The verify result is `0` when the
-client presented a certificate, since Ghostunnel only forwards connections
+set, even if a client certificate was presented. The verify result is `0` when
+the client presented a certificate, since Ghostunnel only forwards connections
 whose certificates passed verification, and `1` when no client certificate was
-presented (e.g. with `--disable-authentication`). This applies in both modes.
-Releases before v1.12.1 always send `0`.
+presented (e.g. with `--disable-authentication`), in both `tls` and `tls-full`
+modes. Releases before v1.12.1 always send `0`.
 
 **Nested sub-TLVs (always present in `tls` and `tls-full` modes):**
 
@@ -136,7 +135,7 @@ frameworks support this:
 - **nginx**: `proxy_protocol` parameter on the [`listen`](https://nginx.org/en/docs/http/ngx_http_core_module.html#listen) directive
 - **Apache**: `mod_remoteip` with [`RemoteIPProxyProtocol`](https://httpd.apache.org/docs/2.4/mod/mod_remoteip.html#remoteipproxyprotocol)
 - **HAProxy**: `accept-proxy` on `bind` lines
-- **Custom apps**: use a PROXY protocol parsing library for your language
+- **Custom apps**: a PROXY protocol parsing library for your language
 
 Backends that do not expect PROXY protocol will see the binary header as
 garbage and reject the connection.

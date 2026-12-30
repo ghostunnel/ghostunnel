@@ -23,10 +23,10 @@ supported file formats and chain ordering.
 | `--cert PATH` | Path to certificate (PEM with certificate chain). |
 | `--key PATH` | Path to certificate private key (PEM with private key). |
 | `--storepass PASS` | Password for keystore (PKCS#12 or JCEKS; optional for PKCS#12). |
-| `--cacert CACERT` | Path to CA bundle file (PEM/X509). Uses system trust store by default. |
-| `--use-workload-api` | Certificate and root CAs are retrieved via the SPIFFE Workload API. See [SPIFFE]({{< ref "spiffe-workload-api.md" >}}). |
+| `--cacert PATH` | Path to CA bundle file (PEM/X509). Uses system trust store by default. |
+| `--use-workload-api` | Retrieve the certificate and root CAs via the SPIFFE Workload API. See [SPIFFE]({{< ref "spiffe-workload-api.md" >}}). |
 | `--use-workload-api-addr ADDR` | Retrieve certificates and root CAs via the SPIFFE Workload API at the specified address (implies `--use-workload-api`). See [SPIFFE]({{< ref "spiffe-workload-api.md" >}}). |
-| `--use-workload-api-timeout DURATION` | Timeout for the initial certificate fetch from the SPIFFE Workload API at startup (default `10m`). Set to `0` to wait indefinitely, which restores the behavior prior to v1.11.1. See [SPIFFE]({{< ref "spiffe-workload-api.md" >}}). |
+| `--use-workload-api-timeout DURATION` | Timeout for the initial certificate fetch from the SPIFFE Workload API at startup (default `10m`). Set to `0` to wait indefinitely, which restores the behavior before v1.11.1. See [SPIFFE]({{< ref "spiffe-workload-api.md" >}}). |
 
 ### TLS
 
@@ -58,22 +58,24 @@ See [Keychain]({{< ref "keychain.md" >}}).
 These flags require a build with CGO enabled.
 See [HSM/PKCS#11]({{< ref "hsm-pkcs11.md" >}}).
 
-| Flag | Description | Availability |
-|------|-------------|--------------|
-| `--pkcs11-module PATH` | Path to PKCS#11 module (`.so`) file. | Requires CGO |
-| `--pkcs11-token-label LABEL` | Token label for slot/key in PKCS#11 module. | Requires CGO |
-| `--pkcs11-pin PIN` | PIN code for slot/key in PKCS#11 module. | Requires CGO |
+| Flag | Description |
+|------|-------------|
+| `--pkcs11-module PATH` | Path to PKCS#11 module (`.so`) file. |
+| `--pkcs11-token-label LABEL` | Token label for slot/key in PKCS#11 module. |
+| `--pkcs11-pin PIN` | PIN code for slot/key in PKCS#11 module. |
 
 ### Timeouts
 
 | Flag | Default | Description |
 |------|---------|-------------|
-| `--timed-reload DURATION` | | Reload keystores every given interval, refresh listener/client on changes. |
+| `--timed-reload DURATION` | | Reload keystores at the given interval, refreshing the listener/client on changes. |
 | `--shutdown-timeout DURATION` | `5m` | Process shutdown timeout. Terminates after timeout even if connections are still open. |
 | `--connect-timeout DURATION` | `10s` | Timeout for establishing connections and handshakes. |
-| `--close-timeout DURATION` | `60s` | Timeout for closing connections when one side terminates. Zero means immediate closure. Default raised from `1s` to `60s` in v1.11.1.{{% since "v1.12.0" %}} Since v1.12.0, the timeout resets whenever data is transferred.{{% /since %}} |
+| `--close-timeout DURATION` | `60s` | Timeout for closing connections when one side terminates. Zero means immediate closure.{{% since "v1.12.0" %}} The timeout resets whenever data is transferred.{{% /since %}} |
 | `--max-conn-lifetime DURATION` | `0s` | Maximum lifetime for connections post handshake. Zero means infinite. |
 | `--max-concurrent-conns N` | `0` | Maximum number of concurrent connections. Zero means infinite. |
+
+The `--close-timeout` default was raised from `1s` to `60s` in v1.11.1.
 
 {{% since "v1.12.0" %}}
 `--idle-timeout DURATION` (default `0s`, disabled) closes a connection when no
@@ -100,10 +102,10 @@ metrics endpoints, and profiling.
 
 | Flag | Description | Availability |
 |------|-------------|--------------|
-| `--status ADDR` | Enable `/_status` and `/_metrics` on given `[http(s)://]HOST:PORT`, `unix:PATH`, `systemd:NAME`, or `launchd:NAME`. | All platforms |
+| `--status ADDR` | Enable `/_status` and `/_metrics` on the given `[http(s)://]HOST:PORT`, `unix:PATH`, `systemd:NAME`, or `launchd:NAME`. | All platforms |
 | `--enable-pprof` | Enable `/debug/pprof` endpoints alongside `/_status` (for profiling). Requires `--status`. | All platforms |
 | `--enable-shutdown` | Enable `/_shutdown` endpoint alongside `/_status` to allow terminating via HTTP POST. Requires `--status`. | All platforms |
-| `--quiet` | Silence log messages. Values: `all`, `conns`, `conn-errs`, `handshake-errs`. Can be repeated. | All platforms |
+| `--quiet VALUE` | Silence log messages: `all`, `conns`, `conn-errs`, or `handshake-errs` (repeatable). | All platforms |
 | `--syslog` | Send logs to syslog instead of stdout. | Unix (Linux, macOS, BSDs) |
 | `--eventlog` | Send logs to Windows Event Log instead of stdout. | Windows |
 | `--skip-resolve` | Skip resolving target host on startup (useful to start before network is up). | All platforms |
@@ -137,7 +139,7 @@ See [PROXY Protocol]({{< ref "proxy-protocol.md" >}}) for details on modes and T
 
 | Flag | Description |
 |------|-------------|
-| `--target-status URL` | Address to target for status checking downstream healthchecks. Defaults to TCP healthcheck if not passed. |
+| `--target-status URL` | URL to use for the downstream health check reported by `/_status`. Defaults to a TCP health check if not set. |
 | `--proxy-protocol` | Enable PROXY protocol v2 with connection info only (equivalent to `--proxy-protocol-mode=conn`). |
 | `--proxy-protocol-mode MODE` | PROXY protocol v2 mode: `conn`, `tls`, or `tls-full`. Mutually exclusive with `--proxy-protocol`. |
 | `--unsafe-target` | Do not limit target to localhost, `127.0.0.1`, `[::1]`, or UNIX sockets. See [Security]({{< ref "general.md" >}}). |
@@ -147,9 +149,9 @@ See [PROXY Protocol]({{< ref "proxy-protocol.md" >}}) for details on modes and T
 See [Access Control Flags]({{< ref "access-flags.md" >}}).
 
 At least one access control flag (one of the `--allow-*` flags, an OPA policy
-flag, or `--disable-authentication`) is required in server mode. Both
-`--allow-all` and `--disable-authentication` are each mutually exclusive with
-all other access control flags.
+flag, or `--disable-authentication`) is required in server mode. The
+`--allow-all` and `--disable-authentication` flags are each mutually exclusive
+with all other access control flags.
 
 | Flag | Description |
 |------|-------------|
@@ -202,7 +204,7 @@ for `systemd:NAME` and `launchd:NAME` addresses.
 |------|-------------|
 | `--unsafe-listen` | Do not limit listen to localhost, `127.0.0.1`, `[::1]`, or UNIX sockets. See [Security]({{< ref "general.md" >}}). |
 | `--override-server-name NAME` | Override the server name used for hostname verification. |
-| `--proxy URL` | Connect to target over given proxy (HTTP CONNECT{{% since "v1.12.0" %}}, HTTPS CONNECT{{% /since %}} or SOCKS5). Must be a proxy URL. |
+| `--proxy URL` | Connect to target over given proxy (HTTP CONNECT{{% since "v1.12.0" %}}, HTTPS CONNECT{{% /since %}} or SOCKS5). |
 | `--disable-authentication` | Disable client authentication, no certificate will be provided to the server. |
 
 {{% since "v1.12.0" %}}

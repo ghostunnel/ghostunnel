@@ -35,7 +35,7 @@ features:
       Restrict access based on certificate fields (e.g. SPIFFE ID), or
       write declarative authorization policies with Open Policy Agent.
   - icon: refresh
-    title: Certificate Hotswapping
+    title: Certificate Reloading
     url: /docs/certificates/reloading/
     text: >
       Reload certificates without restarting via SIGHUP or timed

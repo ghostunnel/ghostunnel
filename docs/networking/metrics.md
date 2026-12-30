@@ -10,10 +10,9 @@ Ghostunnel provides a status port, a TCP port (or UNIX socket) that
 exposes status and metrics over HTTP(S). Enable it with `--status`. Profiling
 endpoints can be added with `--enable-pprof`.
 
-The X.509 certificate on the status port will be the same as the certificate
-used for proxying (either the client or server certificate). This means you can
-use the status port to inspect/verify the certificate that is being used, which
-can be useful for orchestration systems.
+The status port serves the same X.509 certificate that Ghostunnel uses for
+proxying (the client or server certificate), so orchestration systems can
+inspect the certificate in use by connecting to it.
 
 Example invocation with status port enabled:
 
@@ -27,11 +26,10 @@ ghostunnel client \
 ```
 
 Here the status port is set to `localhost:6060`. Ghostunnel starts an internal
-HTTPS server on that address. You can also specify a UNIX socket instead of a
-TCP port, in which case the status endpoints are served over plain HTTP (UNIX
-socket, systemd, and launchd status listeners never use TLS). On TCP, Ghostunnel also falls back to
-plain HTTP if the configured certificate source cannot act as a server (for
-example, in client mode with `--disable-authentication`).
+HTTPS server on that address. UNIX socket, systemd, and launchd status
+listeners always serve plain HTTP. On TCP, Ghostunnel also falls back to plain
+HTTP if the configured certificate source cannot act as a server (for example,
+in client mode with `--disable-authentication`).
 
 How to check status and read connection metrics:
 
@@ -82,21 +80,21 @@ including signal handling, connection draining, and the `--shutdown-timeout`
 flag, see
 [Graceful Shutdown]({{< ref "graceful-shutdown.md" >}}).
 
-## Backend Healthchecks
+## Backend Health Checks
 
-The `/_status` endpoint includes a backend healthcheck. In server mode,
+The `/_status` endpoint includes a backend health check. In server mode,
 Ghostunnel performs a plain TCP connection check against the `--target`
 address by default; in client mode, the check is a full TLS connection to the
-target. In server mode you can override the default check with
-`--target-status=URL` (must use `http://` or `https://` scheme) to perform an
-HTTP GET for the given URL instead, sent over a connection to `--target`. Ghostunnel expects an HTTP 200
-response. The `--target-status` flag is only available in server mode.
+target. In server mode, `--target-status=URL` (with an `http://` or `https://`
+scheme) replaces the TCP check with an HTTP GET for that URL, sent over a
+connection to `--target`; Ghostunnel expects a 200 response.
 
 The `/_status` JSON response includes:
 
 * `backend_ok`: boolean indicating if the backend check passed
-* `backend_status`: string of `ok` or `critical`
-* `backend_error`: string of error message if the check failed
+* `backend_status`: `ok` or `critical`{{% since "v1.12.1" %}} (`unknown` while
+  shutting down){{% /since %}}
+* `backend_error`: the error message if the check failed
 
 If the backend check fails, the `/_status` endpoint returns HTTP 503.
 {{% since "v1.12.1" %}}
@@ -113,7 +111,7 @@ Ghostunnel exports the following base metrics:
 | Metric | Type | Description |
 |--------|------|-------------|
 | `conn.open` | Gauge | Number of currently open connections |
-| `conn.timeout` | Counter | Connections closed by a timeout during data transfer{{% since "v1.12.0" %}}: idle (`--idle-timeout`), maximum lifetime (`--max-conn-lifetime`), or a half-closed connection that stayed silent for `--close-timeout`{{% /since %}} |
+| `conn.timeout` | Counter | Connections closed by a timeout during data transfer{{% since "v1.12.0" %}} (`--idle-timeout`, `--close-timeout`, or `--max-conn-lifetime`; see [Timeouts]({{< ref "timeouts.md" >}})){{% /since %}} |
 | `accept.total` | Counter | Total connection attempts accepted |
 | `accept.success` | Counter | Connections successfully established |
 | `accept.error` | Counter | Failed connection attempts |
@@ -127,9 +125,9 @@ All durations are in nanoseconds.
 {{% since "v1.12.0" %}}
 `conn.handshake` covers resumed handshakes as well as full ones. A resumed
 handshake is considerably cheaper, since it skips certificate verification and
-access control, so a reload (which invalidates outstanding sessions, see
-[Session Resumption]({{< ref "reloading.md#session-resumption" >}})) shows up
-as a burst of slower handshakes.
+access control. A reload invalidates outstanding sessions (see
+[Session Resumption]({{< ref "reloading.md#session-resumption" >}})), so it
+shows up as a burst of slower handshakes.
 {{% /since %}}
 
 Ghostunnel also exports Go runtime metrics under `runtime.*`: gauges for
@@ -142,7 +140,7 @@ Ghostunnel's own metric names. It does not apply to the standard `go_*` and
 `process_*` metrics on the Prometheus endpoint. How the prefix and metric
 names are formatted depends on the output format (see below).
 
-## JSON format (`/_metrics/json`)
+## JSON Format (`/_metrics/json`)
 
 JSON output uses dot-separated names. Counters and gauges are emitted as a
 single value. Timers are expanded into count, mean, and percentile
@@ -164,7 +162,7 @@ timer.{{% since "v1.12.0" %}} See [Migrating from v1.11.x](#migrating-from-v111x
 Each metric is returned as a JSON object with `timestamp`, `metric`, `value`,
 and `hostname` fields.
 
-## Prometheus format (`/_metrics/prometheus`)
+## Prometheus Format (`/_metrics/prometheus`)
 
 Prometheus output replaces spaces, dots, dashes, `=`, and `/` in metric names
 with underscores to comply with Prometheus naming conventions. The standard
@@ -222,7 +220,7 @@ gauges, rate gauges, and a histogram:
 | `ghostunnel_conn_handshake_timer_sum` | Histogram observation sum |
 | `ghostunnel_conn_handshake_timer_count` | Histogram observation count |
 
-### Prometheus scrape config
+### Prometheus Scrape Config
 
 To scrape Ghostunnel metrics with Prometheus, add a job to your
 `prometheus.yml`:
@@ -238,8 +236,9 @@ scrape_configs:
       - targets: ['localhost:6060']
 ```
 
-If the status port uses HTTP (see below), set `scheme: http` and drop the
-`tls_config` block entirely.
+If the status port uses HTTP (see
+[Exposing Status Port with HTTP Instead of HTTPS](#exposing-status-port-with-http-instead-of-https)),
+set `scheme: http` and drop the `tls_config` block entirely.
 
 ## Metrics Export
 
@@ -251,13 +250,13 @@ Metrics are always available via the status port endpoints (`/_metrics/json`,
   `.99-percentile`.{{% since "v1.12.0" %}} Metrics are pushed at the interval
   set by `--metrics-interval` (default: 30s).{{% /since %}}
 * `--metrics-url=URL`: push via HTTP POST (JSON format) at the interval set by
-  `--metrics-interval` (default: 30s)
+  `--metrics-interval` (default: 30s).
 
 {{% since "v1.12.0" %}}
 ## Migrating from v1.11.x
 
 Ghostunnel v1.12.0 uses a new metrics backend. Metric names are unchanged,
-but some sub-metrics and how often they are pushed changed. The tables below
+but some sub-metrics and the push interval have changed. The tables below
 use `conn.handshake` as the example timer.
 
 **Prometheus.** Counters are now Prometheus counters instead of gauges
@@ -307,7 +306,7 @@ accurate, aggregatable percentiles, scrape the Prometheus endpoint and use
 ## Exposing Status Port with HTTP Instead of HTTPS
 
 By default, Ghostunnel uses HTTPS for the status port. You can force it to use
-HTTP by prefixing the status address with "http://".
+HTTP by prefixing the status address with `http://`.
 
 For example:
 

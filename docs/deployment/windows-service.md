@@ -63,11 +63,13 @@ ghostunnel service uninstall [--service-name NAME]
 ```
 
 Stopping a service triggers a graceful shutdown: Ghostunnel stops accepting
-new connections and drains in-flight requests before exiting, the same as
-sending `Ctrl-C` to an interactive process.
+new connections and drains in-flight connections before exiting, the same as
+pressing Ctrl+C in an interactive process. See
+[Graceful Shutdown]({{< ref "graceful-shutdown.md" >}}).
 
-Uninstall will refuse to remove a service that was not originally installed
-by Ghostunnel (identified by a `GhostunnelManaged` registry marker).
+`ghostunnel service uninstall` refuses to remove a service that was not
+originally installed by Ghostunnel (identified by a `GhostunnelManaged`
+registry marker).
 
 ## Windows Event Log
 
@@ -84,15 +86,15 @@ Events are written under the source name matching the service name (default
 `ghostunnel`). View them with Event Viewer or PowerShell:
 
 ```powershell
-# Proxy logs (default is 'ghostunnel' source)
+# Default service name
 Get-WinEvent -FilterHashtable @{LogName='Application'; ProviderName='ghostunnel'} -MaxEvents 20
 
-# Lifecycle events for a custom-named service
+# Service installed with --service-name some-custom-name
 Get-WinEvent -FilterHashtable @{LogName='Application'; ProviderName='some-custom-name'} -MaxEvents 20
 ```
 
 The `--eventlog` flag also works when running Ghostunnel interactively
-(outside of a service), though this is less common. In that mode the source
+(outside a service), though this is less common. In that mode the source
 defaults to `ghostunnel`, which must already be registered with the Event Log
 (for example, by a prior `ghostunnel service install`) or Event Viewer will
 display "*The description for Event ID … cannot be found.*" for each entry.
@@ -107,7 +109,7 @@ display "*The description for Event ID … cannot be found.*" for each entry.
 | `service stop [--service-name NAME]` | Gracefully stop a running service |
 | `service status [--service-name NAME]` | Show the current service state |
 
-All subcommands default to `--service-name ghostunnel` if not specified.
+`--service-name` defaults to `ghostunnel`.
 
 [scm]: https://learn.microsoft.com/en-us/windows/win32/services/service-control-manager
 [eventlog]: https://learn.microsoft.com/en-us/windows/win32/eventlog/event-logging

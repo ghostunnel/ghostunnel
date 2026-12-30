@@ -5,9 +5,9 @@ weight: 20
 ---
 
 Ghostunnel can run as a macOS daemon managed by [launchd][launchd-guide].
-Launchd socket activation is supported for the `--listen` and `--status` flags
-by passing an address of the form `launchd:<name>`, where `<name>` matches the
-socket key defined in your plist.
+Socket activation is supported for the `--listen` and `--status` flags: pass
+an address of the form `launchd:<name>`, where `<name>` matches the socket key
+defined in your plist.
 
 Ghostunnel can also load TLS identities from the system keychain via
 `--keychain-identity`. See [Keychain]({{< ref "keychain.md" >}}).
@@ -79,7 +79,7 @@ system daemons). `KeepAlive` restarts the process whenever it exits,
 equivalent to systemd's `Restart=always`.
 
 For TCP sockets, `SockFamily` must be set. If the family is omitted, launchd
-opens two sockets (IPv4 and IPv6) for each key, and Ghostunnel requires
+opens two sockets (IPv4 and IPv6) for each key, but Ghostunnel requires
 exactly one socket per key.
 
 ## UNIX Socket Activation
@@ -132,8 +132,8 @@ sudo launchctl bootout system/ghostunnel
 On older macOS versions (before 10.11), use `launchctl load` and
 `launchctl unload` instead.
 
-Use `~/Library/LaunchAgents/` (with `gui/<uid>/` instead of `system/`)
-if running as a user agent rather than a system daemon.
+To run as a user agent rather than a system daemon, use
+`~/Library/LaunchAgents/` and `gui/<uid>/` in place of `system/`.
 
 ## Reloading Certificates
 

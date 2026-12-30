@@ -6,8 +6,8 @@ aliases:
   - /docs/reloading/
 ---
 
-Ghostunnel can reload its credentials at runtime without dropping existing
-connections, enabling the use of short-lived certificates. Once a reload
+Ghostunnel can reload its credentials at runtime, enabling the use of
+short-lived certificates. Once a reload
 succeeds, new connections use the reloaded configuration; existing
 connections are not affected.
 
@@ -17,7 +17,7 @@ connections are not affected.
   trigger an immediate reload. Under systemd, `systemctl reload` sends
   `SIGHUP` for you (see [Systemd]({{< ref "systemd.md" >}})); under launchd,
   use `launchctl kill SIGHUP` (see [Launchd]({{< ref "launchd.md" >}})).
-* **`--timed-reload DURATION`** (all platforms, including Windows): reload
+* **`--timed-reload DURATION`** (all platforms): reload
   on a fixed interval, e.g. `--timed-reload 300s`. This is the only reload
   mechanism on Windows, which has no reload signals.
 
@@ -79,11 +79,11 @@ The cost is one extra full handshake per client per reload, so a short
 
 ## Zero-Downtime Binary Replacement
 
-Reloading covers credentials, not the binary itself. To replace a running
-Ghostunnel, note that it binds its listening socket with `SO_REUSEPORT` on
-platforms that support it (Linux, macOS, FreeBSD, NetBSD, OpenBSD, and
-DragonFly BSD). A new Ghostunnel process can be started on the same
-host/port before the old one is terminated, to minimize dropped connections
-(or avoid them entirely, depending on how the OS implements `SO_REUSEPORT`).
+Reloading covers credentials, not the binary itself. Ghostunnel binds its
+listening socket with `SO_REUSEPORT` on platforms that support it (Linux,
+macOS, FreeBSD, NetBSD, OpenBSD, and DragonFly BSD), so a new Ghostunnel
+process can be started on the same host/port before the old one is
+terminated. This minimizes dropped connections (or avoids them entirely,
+depending on how the OS implements `SO_REUSEPORT`).
 Combine this with [graceful shutdown]({{< ref "graceful-shutdown.md" >}}) of
 the old process to drain its remaining connections.

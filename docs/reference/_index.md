@@ -1,6 +1,6 @@
 ---
 title: Reference
-description: Platform-specific man pages with every flag and mode documented.
+description: Generated man pages for Linux and macOS with the full help text for every flag.
 weight: 60
 ---
 

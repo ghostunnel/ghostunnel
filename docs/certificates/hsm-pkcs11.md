@@ -12,7 +12,8 @@ support. [SoftHSM][softhsm] is an easy way to test without real hardware.
 
 [softhsm]: https://github.com/opendnssec/SoftHSMv2
 
-To import the server test key into SoftHSM, for example:
+For example, to import the test server key from `test-keys/` (see
+[Quick Start]({{< ref "quickstart.md" >}})) into SoftHSM:
 
 ```bash
 softhsm2-util --init-token \
@@ -55,14 +56,14 @@ chain from the module directly.
 
 The key in the module must be an RSA or ECDSA key. Post-quantum (ML-DSA) keys
 are not supported with PKCS#11: the PKCS#11 signer that Ghostunnel uses
-handles neither them nor the [PKCS#11 3.2][pkcs11-32] ML-DSA mechanisms. Use PEM or
-PKCS#12 files for ML-DSA identities. See
+supports neither ML-DSA keys nor the [PKCS#11 3.2][pkcs11-32] ML-DSA
+mechanisms. Use PEM or PKCS#12 files for ML-DSA identities. See
 [Post-Quantum Cryptography]({{< ref "post-quantum.md" >}}).
 
 ## Using a YubiKey
 
 [YubiKey][yubikey] 4 and 5 series support the [PIV (FIPS 201)][piv] standard,
-which exposes a PKCS#11 interface via the [YKCS11][ykcs11] module, so you
+and the [YKCS11][ykcs11] module exposes it as a PKCS#11 interface, so you
 can use a YubiKey to hold Ghostunnel's private key in hardware.
 
 [yubikey]: https://www.yubico.com
@@ -90,7 +91,7 @@ The module lives in different places depending on your platform:
 | macOS (Intel)         | `/usr/local/lib/libykcs11.dylib`                 |
 | Linux (x86_64)       | `/usr/lib/x86_64-linux-gnu/libykcs11.so` or `/usr/local/lib/libykcs11.so` |
 
-### PIV slots
+### PIV Slots
 
 YubiKey PIV has several key slots. For TLS with Ghostunnel, you'll
 usually want slot **9a** (Authentication):
@@ -131,7 +132,8 @@ module, so you'll need to export it:
 yubico-piv-tool -s 9a -a read-certificate -o server-cert.pem
 ```
 
-If your CA has an intermediate, concatenate them into a chain (leaf first):
+If your CA uses an intermediate, concatenate the leaf and intermediate into a
+chain (leaf first):
 
 ```bash
 cat server-cert.pem intermediate.pem > chain.pem
@@ -173,18 +175,16 @@ YKCS11_DBG=1 ghostunnel server ...
 `pkcs11-tool` is also handy for poking around on the YubiKey:
 
 ```bash
-# List available slots/tokens
-pkcs11-tool --module /path/to/libykcs11.dylib -L
-
 # List objects (keys, certificates) on the token
 pkcs11-tool --module /path/to/libykcs11.dylib -O
 ```
 
-## Certificate Hotswapping
+## Certificate Reloading
 
-When using PKCS#11, certificate hotswapping (via `SIGHUP`/`SIGUSR1` or
-`--timed-reload`) reloads only the certificate from disk. The private key in
-the HSM is not reloaded, so the new certificate must still match it.
+When using PKCS#11, a [certificate reload]({{< ref "reloading.md" >}}) (via
+`SIGHUP`/`SIGUSR1` or `--timed-reload`) re-reads only the certificate from
+disk. The private key in the HSM is not reloaded, so the new certificate must
+still match it.
 
 Note that Landlock sandboxing is automatically disabled when PKCS#11 is used,
 as PKCS#11 modules are opaque shared libraries that may need access to
@@ -199,7 +199,7 @@ module/token state. For example:
 # List slots on a module
 pkcs11-tool --module $MODULE -L
 
-# Show certificates (if any) available
+# List certificates on the token (if any)
 pkcs11-tool --module $MODULE -O -y cert
 
 # Read a certificate given a label

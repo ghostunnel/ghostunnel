@@ -13,7 +13,7 @@ force-exits.
 
 ## Shutdown Triggers
 
-A graceful shutdown can be initiated with a signal or via an HTTP endpoint:
+A graceful shutdown can be initiated with a signal or via an HTTP endpoint.
 
 ### Signals (Unix)
 
@@ -34,10 +34,10 @@ kill -INT <pid>    # also sent by Ctrl+C
 On Windows, the `Interrupt` signal (Ctrl+C) triggers shutdown. When running
 as a [Windows service]({{< ref "windows-service.md" >}}), a service stop
 request from the Service Control Manager triggers the same graceful shutdown.
-There are no reload signals on Windows, but `--timed-reload` can be used to
-periodically reload certificates and OPA policies on a fixed interval.
+There are no reload signals on Windows, but `--timed-reload` reloads
+certificates and OPA policies on a fixed interval.
 
-### HTTP endpoint (`/_shutdown`)
+### HTTP Endpoint (`/_shutdown`)
 
 *Available since v1.8.1.*
 
@@ -98,16 +98,16 @@ The default timeout of 5 minutes is generous. Tune it based on your workload:
   `terminationGracePeriodSeconds`) to avoid the orchestrator killing the
   process before Ghostunnel's own timeout fires.
 
-Other flags like `--connect-timeout` and `--max-conn-lifetime` also influence
-connection behavior and may be relevant when tuning shutdown. See
-[Command-Line Flags]({{< ref "flags.md" >}}) for the full list.
+Draining connections remain subject to `--idle-timeout`, `--close-timeout`,
+and `--max-conn-lifetime`, which bound how long the drain can take. See
+[Timeouts & Connection Lifecycle]({{< ref "timeouts.md" >}}).
 
 ## Integration with systemd
 
 *Available since v1.8.0.*
 
 When running as a systemd service with `Type=notify-reload`, Ghostunnel
-notifies systemd of its state transitions (ready, reloading, stopping). The
-graceful shutdown sequence integrates with systemd's service
-lifecycle. See [Systemd]({{< ref "systemd.md" >}}) for unit file examples and
-configuration details.
+notifies systemd of its state transitions (ready, reloading, stopping), so the
+graceful shutdown fits into systemd's service lifecycle. See
+[Systemd]({{< ref "systemd.md" >}}) for unit file examples and configuration
+details.

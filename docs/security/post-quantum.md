@@ -23,7 +23,7 @@ To turn post-quantum key exchange off:
 | `GODEBUG=tlsmlkem=0` | Turns off every ML-KEM hybrid, leaving only classical key exchange ([Go 1.24][godebug-124]). |
 | `GODEBUG=tlssecpmlkem=0` | Turns off the `SecP256r1MLKEM768` and `SecP384r1MLKEM1024` hybrids, leaving `X25519MLKEM768` ([Go 1.26][godebug-126]). |
 
-Several `GODEBUG` settings are separated by commas. There is no setting that
+Multiple `GODEBUG` settings are separated by commas. There is no setting that
 turns ML-DSA certificates off. A peer with an ML-DSA certificate is accepted
 whenever it passes the other checks.
 
@@ -39,8 +39,9 @@ These two are policies: Go enforces them on every TLS connection in the
 process, regardless of configuration. They were added in Go 1.27.5, which
 release builds of Ghostunnel use since v1.12.0. Go ignores settings it does
 not know, so a binary built from source with an older Go silently ignores
-them; `ghostunnel --version` names the Go version a binary was built with. A value other than `all`, `no256ecc` or `pq` makes Ghostunnel
-panic at startup. For the `no256ecc` value, see
+them; `ghostunnel --version` shows the Go version a binary was built with.
+A value other than `all`, `no256ecc` or `pq` makes Ghostunnel panic at
+startup. For the `no256ecc` value, see
 [Elliptic Curves]({{< ref "general.md#elliptic-curves" >}}).
 {{% /since %}}
 
@@ -69,8 +70,8 @@ The setting applies to every TLS connection in the process: the tunnel, the
 HTTPS `--proxy` connection, the `--metrics-url` receiver, the status port,
 and the connections that libraries make on their own (the ACME client,
 `http.send` in an OPA policy). Monitoring clients then need ML-KEM support
-too (for example OpenSSL 3.5 or Go 1.24, or later), and so do the ACME CA's
-servers with `--auto-acme-cert`.
+too (for example OpenSSL 3.5 or later, or Go 1.24 or later), and so do the
+ACME CA's servers with `--auto-acme-cert`.
 
 `tlsmlkem` and `tlssecpmlkem` change what is offered by default, while
 `tlskex=pq` is a policy that Go enforces on top of them. Setting `tlskex=pq`
@@ -88,7 +89,7 @@ configuration is needed.
 
 {{% since "v1.12.0" %}}
 ML-DSA keys also work in PKCS#12 keystores (`--keystore`), including keys in
-the seed-and-expanded-key encoding that OpenSSL writes by default; PEM files{{% since "v1.12.1" %}}, in releases before v1.12.1,{{% /since %}} need the seed-only encoding. See
+the seed-and-expanded-key encoding that OpenSSL writes by default; PEM files{{% since "v1.12.1" %}} and JCEKS keystores in releases before v1.12.1{{% /since %}} need the seed-only encoding. See
 [Certificate Formats]({{< ref "formats.md#ml-dsa-keys" >}}). X509-SVIDs
 and trust bundles from the SPIFFE Workload API can use ML-DSA too.
 {{% /since %}}
@@ -130,7 +131,8 @@ certificate can no longer be served, so the identity must be ML-DSA, and
 covers the connections libraries make on their own, so it cannot be used
 with `--auto-acme-cert`, whose CA presents a classical certificate, and an
 OPA policy's `http.send` can only reach ML-DSA servers. Rejections appear in
-the log as handshake errors that name the setting, not as `unauthorized` access control errors.
+the log as handshake errors that name the setting, not as `unauthorized`
+access control errors.
 
 ## Support Matrix and Known Limitations
 
@@ -158,14 +160,13 @@ to require them from the peer while serving a classical certificate of
 Ghostunnel's own.
 
 Without `GODEBUG=tlsauth=pq`, peers that use OpenSSL do not send an ML-DSA
-certificate to Ghostunnel. Go
-1.27 (since 1.27.4) leaves ML-DSA out of the `signature_algorithms_cert`
-extension to work around middleboxes that reject it
-([Go issue 82536][go-82536]), and OpenSSL will not send a certificate whose
-signature algorithm is missing from that extension. The handshake fails, or an
-OpenSSL client connects without a certificate. The other direction works:
-OpenSSL peers verify Ghostunnel's ML-DSA certificate. Go peers, including
-other Ghostunnel instances, are not affected.
+certificate to Ghostunnel. Go 1.27.4 and later 1.27.x releases leave ML-DSA
+out of the `signature_algorithms_cert` extension to work around middleboxes
+that reject it ([Go issue 82536][go-82536]), and OpenSSL will not send a
+certificate whose signature algorithm is missing from that extension. The
+handshake fails, or an OpenSSL client connects without a certificate. The
+other direction works: OpenSSL peers verify Ghostunnel's ML-DSA certificate.
+Go peers, including other Ghostunnel instances, are not affected.
 
 Go 1.28 fixes this by [no longer sending][go-81199] the extension at all
 ([CL 864567][cl-864567]). The `signature_algorithms` extension, which still
