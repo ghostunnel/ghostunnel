@@ -14,7 +14,7 @@ require (
 	github.com/pires/go-proxyproto v0.16.0
 	github.com/prometheus/client_golang v1.25.0
 	github.com/prometheus/client_model v0.6.3
-	github.com/smallstep/pkcs7 v0.2.3
+	github.com/smallstep/pkcs7 v0.3.0
 	github.com/spiffe/go-spiffe/v2 v2.10.0
 	github.com/stretchr/testify v1.12.1
 	golang.org/x/mod v0.44.0

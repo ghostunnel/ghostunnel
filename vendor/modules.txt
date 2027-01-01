@@ -291,7 +291,7 @@ github.com/segmentio/asm/internal/unsafebytes
 # github.com/sirupsen/logrus v1.10.2
 ## explicit; go 1.23
 github.com/sirupsen/logrus
-# github.com/smallstep/pkcs7 v0.2.3
+# github.com/smallstep/pkcs7 v0.3.0
 ## explicit; go 1.14
 github.com/smallstep/pkcs7
 github.com/smallstep/pkcs7/internal/cryptobyte
