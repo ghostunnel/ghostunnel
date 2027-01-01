@@ -158,7 +158,7 @@ github.com/magefile/mage/mage
 github.com/magefile/mage/mg
 github.com/magefile/mage/parse
 github.com/magefile/mage/sh
-# github.com/mholt/acmez/v3 v3.1.7
+# github.com/mholt/acmez/v3 v3.2.0
 ## explicit; go 1.26.0
 github.com/mholt/acmez/v3
 github.com/mholt/acmez/v3/acme
@@ -410,6 +410,7 @@ golang.org/x/net/internal/timeseries
 golang.org/x/net/ipv4
 golang.org/x/net/ipv6
 golang.org/x/net/proxy
+golang.org/x/net/publicsuffix
 golang.org/x/net/trace
 # golang.org/x/sync v0.25.0
 ## explicit; go 1.26.0
